@@ -1,0 +1,8 @@
+@import '../../ui/tokens.css';
+@import '../../ui/base.css';
+
+.ax-lab {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 40px 24px;
+}
