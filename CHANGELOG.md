@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-10-24
+
+### Fixed
+
+- ChatGPT history sync. The backend list/detail endpoints silently return empty pages without the
+  bearer token from `/api/auth/session`; Anexo now fetches and caches that token in content-script
+  memory (never storage), sends it with backend calls, and refreshes it once on 401.
+- Side Chat, the optimizer, and follow-ups now read context from the backend conversation detail,
+  which works with the current ChatGPT DOM (no `data-message-author-role` on messages) and
+  includes virtualized turns. DOM extraction remains the fallback for unsaved chats.
+
+### Added
+
+- Working minimap sourced from the conversation detail: search, prompts/all/code filters, message
+  outline, jump-to-message, and per-message bookmark/note actions.
+- Working bookmarks panel (current/all, jump, delete) and notes panel (add, edit, delete, jump,
+  anchors), backed by the local database.
+- Prompt library in the Command Center: create/edit/delete, search, insert into the composer,
+  JSON import/export, plus a `//` and Ctrl/Cmd+Shift+P prompt palette and a composer chip.
+- Conversation export to Markdown and self-contained HTML from the sidebar row menu.
+- Bulk selection in the sidebar (star/unstar, archive, delete, move) gated by the Bulk feature.
+- Drag-and-drop folder nesting and a top-level drop zone.
+- E2E coverage for the minimap, bookmarks, notes, prompt library/palette, Markdown download, bulk
+  selection, bearer-token auth, and the fixture conversation detail.
+
+### Known gaps
+
+- PDF and ZIP exports are not implemented yet; Markdown and HTML are.
+- Folder drag re-parents and moves to the root, but does not reorder siblings.
+
 ## [0.2.0] - 2026-10-24
 
 ### Added

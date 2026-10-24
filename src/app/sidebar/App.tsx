@@ -50,7 +50,7 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
           className="ax-icon-btn"
           title={t('sidebar.openSettings')}
           aria-label={t('sidebar.openSettings')}
-          onClick={openCommandCenter}
+          onClick={() => openCommandCenter()}
         >
           <Settings size={15} />
         </button>

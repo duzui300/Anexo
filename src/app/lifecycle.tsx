@@ -92,7 +92,9 @@ export async function boot(): Promise<void> {
     );
     rail.reactRoot.render(
       <StrictMode>
-        <RailApp host={rail.host} />
+        <QueryClientProvider client={conversationQueryClient}>
+          <RailApp host={rail.host} />
+        </QueryClientProvider>
       </StrictMode>,
     );
     overlay.reactRoot.render(

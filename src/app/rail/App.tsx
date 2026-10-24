@@ -15,7 +15,10 @@ import { updateSettings } from '@/stores/actions';
 import { useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 import { AnexoMark } from '@/ui/AnexoMark';
+import { BookmarksPanel } from './BookmarksPanel';
 import { FollowupsPanel } from './FollowupsPanel';
+import { MinimapPanel } from './MinimapPanel';
+import { NotesPanel } from './NotesPanel';
 import { SideChatPanel } from './SideChatPanel';
 
 type RailTab = UiSettings['railTab'];
@@ -29,62 +32,10 @@ const TABS: { id: RailTab; label: MessageKey; icon: LucideIcon }[] = [
 ];
 
 function RailBody({ tab }: { tab: RailTab }) {
-  if (tab === 'minimap') {
-    return (
-      <div className="ax-stack">
-        <div className="ax-inline">
-          <button type="button" className="ax-btn" disabled>
-            {t('rail.viewPrompts')}
-          </button>
-          <button type="button" className="ax-btn" disabled>
-            {t('rail.code')}
-          </button>
-        </div>
-        <input className="ax-input" placeholder={t('rail.filter')} aria-label={t('rail.filter')} disabled />
-        <div className="ax-empty">
-          {t('rail.minimapEmpty')}
-          <br />
-          {t('rail.minimapHint')}
-        </div>
-      </div>
-    );
-  }
-
-  if (tab === 'bookmarks') {
-    return (
-      <div className="ax-stack">
-        <div className="ax-inline">
-          <button type="button" className="ax-subtab" data-active="true">
-            {t('rail.currentChat')}
-          </button>
-          <button type="button" className="ax-subtab">
-            {t('rail.all')}
-          </button>
-        </div>
-        <div className="ax-empty">{t('rail.bookmarksEmpty')}</div>
-      </div>
-    );
-  }
-
-  if (tab === 'notes') {
-    return (
-      <div className="ax-stack">
-        <div className="ax-inline">
-          <button type="button" className="ax-subtab" data-active="true">
-            {t('rail.currentChat')}
-          </button>
-          <button type="button" className="ax-subtab">
-            {t('rail.all')}
-          </button>
-        </div>
-        <input className="ax-input" placeholder={t('rail.notesPlaceholder')} aria-label={t('rail.notesPlaceholder')} disabled />
-        <div className="ax-empty">{t('rail.notesEmpty')}</div>
-      </div>
-    );
-  }
-
+  if (tab === 'minimap') return <MinimapPanel />;
+  if (tab === 'bookmarks') return <BookmarksPanel />;
+  if (tab === 'notes') return <NotesPanel />;
   if (tab === 'followups') return <FollowupsPanel />;
-
   return <SideChatPanel />;
 }
 
@@ -162,7 +113,7 @@ export function RailApp({ host }: { host: HTMLElement }) {
               className="ax-icon-btn"
               title={t('overlay.openSettings')}
               aria-label={t('overlay.openSettings')}
-              onClick={openCommandCenter}
+              onClick={() => openCommandCenter()}
             >
               <Settings size={14} />
             </button>

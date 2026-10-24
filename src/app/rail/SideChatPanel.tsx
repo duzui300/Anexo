@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, RotateCcw, Square } from 'lucide-react';
 import { browser } from 'wxt/browser';
 import { useAiStream } from '@/ai/use-ai-stream';
-import { contextToText, getConversationContext, getSelectedText } from '@/chatgpt/context';
+import {
+  contextToText,
+  getConversationContextForChat,
+  getSelectedText,
+} from '@/chatgpt/context';
 import { t } from '@/i18n';
 import { useSettings } from '@/stores/db-store';
 import { useSideChatStore } from '@/stores/sidechat-store';
@@ -29,6 +33,7 @@ export function SideChatPanel() {
   const addMessage = useSideChatStore((state) => state.add);
   const clearMessages = useSideChatStore((state) => state.clear);
   const [question, setQuestion] = useState('');
+  const [preparing, setPreparing] = useState(false);
   const pendingRef = useRef(false);
   const lastRequestRef = useRef<LastRequest | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -59,18 +64,22 @@ export function SideChatPanel() {
 
   const send = (value = question) => {
     const text = value.trim();
-    if (!text || stream.status === 'streaming') return;
+    if (!text || preparing || stream.status === 'streaming') return;
 
-    const request: LastRequest = {
-      question: text,
-      selection: getSelectedText(),
-      context: contextToText(getConversationContext(24_000)),
-      history: messages.slice(-8),
-    };
-
+    const selection = getSelectedText();
+    const history = messages.slice(-8);
     setQuestion('');
     addMessage({ role: 'user', content: text });
-    start(request);
+    setPreparing(true);
+
+    void (async () => {
+      try {
+        const context = contextToText(await getConversationContextForChat(24_000));
+        start({ question: text, selection, context, history });
+      } finally {
+        setPreparing(false);
+      }
+    })();
   };
 
   const retry = () => {
@@ -101,11 +110,12 @@ export function SideChatPanel() {
   }
 
   const streaming = stream.status === 'streaming';
+  const busy = preparing || streaming;
 
   return (
     <div className="ax-sidechat">
       <div className="ax-sidechat__thread">
-        {messages.length === 0 && !streaming ? (
+        {messages.length === 0 && !busy ? (
           <div className="ax-empty">{t('sidechat.empty')}</div>
         ) : null}
 
@@ -122,7 +132,7 @@ export function SideChatPanel() {
           </div>
         ))}
 
-        {streaming ? (
+        {busy ? (
           <div className="ax-sidechat__msg ax-sidechat__msg--assistant">
             {stream.text ? (
               <Markdown text={stream.text} />
@@ -163,7 +173,7 @@ export function SideChatPanel() {
             key={key}
             type="button"
             className="ax-subtab"
-            disabled={streaming}
+            disabled={busy}
             onClick={() => send(t(key))}
           >
             {t(key)}

@@ -220,6 +220,7 @@ export function SidebarBody({ host }: { host: HTMLElement }) {
         selected={selected}
         folders={db.folders}
         assignments={db.conversationFolders}
+        bulkEnabled={settings.features.bulk}
       />
 
       <div className="ax-sidebar__footer">{t('sidebar.folderNote')}</div>

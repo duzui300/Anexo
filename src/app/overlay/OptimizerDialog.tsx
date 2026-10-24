@@ -4,7 +4,7 @@ import { browser } from 'wxt/browser';
 import { extractEnhanced } from '@/ai/prompts/optimizer';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { getComposerText, setComposerText } from '@/chatgpt/composer';
-import { getConversationContext } from '@/chatgpt/context';
+import { getConversationContextForChat } from '@/chatgpt/context';
 import { t } from '@/i18n';
 import { useUiStore } from '@/stores/ui-store';
 
@@ -15,24 +15,40 @@ function settingsError(code: string | undefined): boolean {
 function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: () => void }) {
   const stream = useAiStream();
   const [input, setInput] = useState(initial.trim() || getComposerText().trim());
+  const [preparing, setPreparing] = useState(false);
   const startRef = useRef(stream.start);
   startRef.current = stream.start;
+  const mountedRef = useRef(true);
+  const runIdRef = useRef(0);
 
-  const run = (value: string) => {
+  useEffect(
+    () => () => {
+      mountedRef.current = false;
+      runIdRef.current += 1;
+    },
+    [],
+  );
+
+  const run = async (value: string) => {
     const prompt = value.trim();
     if (!prompt) return;
-    startRef.current({
-      kind: 'optimizer',
-      input: prompt,
-      context: getConversationContext(4_000),
-    });
+    const runId = runIdRef.current + 1;
+    runIdRef.current = runId;
+    setPreparing(true);
+    try {
+      const context = await getConversationContextForChat(4_000);
+      if (!mountedRef.current || runIdRef.current !== runId) return;
+      startRef.current({ kind: 'optimizer', input: prompt, context });
+    } finally {
+      if (mountedRef.current && runIdRef.current === runId) setPreparing(false);
+    }
   };
 
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    run(input);
+    void run(input);
     // The dialog opens once per click; subsequent runs are explicit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -49,11 +65,11 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [stream, onClose]);
 
-  const display =
-    stream.status === 'streaming'
-      ? stream.text.replace(/<\/?enhanced>/gi, '').trim()
-      : extractEnhanced(stream.text);
-  const canUse = stream.status === 'done' && display.length > 0;
+  const busy = preparing || stream.status === 'streaming';
+  const display = busy
+    ? stream.text.replace(/<\/?enhanced>/gi, '').trim()
+    : extractEnhanced(stream.text);
+  const canUse = !busy && stream.status === 'done' && display.length > 0;
 
   const usePrompt = () => {
     if (!canUse) return;
@@ -104,7 +120,7 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
             <div className="ax-optimizer__output" aria-live="polite">
               {display ? (
                 <pre>{display}</pre>
-              ) : stream.status === 'streaming' ? (
+              ) : busy ? (
                 <span className="ax-optimizer__thinking">{t('optimizer.thinking')}</span>
               ) : (
                 <span className="ax-optimizer__thinking">{t('optimizer.empty')}</span>
@@ -132,8 +148,8 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
           <button
             type="button"
             className="ax-btn"
-            disabled={stream.status === 'streaming' || !input.trim()}
-            onClick={() => run(input)}
+            disabled={busy || !input.trim()}
+            onClick={() => void run(input)}
           >
             <RotateCcw size={14} />
             {t('optimizer.regenerate')}

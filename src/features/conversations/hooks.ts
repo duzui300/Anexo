@@ -1,10 +1,12 @@
 import {
   useInfiniteQuery,
   useMutation,
+  useQuery,
   useQueryClient,
   type InfiniteData,
 } from '@tanstack/react-query';
 import {
+  getConversation,
   listConversationPage,
   patchConversation,
   searchConversationPage,
@@ -32,6 +34,14 @@ export function useConversationIndex(enabled: boolean) {
         : lastPage.offset + lastPage.items.length;
     },
     enabled,
+  });
+}
+
+export function useConversationDetail(id: string | null) {
+  return useQuery({
+    queryKey: conversationKeys.detail(id ?? 'none'),
+    queryFn: () => getConversation(id!),
+    enabled: Boolean(id),
   });
 }
 

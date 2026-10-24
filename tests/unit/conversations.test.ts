@@ -157,19 +157,32 @@ describe('normalizeConversationDetail', () => {
 
 describe('backend calls', () => {
   it('lists conversations with the expected query', async () => {
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-      jsonResponse({ items: [{ id: 'c1', title: 'T' }] }),
-    );
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/auth/session') {
+        return jsonResponse({
+          accessToken: 'session-token',
+          expires: new Date(Date.now() + 3_600_000).toISOString(),
+        });
+      }
+      return jsonResponse({ items: [{ id: 'c1', title: 'T' }] });
+    });
     vi.stubGlobal('fetch', fetchMock);
 
     const items = await listConversations({ limit: 5, offset: 10 });
     expect(items[0]?.id).toBe('c1');
 
-    const requested = new URL(String(fetchMock.mock.calls[0]?.[0]));
+    const conversationCall = fetchMock.mock.calls.find(([input]) =>
+      String(input).includes('/backend-api/conversations'),
+    );
+    const requested = new URL(String(conversationCall?.[0]));
     expect(requested.pathname).toBe('/backend-api/conversations');
     expect(requested.searchParams.get('limit')).toBe('5');
     expect(requested.searchParams.get('offset')).toBe('10');
     expect(requested.searchParams.get('order')).toBe('updated');
+
+    const headers = new Headers(conversationCall?.[1]?.headers);
+    expect(headers.get('Authorization')).toBe('Bearer session-token');
   });
 
   it('maps an unauthorized response to ChatGptApiError', async () => {

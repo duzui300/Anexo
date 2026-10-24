@@ -9,6 +9,7 @@ import { Toggle } from '@/ui/primitives/Toggle';
 import { AnexoMark } from '@/ui/AnexoMark';
 import { ComposerTools } from './ComposerTools';
 import { OptimizerDialog } from './OptimizerDialog';
+import { PromptPalette } from './PromptPalette';
 
 export function OverlayApp() {
   const features = useFeatures();
@@ -82,7 +83,7 @@ export function OverlayApp() {
             type="button"
             className="ax-btn ax-btn--primary"
             style={{ width: '100%' }}
-            onClick={openCommandCenter}
+            onClick={() => openCommandCenter()}
           >
             {t('overlay.openSettings')}
             <ArrowRight size={14} />
@@ -106,6 +107,7 @@ export function OverlayApp() {
       <ComposerTools />
       {commandCenterOpen ? <CommandCenter onClose={closeCommandCenter} /> : null}
       <OptimizerDialog />
+      <PromptPalette />
     </>
   );
 }

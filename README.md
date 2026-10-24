@@ -7,35 +7,46 @@ and optional BYOK AI. No account, no subscription, no usage limits, no telemetry
 
 ## Status
 
-**0.2.0 ships the organizer core and the BYOK AI milestone.**
+**0.3.0 fixes ChatGPT history sync and ships the organizer, export, prompt library, and BYOK AI
+features.**
 
 Working now:
 
 - The extension loads unpacked, injects the sidebar, right rail and overlay, persists settings
   through a background single-writer database, and ships the Control Center, popup, welcome flow and
   options page.
-- The sidebar organizer supports nested folders and colors, rename/delete/subfolders, Unfiled and
-  All chats views, local search, star filters, time buckets, infinite scroll, row actions, and a
-  collapsible layout.
+- The sidebar organizer supports nested folders and colors, rename/delete/subfolders, drag-to-nest,
+  Unfiled and All chats views, local search, star filters, time buckets, infinite scroll, row
+  actions, a collapsible layout, bulk selection, and Markdown/HTML conversation export.
+- History and Side Chat use the ChatGPT backend with the session bearer token. The token is kept in
+  content-script memory only; it is never written to storage or exposed to the page.
+- The right rail provides a working minimap, bookmarks, notes, Side Chat, and AI follow-ups.
+- The prompt library stores local prompts, supports the `//` palette and
+  `Ctrl/Cmd+Shift+P`, JSON import/export, and click-to-insert.
 - BYOK AI runs entirely through the background worker: the prompt optimizer, Side Chat, and
   follow-up suggestions work with any OpenAI-compatible endpoint, including reasoning-effort and
   thinking-budget controls. API keys stay in extension-only storage.
 
-Still placeholders (wired into settings and the right rail, but returning empty states): bookmarks,
-notes/highlights, the minimap, the prompt library and `//` palette, exports (Markdown/HTML/PDF/ZIP),
-and bulk multi-select actions. See [docs/parity.md](docs/parity.md) for the roadmap.
+Still missing: PDF/ZIP exports, sibling folder reordering (drag re-parents and moves to the root),
+inline message decorations (timestamps/bookmark buttons on each turn), CSS-highlight note anchoring,
+bulk export, and native ChatGPT tool grouping. See [docs/parity.md](docs/parity.md).
 
 ## Features
 
 - **Sidebar organizer** — nested folders, colors, stars, time buckets, local search, row actions,
-  and a collapsible layout. Drag-and-drop and multi-select are next.
-- **BYOK AI** — prompt optimizer, Side Chat grounded in the current conversation, and follow-up
-  suggestions (AI or local heuristic). The API key never reaches the ChatGPT page.
-- **AI controls** — OpenAI-compatible base URL/model presets, utility model, reasoning effort
+  drag-to-nest, bulk actions, and a collapsible layout.
+- **Right rail** — minimap with search and jump-to-message, bookmarks, notes with anchors, Side Chat
+  grounded in the current conversation, and follow-up suggestions (AI or local heuristic).
+- **Prompt library** — local prompts, `//` and keyboard palette, JSON import/export, and insert into
+  the composer.
+- **Exports** — Markdown and self-contained HTML for any conversation.
+- **ChatGPT history** — live list, search and actions using the user's own ChatGPT session, with the
+  short-lived bearer token kept in memory.
+- **BYOK AI** — OpenAI-compatible base URL/model presets, utility model, reasoning effort
   (`none`/`low`/`medium`/`high`/`max`), thinking budget, temperature, output limit, streaming, and
-  connection testing.
-- **Planned** — bookmarks, notes with highlights, minimap, prompt library, exports, and bulk
-  actions are scaffolded but not implemented yet.
+  connection testing. The API key never reaches the ChatGPT page.
+- **Planned** — PDF/ZIP exports, sibling folder reordering, inline message decorations, and
+  CSS-highlight note anchoring.
 
 ## Privacy
 

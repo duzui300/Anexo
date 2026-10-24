@@ -27,17 +27,72 @@ const conversations = [
 
 let context: BrowserContext;
 let fixtureHtml = '';
+let conversationAuth: string | null = null;
 
 async function installRoutes(target: BrowserContext): Promise<void> {
   fixtureHtml = await readFile(resolve(process.cwd(), 'tests/fixtures/chatgpt/page.html'), 'utf8');
 
   await target.route('https://chatgpt.com/**', async (route) => {
     const url = new URL(route.request().url());
+
+    if (url.pathname === '/api/auth/session') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          accessToken: 'test-session-token',
+          expires: new Date(Date.now() + 3_600_000).toISOString(),
+        }),
+      });
+      return;
+    }
+
     if (url.pathname === '/backend-api/conversations') {
+      conversationAuth = route.request().headers()['authorization'] ?? null;
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ items: conversations, total: conversations.length }),
+      });
+      return;
+    }
+    if (url.pathname === '/backend-api/conversation/conv-anexo-1') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: 'conv-anexo-1',
+          title: 'Designing a local-first bookmark system',
+          create_time: '2026-10-01T09:12:00.000Z',
+          update_time: '2026-10-23T18:40:00.000Z',
+          current_node: 'a2',
+          mapping: {
+            a1: {
+              id: 'a1',
+              parent: null,
+              children: ['a2'],
+              message: {
+                id: 'msg-user-1',
+                author: { role: 'user' },
+                content: { parts: ['How should I design bookmarks that survive DOM changes?'] },
+              },
+            },
+            a2: {
+              id: 'a2',
+              parent: 'a1',
+              children: [],
+              message: {
+                id: 'msg-assistant-1',
+                author: { role: 'assistant' },
+                content: {
+                  parts: [
+                    'Anchor to stable identifiers.\n\nStore a conversation ID plus a stable message ID.',
+                  ],
+                },
+              },
+            },
+          },
+        }),
       });
       return;
     }
@@ -181,6 +236,7 @@ test('lists conversations and assigns them to a folder', async () => {
   const page = await newChatGptPage();
   const sidebar = page.locator('#anexo-sidebar-host');
   await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(2, { timeout: 20_000 });
+  expect(conversationAuth).toBe('Bearer test-session-token');
 
   await sidebar.locator('.ax-sidebar__new').click();
   await sidebar.locator('.ax-folder-form input').fill('QA Folder');
@@ -459,6 +515,129 @@ test('stops an in-flight side chat stream', async () => {
   await expect(page.locator('#anexo-rail-host .ax-sidechat__msg--assistant').last()).toContainText(
     'This stream will never finish.',
   );
+
+  await page.close();
+});
+
+test('builds the minimap and creates bookmarks and notes', async () => {
+  const page = await newChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+
+  const minimapTab = page.locator('#anexo-rail-host .ax-whisker-tab').nth(0);
+  const minimap = page.locator('#anexo-rail-host .ax-minimap');
+  await minimapTab.click();
+  await page.waitForTimeout(1_000);
+  if (!(await minimap.isVisible().catch(() => false))) await minimapTab.click();
+  await expect(minimap).toBeVisible();
+  // The default depth is "prompts", so only the user message is listed first.
+  await expect(page.locator('#anexo-rail-host .ax-outline-row')).toHaveCount(1, {
+    timeout: 15_000,
+  });
+  await minimap.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(page.locator('#anexo-rail-host .ax-outline-row')).toHaveCount(2);
+
+  const first = page.locator('#anexo-rail-host .ax-minimap .ax-outline-row').first();
+  await first.getByRole('button', { name: 'Bookmark message' }).click();
+
+  await page.locator('#anexo-rail-host .ax-whisker-tab').nth(1).click();
+  await expect(page.locator('#anexo-rail-host .ax-bookmarks .ax-outline-row')).toHaveCount(1);
+
+  await page.locator('#anexo-rail-host .ax-whisker-tab').nth(0).click();
+  await expect(minimap).toBeVisible();
+  await page
+    .locator('#anexo-rail-host .ax-minimap .ax-outline-row')
+    .first()
+    .getByRole('button', { name: 'Add note' })
+    .click();
+
+  const notes = page.locator('#anexo-rail-host .ax-notes');
+  await expect(notes).toBeVisible();
+  await notes.locator('.ax-note-editor__input').fill('A note anchored to the user message.');
+  await notes.getByRole('button', { name: 'Add note' }).click();
+  await expect(notes.locator('.ax-note-row')).toHaveCount(1);
+
+  await page.close();
+});
+
+test('adds a prompt and inserts it from the palette', async () => {
+  const page = await newChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+
+  await openCommandCenter(page);
+  await page
+    .locator('#anexo-overlay-host .ax-nav-item')
+    .filter({ hasText: 'Library' })
+    .click();
+
+  const library = page.locator('#anexo-overlay-host .ax-prompt-library');
+  await expect(library).toBeVisible();
+  await library.getByPlaceholder('e.g. Code review').fill('Review prompt');
+  await library
+    .getByPlaceholder(/Write the prompt/)
+    .fill('Review this code for bugs and edge cases.');
+  await library.getByRole('button', { name: 'Add prompt' }).click();
+  await expect(
+    library.locator('.ax-prompt-row').filter({ hasText: 'Review prompt' }),
+  ).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#anexo-overlay-host .ax-command')).toBeHidden();
+
+  const chip = page.locator('#anexo-overlay-host .ax-prompt-chip');
+  await expect(chip).toBeVisible();
+  await chip.click();
+
+  const palette = page.locator('#anexo-overlay-host .ax-prompt-palette');
+  await expect(palette).toBeVisible();
+  await palette
+    .locator('.ax-prompt-palette__item')
+    .filter({ hasText: 'Review prompt' })
+    .click();
+  await expect(page.locator('#prompt-textarea')).toContainText(
+    'Review this code for bugs and edge cases.',
+  );
+
+  await page.close();
+});
+
+test('exports a conversation as Markdown', async () => {
+  const page = await newChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+
+  const firstRow = page.locator('#anexo-sidebar-host .ax-conv-row').first();
+  await firstRow.hover();
+  await firstRow.locator('.ax-conv-row__menu-btn').click();
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page
+      .locator('#anexo-sidebar-host .ax-conv-menu button')
+      .filter({ hasText: 'Export Markdown' })
+      .click(),
+  ]);
+
+  const downloadPath = await download.path();
+  expect(downloadPath).toBeTruthy();
+  const text = await readFile(downloadPath!, 'utf8');
+  expect(text).toContain('# Designing a local-first bookmark system');
+  expect(text).toContain('How should I design bookmarks that survive DOM changes?');
+  expect(download.suggestedFilename()).toMatch(/\.md$/);
+
+  await page.close();
+});
+
+test('selects multiple conversations for bulk actions', async () => {
+  const page = await newChatGptPage();
+  const sidebar = page.locator('#anexo-sidebar-host');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(2, { timeout: 20_000 });
+
+  await sidebar.locator('button[title="Select"]').click();
+  await expect(sidebar.locator('.ax-conv-check input')).toHaveCount(2);
+  await sidebar.locator('.ax-conv-check input').first().check();
+  await expect(sidebar.locator('.ax-bulk-bar')).toContainText('1 selected');
+
+  await sidebar.locator('.ax-bulk-bar').getByRole('button', { name: 'Star', exact: true }).click();
+  await expect(sidebar.locator('.ax-bulk-bar')).toContainText('0 selected');
 
   await page.close();
 });

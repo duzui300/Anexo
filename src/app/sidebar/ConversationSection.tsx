@@ -1,8 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Plus, Star, MoreHorizontal } from 'lucide-react';
+import { CheckSquare, Download, Plus, Square, Star, MoreHorizontal } from 'lucide-react';
 import { ChatGptApiError } from '@/chatgpt/client';
+import { getConversation } from '@/chatgpt/conversations';
 import type { Folder } from '@/data/schema';
+import { downloadText } from '@/data/import-export';
 import { buildFolderTree, flattenFolderTree } from '@/domain/folder-tree';
+import {
+  conversationFileName,
+  conversationToHtml,
+  conversationToMarkdown,
+} from '@/domain/export-conversation';
 import { groupByTimeBucket, type TimeBucket } from '@/domain/time-buckets';
 import type { ConversationSummary } from '@/types/chatgpt';
 import { t, type MessageKey } from '@/i18n';
@@ -78,6 +85,7 @@ interface ConversationSectionProps {
   selected: FolderSelection;
   folders: Record<string, Folder>;
   assignments: Record<string, string>;
+  bulkEnabled: boolean;
 }
 
 export function ConversationSection({
@@ -93,12 +101,19 @@ export function ConversationSection({
   selected,
   folders,
   assignments,
+  bulkEnabled,
 }: ConversationSectionProps) {
   const patch = useConversationPatch();
   const [menuId, setMenuId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [exportingId, setExportingId] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkMoveTarget, setBulkMoveTarget] = useState('unfiled');
+  const [bulkConfirm, setBulkConfirm] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const loadMoreRef = useRef(onLoadMore);
   loadMoreRef.current = onLoadMore;
@@ -152,6 +167,73 @@ export function ConversationSection({
     }
   };
 
+  const exportConversation = async (id: string, format: 'md' | 'html') => {
+    if (exportingId) return;
+    setExportingId(id);
+    setMenuId(null);
+    setExportNotice(null);
+    try {
+      const detail = await getConversation(id);
+      if (!detail) throw new Error(t('sidebar.exportFailed'));
+      const text =
+        format === 'md' ? conversationToMarkdown(detail) : conversationToHtml(detail);
+      downloadText(
+        conversationFileName(detail, format),
+        text,
+        format === 'md' ? 'text/markdown;charset=utf-8' : 'text/html;charset=utf-8',
+      );
+    } catch {
+      setExportNotice(t('sidebar.exportFailed'));
+      window.setTimeout(() => setExportNotice(null), 3000);
+    } finally {
+      setExportingId(null);
+    }
+  };
+
+  const toggleSelectMode = () => {
+    setSelecting((current) => !current);
+    setSelectedIds(new Set());
+    setBulkConfirm(false);
+  };
+
+  const toggleSelected = (id: string, checked: boolean) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const bulkStar = (starred: boolean) => {
+    for (const id of selectedIds) patch.mutate({ id, patch: { isStarred: starred } });
+    setSelectedIds(new Set());
+  };
+
+  const bulkArchive = () => {
+    for (const id of selectedIds) patch.mutate({ id, patch: { isArchived: true } });
+    setSelectedIds(new Set());
+    setBulkConfirm(false);
+  };
+
+  const bulkDelete = () => {
+    if (!bulkConfirm) {
+      setBulkConfirm(true);
+      return;
+    }
+    for (const id of selectedIds) patch.mutate({ id, patch: { isVisible: false } });
+    setSelectedIds(new Set());
+    setBulkConfirm(false);
+  };
+
+  const bulkMove = () => {
+    const target = bulkMoveTarget === 'unfiled' ? null : bulkMoveTarget;
+    for (const id of selectedIds) {
+      void dispatchAndCommit({ kind: 'conversation/move', conversationId: id, folderId: target });
+    }
+    setSelectedIds(new Set());
+  };
+
   const emptyText = searchQuery
     ? t('sidebar.noResults')
     : selected !== 'all' && selected !== 'unfiled'
@@ -164,6 +246,17 @@ export function ConversationSection({
         <span>{title}</span>
         <span className="ax-inline">
           {total !== null ? <span className="ax-badge">{total}</span> : null}
+          {bulkEnabled && items.length > 0 ? (
+            <button
+              type="button"
+              className="ax-icon-btn"
+              title={selecting ? t('sidebar.cancelSelect') : t('sidebar.select')}
+              aria-label={selecting ? t('sidebar.cancelSelect') : t('sidebar.select')}
+              onClick={toggleSelectMode}
+            >
+              {selecting ? <CheckSquare size={14} /> : <Square size={14} />}
+            </button>
+          ) : null}
           <a
             className="ax-icon-btn"
             href="/"
@@ -178,6 +271,7 @@ export function ConversationSection({
       {searchQuery ? (
         <div className="ax-conv-search-note">{t('sidebar.searchResults', { query: searchQuery })}</div>
       ) : null}
+      {exportNotice ? <div className="ax-sidebar__notice">{exportNotice}</div> : null}
 
       {loading && items.length === 0 ? (
         <div className="ax-stack ax-conv-skeleton" aria-label={t('sidebar.loading')}>
@@ -213,6 +307,19 @@ export function ConversationSection({
             return (
               <div key={conversation.id} className="ax-conv-item">
                 <div className="ax-conv-row" data-open={open}>
+                  {selecting ? (
+                    <label className="ax-conv-check">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(conversation.id)}
+                        onClick={(event) => event.stopPropagation()}
+                        onChange={(event) =>
+                          toggleSelected(conversation.id, event.target.checked)
+                        }
+                        aria-label={conversation.title}
+                      />
+                    </label>
+                  ) : null}
                   <a className="ax-conv-row__link" href={`/c/${conversation.id}`}>
                     {assigned ? (
                       <span
@@ -313,6 +420,26 @@ export function ConversationSection({
                     </button>
                     <button
                       type="button"
+                      disabled={exportingId === conversation.id}
+                      onClick={() => void exportConversation(conversation.id, 'md')}
+                    >
+                      <Download size={12} style={{ verticalAlign: 'middle' }} />
+                      {exportingId === conversation.id
+                        ? t('sidebar.exporting')
+                        : t('sidebar.exportMarkdown')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exportingId === conversation.id}
+                      onClick={() => void exportConversation(conversation.id, 'html')}
+                    >
+                      <Download size={12} style={{ verticalAlign: 'middle' }} />
+                      {exportingId === conversation.id
+                        ? t('sidebar.exporting')
+                        : t('sidebar.exportHtml')}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => {
                         patch.mutate({ id: conversation.id, patch: { isArchived: true } });
                         setMenuId(null);
@@ -368,6 +495,74 @@ export function ConversationSection({
       {hasNextPage ? (
         <div ref={sentinelRef} className="ax-conv-sentinel">
           {isFetchingNextPage ? t('sidebar.loading') : null}
+        </div>
+      ) : null}
+
+      {selecting ? (
+        <div className="ax-bulk-bar">
+          <div className="ax-bulk-bar__summary">
+            {t('sidebar.selectedCount', { count: String(selectedIds.size) })}
+            <button type="button" className="ax-link" onClick={toggleSelectMode}>
+              {t('common.cancel')}
+            </button>
+          </div>
+          <div className="ax-bulk-bar__actions">
+            <button
+              type="button"
+              className="ax-btn"
+              disabled={selectedIds.size === 0}
+              onClick={() => bulkStar(true)}
+            >
+              {t('sidebar.bulkStar')}
+            </button>
+            <button
+              type="button"
+              className="ax-btn"
+              disabled={selectedIds.size === 0}
+              onClick={() => bulkStar(false)}
+            >
+              {t('sidebar.bulkUnstar')}
+            </button>
+            <button
+              type="button"
+              className="ax-btn"
+              disabled={selectedIds.size === 0}
+              onClick={bulkArchive}
+            >
+              {t('sidebar.bulkArchive')}
+            </button>
+            <select
+              className="ax-select"
+              style={{ maxWidth: 140 }}
+              value={bulkMoveTarget}
+              onChange={(event) => setBulkMoveTarget(event.target.value)}
+              aria-label={t('sidebar.moveTo')}
+            >
+              <option value="unfiled">{t('sidebar.moveToUnfiled')}</option>
+              {folderOptions.map(({ folder, depth }) => (
+                <option key={folder.id} value={folder.id}>
+                  {' '.repeat(Math.min(depth, 4))}
+                  {folder.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="ax-btn"
+              disabled={selectedIds.size === 0}
+              onClick={bulkMove}
+            >
+              {t('sidebar.bulkMove')}
+            </button>
+            <button
+              type="button"
+              className={`ax-btn${bulkConfirm ? ' ax-btn--danger' : ''}`}
+              disabled={selectedIds.size === 0}
+              onClick={bulkDelete}
+            >
+              {bulkConfirm ? t('common.confirm') : t('sidebar.bulkDelete')}
+            </button>
+          </div>
         </div>
       ) : null}
 

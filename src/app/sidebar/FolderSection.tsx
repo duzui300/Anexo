@@ -9,7 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { Folder } from '@/data/schema';
-import { buildFolderTree, flattenFolderTree } from '@/domain/folder-tree';
+import { buildFolderTree, flattenFolderTree, nextFolderOrder } from '@/domain/folder-tree';
 import { FOLDER_COLORS, nextFolderColor } from '@/domain/folder-colors';
 import { t } from '@/i18n';
 import { dispatchAndCommit, updateSettings } from '@/stores/actions';
@@ -73,9 +73,15 @@ function FolderRow({
   selected,
   count,
   showCounts,
+  isDragging,
+  isDropTarget,
   onSelect,
   onToggleCollapse,
   onNewSubfolder,
+  onDragStart,
+  onDragEnd,
+  onDragOver,
+  onDrop,
 }: {
   folder: Folder;
   depth: number;
@@ -84,9 +90,15 @@ function FolderRow({
   selected: boolean;
   count: number;
   showCounts: boolean;
+  isDragging: boolean;
+  isDropTarget: boolean;
   onSelect: () => void;
   onToggleCollapse: () => void;
   onNewSubfolder: () => void;
+  onDragStart: () => void;
+  onDragEnd: () => void;
+  onDragOver: () => void;
+  onDrop: () => void;
 }) {
   const [renaming, setRenaming] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -116,7 +128,10 @@ function FolderRow({
       <div
         className="ax-folder-row"
         data-selected={selected}
+        data-dragging={isDragging}
+        data-droptarget={isDropTarget}
         style={{ paddingLeft: 4 + depth * 14 }}
+        draggable
         onClick={onSelect}
         role="button"
         tabIndex={0}
@@ -125,6 +140,20 @@ function FolderRow({
             event.preventDefault();
             onSelect();
           }
+        }}
+        onDragStart={(event) => {
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData('text/plain', folder.id);
+          onDragStart();
+        }}
+        onDragEnd={onDragEnd}
+        onDragOver={(event) => {
+          event.preventDefault();
+          onDragOver();
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          onDrop();
         }}
       >
         {hasChildren ? (
@@ -231,6 +260,30 @@ export function FolderSection({
 }: FolderSectionProps) {
   const db = useDbStore((state) => state.db);
   const settings = useSettings();
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
+
+  const endDrag = () => {
+    setDragId(null);
+    setOverId(null);
+  };
+
+  const dropInto = async (dragged: string | null, targetId: string | null) => {
+    if (!dragged || dragged === targetId) return;
+    try {
+      const order = nextFolderOrder(db.folders, targetId);
+      await dispatchAndCommit({
+        kind: 'folder/update',
+        id: dragged,
+        patch: { parentId: targetId, order },
+      });
+    } catch {
+      // Keep the drag state intact; the UI stays consistent.
+    } finally {
+      endDrag();
+    }
+  };
+
   const collapsed = useMemo(
     () => new Set(settings.ui.collapsedFolderIds),
     [settings.ui.collapsedFolderIds],
@@ -318,9 +371,17 @@ export function FolderSection({
           selected={selected === folder.id}
           count={counts[folder.id] ?? 0}
           showCounts={settings.ui.sidebarShowCounts}
+          isDragging={dragId === folder.id}
+          isDropTarget={overId === folder.id && dragId !== folder.id}
           onSelect={() => onSelect(folder.id)}
           onToggleCollapse={() => toggleCollapsed(folder.id)}
           onNewSubfolder={() => onNewSubfolder(folder.id)}
+          onDragStart={() => setDragId(folder.id)}
+          onDragOver={() => {
+            if (dragId && dragId !== folder.id) setOverId(folder.id);
+          }}
+          onDrop={() => void dropInto(dragId, folder.id)}
+          onDragEnd={endDrag}
         />
       ))}
 
@@ -331,6 +392,23 @@ export function FolderSection({
           {t('sidebar.emptyHint')}
         </div>
       ) : null}
+
+      <div
+        className="ax-folder-dropzone"
+        data-active={dragId !== null && overId === null}
+        onDragOver={(event) => {
+          if (dragId) {
+            event.preventDefault();
+            setOverId(null);
+          }
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          void dropInto(dragId, null);
+        }}
+      >
+        {dragId ? t('sidebar.dropToRoot') : t('sidebar.dropHint')}
+      </div>
     </div>
   );
 }

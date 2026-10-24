@@ -1,3 +1,5 @@
+import { getChatGptAccessToken, invalidateChatGptAccessToken } from './auth';
+
 const BASE_URL = 'https://chatgpt.com/backend-api';
 
 export class ChatGptApiError extends Error {
@@ -17,7 +19,9 @@ export interface ChatGptRequestOptions {
 
 /**
  * Same-origin requests to ChatGPT's internal web API. Uses the user's own ChatGPT session via
- * cookies. This is unofficial and may break without notice.
+ * cookies plus the bearer token returned by `/api/auth/session`. The token is required: without it
+ * the conversation list endpoint returns an empty page instead of an error. This is unofficial and
+ * may break without notice.
  */
 export async function chatGptFetch(
   path: string,
@@ -31,25 +35,34 @@ export async function chatGptFetch(
   options.signal?.addEventListener('abort', onAbort, { once: true });
 
   try {
-    const headers = new Headers(init.headers);
-    headers.set('Accept', 'application/json');
-    if (init.body !== undefined && !headers.has('Content-Type')) {
-      headers.set('Content-Type', 'application/json');
+    for (let attempt = 0; ; attempt += 1) {
+      const token = await getChatGptAccessToken(attempt > 0);
+      const headers = new Headers(init.headers);
+      headers.set('Accept', 'application/json');
+      if (init.body !== undefined && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+
+      const response = await fetch(`${BASE_URL}${path}`, {
+        ...init,
+        credentials: 'include',
+        headers,
+        signal: controller.signal,
+        redirect: 'error',
+      });
+
+      if (response.status === 401 && attempt === 0) {
+        invalidateChatGptAccessToken(token);
+        continue;
+      }
+
+      if (!response.ok) {
+        throw new ChatGptApiError(response.status, `ChatGPT request failed (${response.status})`);
+      }
+
+      return response;
     }
-
-    const response = await fetch(`${BASE_URL}${path}`, {
-      ...init,
-      credentials: 'include',
-      headers,
-      signal: controller.signal,
-      redirect: 'error',
-    });
-
-    if (!response.ok) {
-      throw new ChatGptApiError(response.status, `ChatGPT request failed (${response.status})`);
-    }
-
-    return response;
   } finally {
     window.clearTimeout(timeout);
     options.signal?.removeEventListener('abort', onAbort);

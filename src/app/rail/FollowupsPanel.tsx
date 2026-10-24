@@ -4,7 +4,7 @@ import { browser } from 'wxt/browser';
 import { parseFollowups } from '@/ai/prompts/followups';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { setComposerText } from '@/chatgpt/composer';
-import { contextToText, getConversationContext, getLastAssistantText } from '@/chatgpt/context';
+import { contextToText, getConversationContextForChat } from '@/chatgpt/context';
 import { getConversationId } from '@/chatgpt/selectors';
 import { heuristicFollowups } from '@/domain/followup-heuristic';
 import { t } from '@/i18n';
@@ -43,9 +43,18 @@ export function FollowupsPanel() {
   const [source, setSource] = useState<'heuristic' | 'ai' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const answerRef = useRef('');
   const keyRef = useRef('');
   const handledRef = useRef('');
+  const mountedRef = useRef(true);
+
+  useEffect(
+    () => () => {
+      mountedRef.current = false;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (stream.status !== 'done' || !answerRef.current) return;
@@ -75,48 +84,58 @@ export function FollowupsPanel() {
     setError(stream.error?.message ?? t('followups.failed'));
   }, [stream.status, stream.error]);
 
-  const generate = () => {
-    const answer = getLastAssistantText().trim();
-    if (!answer) {
-      setItems([]);
-      setSource(null);
-      setError(null);
-      setNotice(t('followups.empty'));
-      return;
-    }
-
-    answerRef.current = answer;
-    const key = cacheKey(getConversationId(), answer);
-    keyRef.current = key;
+  const generate = async () => {
+    if (preparing || stream.status === 'streaming') return;
+    setPreparing(true);
     setError(null);
 
-    if (mode === 'ai' && settings.ai.enabled) {
-      const cached = recall(key);
-      if (cached) {
-        setItems(cached);
-        setSource('ai');
-        setNotice(null);
+    try {
+      const messages = await getConversationContextForChat(2_000);
+      if (!mountedRef.current) return;
+      const lastAssistant = [...messages].reverse().find((item) => item.role === 'assistant');
+      const answer = lastAssistant?.content.trim() ?? '';
+      if (!answer) {
+        setItems([]);
+        setSource(null);
+        setError(null);
+        setNotice(t('followups.empty'));
         return;
       }
 
-      handledRef.current = '';
-      setItems([]);
-      setSource('ai');
-      setNotice(null);
-      stream.start({
-        kind: 'followups',
-        context: contextToText(getConversationContext(2_000)),
-      });
-      return;
-    }
+      answerRef.current = answer;
+      const key = cacheKey(getConversationId(), answer);
+      keyRef.current = key;
 
-    if (mode === 'ai' && !settings.ai.enabled) {
-      setNotice(t('followups.aiUnavailable'));
-    } else {
-      setNotice(null);
+      if (mode === 'ai' && settings.ai.enabled) {
+        const cached = recall(key);
+        if (cached) {
+          setItems(cached);
+          setSource('ai');
+          setNotice(null);
+          return;
+        }
+
+        handledRef.current = '';
+        setItems([]);
+        setSource('ai');
+        setNotice(null);
+        stream.start({
+          kind: 'followups',
+          context: contextToText(messages),
+        });
+        return;
+      }
+
+      if (mode === 'ai' && !settings.ai.enabled) {
+        setNotice(t('followups.aiUnavailable'));
+      } else {
+        setNotice(null);
+      }
+      setItems(heuristicFollowups(answer));
+      setSource('heuristic');
+    } finally {
+      if (mountedRef.current) setPreparing(false);
     }
-    setItems(heuristicFollowups(answer));
-    setSource('heuristic');
   };
 
   const insert = (text: string) => {
@@ -143,10 +162,10 @@ export function FollowupsPanel() {
         <button
           type="button"
           className="ax-btn ax-btn--ghost"
-          disabled={streaming}
-          onClick={generate}
+          disabled={preparing || streaming}
+          onClick={() => void generate()}
         >
-          {streaming ? (
+          {preparing || streaming ? (
             t('followups.thinking')
           ) : items.length > 0 ? (
             <>
@@ -186,7 +205,7 @@ export function FollowupsPanel() {
       {error ? (
         <div className="ax-stack">
           <div className="ax-error">{error}</div>
-          <button type="button" className="ax-btn" onClick={generate}>
+          <button type="button" className="ax-btn" onClick={() => void generate()}>
             <RotateCcw size={13} />
             {t('followups.retry')}
           </button>

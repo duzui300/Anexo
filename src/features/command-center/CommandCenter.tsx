@@ -26,10 +26,12 @@ import { request } from '@/platform/messaging';
 import { getLocalBytesInUse } from '@/platform/storage';
 import { resetData, updateSettings } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
+import { useUiStore } from '@/stores/ui-store';
 import { Segmented } from '@/ui/primitives/Segmented';
 import { SettingRow } from '@/ui/primitives/SettingRow';
 import { Toggle } from '@/ui/primitives/Toggle';
 import { AnexoMark } from '@/ui/AnexoMark';
+import { PromptLibrary } from './PromptLibrary';
 
 type Section = 'general' | 'library' | 'about';
 type GeneralTab = 'display' | 'features' | 'privacy';
@@ -58,7 +60,8 @@ function formatBytes(bytes: number | null): string {
 export function CommandCenter({ onClose }: { onClose: () => void }) {
   const settings = useSettings();
   const db = useDbStore((state) => state.db);
-  const [section, setSection] = useState<Section>('general');
+  const initialSection = useUiStore((state) => state.commandCenterSection);
+  const [section, setSection] = useState<Section>(initialSection);
   const [tab, setTab] = useState<GeneralTab>('display');
   const [error, setError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -571,15 +574,7 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
               </>
             ) : null}
 
-            {section === 'library' ? (
-              <div className="ax-card">
-                <h3>{t('settings.libraryTitle')}</h3>
-                <p>{t('settings.libraryDesc')}</p>
-                <span className="ax-badge" style={{ marginTop: 10 }}>
-                  {t('common.phase1')}
-                </span>
-              </div>
-            ) : null}
+            {section === 'library' ? <PromptLibrary /> : null}
 
             {section === 'about' ? (
               <>
