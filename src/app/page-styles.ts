@@ -7,6 +7,15 @@ nav[data-anexo-history='on'] a[href^='/c/'] {
 nav[data-anexo-history='on'] div.contents:has(> div[aria-label]) {
   display: none !important;
 }
+
+/* The Anexo panel shares the native sidebar with ChatGPT's tool rows. On short
+   viewports the nav can exceed the screen and ChatGPT clips it; make the whole
+   nav scrollable so the mouse wheel reaches everything below the panel. */
+nav:has(> #anexo-sidebar-host) {
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
 `;
 
 /** Page-level CSS used to hide ChatGPT's native conversation rows. Shadow DOM is unaffected. */

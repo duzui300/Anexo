@@ -1,4 +1,5 @@
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { unzipSync } from 'fflate';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
@@ -89,6 +90,30 @@ async function installRoutes(target: BrowserContext): Promise<void> {
                     'Anchor to stable identifiers.\n\nStore a conversation ID plus a stable message ID.',
                   ],
                 },
+              },
+            },
+          },
+        }),
+      });
+      return;
+    }
+    if (url.pathname === '/backend-api/conversation/conv-anexo-2') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: 'conv-anexo-2',
+          title: 'Chrome MV3 service worker notes',
+          current_node: 'b1',
+          mapping: {
+            b1: {
+              id: 'b1',
+              parent: null,
+              children: [],
+              message: {
+                id: 'msg-user-2',
+                author: { role: 'user' },
+                content: { parts: ['How do I keep a service worker alive?'] },
               },
             },
           },
@@ -638,6 +663,51 @@ test('selects multiple conversations for bulk actions', async () => {
 
   await sidebar.locator('.ax-bulk-bar').getByRole('button', { name: 'Star', exact: true }).click();
   await expect(sidebar.locator('.ax-bulk-bar')).toContainText('0 selected');
+
+  await sidebar.locator('.ax-conv-check input').nth(0).check();
+  await sidebar.locator('.ax-conv-check input').nth(1).check();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    sidebar.locator('.ax-bulk-bar').getByRole('button', { name: 'Export ZIP' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/\.zip$/);
+  const downloadPath = await download.path();
+  expect(downloadPath).toBeTruthy();
+  const files = unzipSync(new Uint8Array(await readFile(downloadPath!)));
+  expect(Object.keys(files).filter((name) => name.endsWith('.md'))).toHaveLength(2);
+  expect(Object.keys(files).filter((name) => name.endsWith('.html'))).toHaveLength(2);
+  expect(Object.keys(files)).toContain('README.txt');
+
+  await page.close();
+});
+
+test('drags a folder to nest it and to reorder siblings', async () => {
+  const page = await newChatGptPage();
+  const sidebar = page.locator('#anexo-sidebar-host');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(2, { timeout: 20_000 });
+
+  for (const name of ['Drag A', 'Drag B', 'Drag C']) {
+    await sidebar.locator('.ax-sidebar__new').click();
+    await sidebar.locator('.ax-folder-form input').fill(name);
+    await sidebar.locator('.ax-folder-form button[type="submit"]').click();
+    await expect(sidebar.locator('.ax-folder-row').filter({ hasText: name })).toBeVisible();
+  }
+
+  const rowA = sidebar.locator('.ax-folder-row').filter({ hasText: 'Drag A' });
+  const rowB = sidebar.locator('.ax-folder-row').filter({ hasText: 'Drag B' });
+  const rowC = sidebar.locator('.ax-folder-row').filter({ hasText: 'Drag C' });
+
+  await rowA.dragTo(rowB);
+  await expect
+    .poll(async () => rowA.evaluate((element) => element.style.paddingLeft))
+    .toBe('18px');
+
+  await rowC.dragTo(rowB, { targetPosition: { x: 20, y: 2 } });
+  const cBox = await rowC.boundingBox();
+  const bBox = await rowB.boundingBox();
+  expect(cBox).toBeTruthy();
+  expect(bBox).toBeTruthy();
+  expect(cBox!.y).toBeLessThan(bBox!.y);
 
   await page.close();
 });

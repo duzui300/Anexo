@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-10-24
+
+### Added
+
+- Folder drag-and-drop now supports sibling reordering with before/after insertion indicators,
+  in addition to nesting and dropping to the top level.
+- Bulk export selected conversations to a ZIP containing Markdown and self-contained HTML files
+  plus a README. Individual Markdown/HTML export remains available from each row.
+
+### Fixed
+
+- The ChatGPT sidebar can overflow the viewport when the Anexo panel and the native tool rows are
+  both tall. The native nav is now scrollable and the Anexo panel body has a visible scrollbar, so
+  the mouse wheel reaches everything below the panel.
+
 ## [0.3.0] - 2026-10-24
 
 ### Fixed
@@ -33,8 +48,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Known gaps
 
-- PDF and ZIP exports are not implemented yet; Markdown and HTML are.
-- Folder drag re-parents and moves to the root, but does not reorder siblings.
+- PDF export is not implemented yet; Markdown and HTML are.
 
 ## [0.2.0] - 2026-10-24
 

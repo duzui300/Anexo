@@ -3,15 +3,16 @@ import { CheckSquare, Download, Plus, Square, Star, MoreHorizontal } from 'lucid
 import { ChatGptApiError } from '@/chatgpt/client';
 import { getConversation } from '@/chatgpt/conversations';
 import type { Folder } from '@/data/schema';
-import { downloadText } from '@/data/import-export';
+import { downloadBlob, downloadText } from '@/data/import-export';
 import { buildFolderTree, flattenFolderTree } from '@/domain/folder-tree';
 import {
   conversationFileName,
   conversationToHtml,
   conversationToMarkdown,
 } from '@/domain/export-conversation';
+import { buildConversationZip } from '@/domain/export-bulk';
 import { groupByTimeBucket, type TimeBucket } from '@/domain/time-buckets';
-import type { ConversationSummary } from '@/types/chatgpt';
+import type { ConversationDetail, ConversationSummary } from '@/types/chatgpt';
 import { t, type MessageKey } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useConversationPatch } from '@/features/conversations/hooks';
@@ -114,6 +115,8 @@ export function ConversationSection({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkMoveTarget, setBulkMoveTarget] = useState('unfiled');
   const [bulkConfirm, setBulkConfirm] = useState(false);
+  const [bulkExporting, setBulkExporting] = useState(false);
+  const [bulkExportNotice, setBulkExportNotice] = useState<string | null>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const loadMoreRef = useRef(onLoadMore);
   loadMoreRef.current = onLoadMore;
@@ -232,6 +235,33 @@ export function ConversationSection({
       void dispatchAndCommit({ kind: 'conversation/move', conversationId: id, folderId: target });
     }
     setSelectedIds(new Set());
+  };
+
+  const bulkExport = async () => {
+    if (selectedIds.size === 0 || bulkExporting) return;
+    setBulkExporting(true);
+    setBulkExportNotice(null);
+    try {
+      const fetched = await Promise.all([...selectedIds].map((id) => getConversation(id)));
+      const details = fetched.filter((detail): detail is ConversationDetail => detail !== null);
+      if (details.length === 0) {
+        setBulkExportNotice(t('sidebar.bulkExportNone'));
+        return;
+      }
+      const result = buildConversationZip(details);
+      downloadBlob(
+        `anexo-conversations-${new Date().toISOString().slice(0, 10)}.zip`,
+        result.bytes,
+        'application/zip',
+      );
+      setBulkExportNotice(
+        t('sidebar.bulkExportDone', { count: String(details.length) }),
+      );
+    } catch {
+      setBulkExportNotice(t('sidebar.exportFailed'));
+    } finally {
+      setBulkExporting(false);
+    }
   };
 
   const emptyText = searchQuery
@@ -509,6 +539,14 @@ export function ConversationSection({
           <div className="ax-bulk-bar__actions">
             <button
               type="button"
+              className="ax-btn ax-btn--primary"
+              disabled={selectedIds.size === 0 || bulkExporting}
+              onClick={() => void bulkExport()}
+            >
+              {bulkExporting ? t('sidebar.bulkExporting') : t('sidebar.bulkExport')}
+            </button>
+            <button
+              type="button"
               className="ax-btn"
               disabled={selectedIds.size === 0}
               onClick={() => bulkStar(true)}
@@ -563,6 +601,9 @@ export function ConversationSection({
               {bulkConfirm ? t('common.confirm') : t('sidebar.bulkDelete')}
             </button>
           </div>
+          {bulkExportNotice ? (
+            <div className="ax-bulk-bar__notice">{bulkExportNotice}</div>
+          ) : null}
         </div>
       ) : null}
 

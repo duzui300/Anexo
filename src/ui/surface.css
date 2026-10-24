@@ -166,6 +166,17 @@
   gap: 8px;
   overflow-y: auto;
   padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ax-border) transparent;
+}
+
+.ax-sidebar__scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.ax-sidebar__scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--ax-border);
 }
 
 .ax-sidebar__search-wrap {
@@ -1550,9 +1561,17 @@
   opacity: 0.45;
 }
 
-.ax-folder-row[data-droptarget='true'] {
+.ax-folder-row[data-drop-position='inside'] {
   outline: 2px dashed var(--ax-brand-600);
   outline-offset: -2px;
+}
+
+.ax-folder-row[data-drop-position='before'] {
+  box-shadow: inset 0 2px 0 var(--ax-brand-600);
+}
+
+.ax-folder-row[data-drop-position='after'] {
+  box-shadow: inset 0 -2px 0 var(--ax-brand-600);
 }
 
 .ax-folder-dropzone {
@@ -1617,6 +1636,15 @@
 .ax-bulk-bar__actions .ax-btn {
   padding: 4px 7px;
   font-size: 10.5px;
+}
+
+.ax-bulk-bar__notice {
+  border-radius: var(--ax-radius-sm);
+  background: var(--ax-surface-sunken);
+  padding: 5px 6px;
+  color: var(--ax-text-muted);
+  font-size: 10.5px;
+  line-height: 1.4;
 }
 
 .ax-prompt-list {

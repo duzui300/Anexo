@@ -103,6 +103,32 @@ export function nextFolderOrder(
   return max + 100;
 }
 
+/**
+ * Order value for dropping a folder before or after a sibling. Uses midpoints so an
+ * insert does not require rewriting the other orders.
+ */
+export function siblingOrder(
+  folders: Record<string, Folder>,
+  targetId: string,
+  position: 'before' | 'after',
+): number | null {
+  const target = folders[targetId];
+  if (!target) return null;
+
+  const siblings = Object.values(folders)
+    .filter((folder) => folder.parentId === target.parentId)
+    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+  const index = siblings.findIndex((folder) => folder.id === targetId);
+
+  if (position === 'before') {
+    const previous = siblings[index - 1];
+    return previous ? (previous.order + target.order) / 2 : target.order - 100;
+  }
+
+  const next = siblings[index + 1];
+  return next ? (target.order + next.order) / 2 : target.order + 100;
+}
+
 export function folderLabel(folders: Record<string, Folder>, id: string): string {
   return folders[id]?.name ?? 'Unfiled';
 }

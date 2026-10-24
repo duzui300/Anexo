@@ -9,13 +9,20 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { Folder } from '@/data/schema';
-import { buildFolderTree, flattenFolderTree, nextFolderOrder } from '@/domain/folder-tree';
+import {
+  buildFolderTree,
+  flattenFolderTree,
+  folderDescendantIds,
+  nextFolderOrder,
+  siblingOrder,
+} from '@/domain/folder-tree';
 import { FOLDER_COLORS, nextFolderColor } from '@/domain/folder-colors';
 import { t } from '@/i18n';
 import { dispatchAndCommit, updateSettings } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 
 export type FolderSelection = 'all' | 'unfiled' | string;
+type DropPosition = 'before' | 'after' | 'inside';
 
 interface FolderSectionProps {
   selected: FolderSelection;
@@ -74,7 +81,7 @@ function FolderRow({
   count,
   showCounts,
   isDragging,
-  isDropTarget,
+  dropPosition,
   onSelect,
   onToggleCollapse,
   onNewSubfolder,
@@ -91,15 +98,22 @@ function FolderRow({
   count: number;
   showCounts: boolean;
   isDragging: boolean;
-  isDropTarget: boolean;
+  dropPosition: DropPosition | null;
   onSelect: () => void;
   onToggleCollapse: () => void;
   onNewSubfolder: () => void;
   onDragStart: () => void;
   onDragEnd: () => void;
-  onDragOver: () => void;
-  onDrop: () => void;
+  onDragOver: (position: DropPosition) => void;
+  onDrop: (position: DropPosition) => void;
 }) {
+  const positionFor = (event: React.DragEvent<HTMLDivElement>): DropPosition => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const ratio = (event.clientY - rect.top) / Math.max(1, rect.height);
+    if (ratio < 0.28) return 'before';
+    if (ratio > 0.72) return 'after';
+    return 'inside';
+  };
   const [renaming, setRenaming] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
@@ -129,7 +143,7 @@ function FolderRow({
         className="ax-folder-row"
         data-selected={selected}
         data-dragging={isDragging}
-        data-droptarget={isDropTarget}
+        data-drop-position={dropPosition ?? undefined}
         style={{ paddingLeft: 4 + depth * 14 }}
         draggable
         onClick={onSelect}
@@ -149,11 +163,11 @@ function FolderRow({
         onDragEnd={onDragEnd}
         onDragOver={(event) => {
           event.preventDefault();
-          onDragOver();
+          onDragOver(positionFor(event));
         }}
         onDrop={(event) => {
           event.preventDefault();
-          onDrop();
+          onDrop(positionFor(event));
         }}
       >
         {hasChildren ? (
@@ -261,24 +275,46 @@ export function FolderSection({
   const db = useDbStore((state) => state.db);
   const settings = useSettings();
   const [dragId, setDragId] = useState<string | null>(null);
-  const [overId, setOverId] = useState<string | null>(null);
+  const [over, setOver] = useState<{ id: string; position: DropPosition } | null>(null);
 
   const endDrag = () => {
     setDragId(null);
-    setOverId(null);
+    setOver(null);
   };
 
-  const dropInto = async (dragged: string | null, targetId: string | null) => {
-    if (!dragged || dragged === targetId) return;
+  const dropInto = async (
+    dragged: string | null,
+    target: Folder | null,
+    position: DropPosition,
+  ) => {
+    if (!dragged || dragged === target?.id) return;
     try {
-      const order = nextFolderOrder(db.folders, targetId);
+      const descendants = folderDescendantIds(db.folders, dragged);
+      let parentId: string | null;
+      let order: number;
+
+      if (!target) {
+        parentId = null;
+        order = nextFolderOrder(db.folders, null);
+      } else if (position === 'inside') {
+        if (descendants.has(target.id)) return;
+        parentId = target.id;
+        order = nextFolderOrder(db.folders, target.id);
+      } else {
+        if (target.parentId && descendants.has(target.parentId)) return;
+        parentId = target.parentId;
+        const nextOrder = siblingOrder(db.folders, target.id, position);
+        if (nextOrder === null) return;
+        order = nextOrder;
+      }
+
       await dispatchAndCommit({
         kind: 'folder/update',
         id: dragged,
-        patch: { parentId: targetId, order },
+        patch: { parentId, order },
       });
     } catch {
-      // Keep the drag state intact; the UI stays consistent.
+      // Cycle and reference errors are rejected by the command layer; leave the UI intact.
     } finally {
       endDrag();
     }
@@ -372,15 +408,15 @@ export function FolderSection({
           count={counts[folder.id] ?? 0}
           showCounts={settings.ui.sidebarShowCounts}
           isDragging={dragId === folder.id}
-          isDropTarget={overId === folder.id && dragId !== folder.id}
+          dropPosition={over?.id === folder.id && dragId !== folder.id ? over.position : null}
           onSelect={() => onSelect(folder.id)}
           onToggleCollapse={() => toggleCollapsed(folder.id)}
           onNewSubfolder={() => onNewSubfolder(folder.id)}
           onDragStart={() => setDragId(folder.id)}
-          onDragOver={() => {
-            if (dragId && dragId !== folder.id) setOverId(folder.id);
+          onDragOver={(position) => {
+            if (dragId && dragId !== folder.id) setOver({ id: folder.id, position });
           }}
-          onDrop={() => void dropInto(dragId, folder.id)}
+          onDrop={(position) => void dropInto(dragId, folder, position)}
           onDragEnd={endDrag}
         />
       ))}
@@ -395,16 +431,16 @@ export function FolderSection({
 
       <div
         className="ax-folder-dropzone"
-        data-active={dragId !== null && overId === null}
+        data-active={dragId !== null && over === null}
         onDragOver={(event) => {
           if (dragId) {
             event.preventDefault();
-            setOverId(null);
+            setOver(null);
           }
         }}
         onDrop={(event) => {
           event.preventDefault();
-          void dropInto(dragId, null);
+          void dropInto(dragId, null, 'inside');
         }}
       >
         {dragId ? t('sidebar.dropToRoot') : t('sidebar.dropHint')}

@@ -37,8 +37,8 @@ export function exportFileName(prefix = 'anexo-backup'): string {
   return `${prefix}-${date}.json`;
 }
 
-export function downloadText(filename: string, text: string, mime = 'application/json'): void {
-  const blob = new Blob([text], { type: mime });
+export function downloadBlob(filename: string, data: string | Uint8Array, mime: string): void {
+  const blob = new Blob([data as BlobPart], { type: mime });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -48,4 +48,8 @@ export function downloadText(filename: string, text: string, mime = 'application
   anchor.click();
   anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadText(filename: string, text: string, mime = 'application/json'): void {
+  downloadBlob(filename, text, mime);
 }
