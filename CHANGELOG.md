@@ -20,6 +20,8 @@ All notable changes to this project are documented here. The format follows
 - The ChatGPT sidebar can overflow the viewport when the Anexo panel and the native tool rows are
   both tall. The native nav is now scrollable and the Anexo panel body has a visible scrollbar, so
   the mouse wheel reaches everything below the panel.
+- The right rail panel now fills its pinned container. Long minimap ("All"), bookmarks, and notes
+  lists scroll inside the panel instead of stretching the whole rail past the viewport.
 
 ## [0.3.0] - 2026-10-24
 

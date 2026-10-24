@@ -291,9 +291,31 @@ test('opens the right rail and reports capabilities', async () => {
   const page = await newChatGptPage();
   await expect(page.locator('#anexo-rail-host .ax-rail')).toBeVisible({ timeout: 20_000 });
 
+  const rootHeight = await page.evaluate(() => {
+    const host = document.querySelector('#anexo-rail-host')?.getBoundingClientRect().height ?? 0;
+    const root =
+      document
+        .querySelector('#anexo-rail-host')
+        ?.shadowRoot?.querySelector<HTMLElement>('.ax-root')
+        ?.getBoundingClientRect().height ?? 0;
+    return { host, root };
+  });
+  expect(rootHeight.root).toBeCloseTo(rootHeight.host, 0);
+
   await page.locator('#anexo-rail-host .ax-whisker-tab').nth(1).click();
   await expect(page.locator('#anexo-rail-host .ax-rail__panel')).toBeVisible();
   await expect(page.locator('#anexo-rail-host .ax-rail__title')).toContainText('Bookmarks');
+
+  const panelHeight = await page.evaluate(() => {
+    const host = document.querySelector('#anexo-rail-host')?.getBoundingClientRect().height ?? 0;
+    const panel =
+      document
+        .querySelector('#anexo-rail-host')
+        ?.shadowRoot?.querySelector<HTMLElement>('.ax-rail__panel')
+        ?.getBoundingClientRect().height ?? 0;
+    return { host, panel };
+  });
+  expect(panelHeight.panel).toBeCloseTo(panelHeight.host, 0);
 
   await page.close();
 });

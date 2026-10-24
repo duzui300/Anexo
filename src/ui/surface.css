@@ -12,6 +12,12 @@
   color: var(--ax-text);
 }
 
+/* The rail host is pinned between top/bottom, so its root must fill that box.
+   Without this, the panel grows past the viewport and its body never scrolls. */
+:host([data-anexo-surface='rail']) .ax-root {
+  height: 100%;
+}
+
 .ax-root *,
 .ax-root *::before,
 .ax-root *::after {
@@ -709,6 +715,7 @@
   display: flex;
   flex: 1;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--ax-border);
