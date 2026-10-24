@@ -16,7 +16,7 @@ import {
   nextFolderOrder,
   siblingOrder,
 } from '@/domain/folder-tree';
-import { FOLDER_COLORS, nextFolderColor } from '@/domain/folder-colors';
+import { FOLDER_COLORS, folderColor, nextFolderColor } from '@/domain/folder-colors';
 import { t } from '@/i18n';
 import { dispatchAndCommit, updateSettings } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
@@ -189,7 +189,7 @@ function FolderRow({
         <button
           type="button"
           className="ax-folder-dot"
-          style={{ background: folder.color ?? FOLDER_COLORS[0] }}
+          style={{ background: folderColor(folder.color) }}
           aria-label={t('sidebar.changeColor')}
           title={t('sidebar.changeColor')}
           onClick={(event) => {
@@ -199,7 +199,11 @@ function FolderRow({
         />
 
         {renaming ? (
-          <RenameInput value={folder.name} onCommit={(name) => void rename(name)} onCancel={() => setRenaming(false)} />
+          <RenameInput
+            value={folder.name}
+            onCommit={(name) => void rename(name)}
+            onCancel={() => setRenaming(false)}
+          />
         ) : (
           <span className="ax-row-label" title={folder.name}>
             {folder.name}

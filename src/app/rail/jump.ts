@@ -25,8 +25,8 @@ function flash(element: HTMLElement): void {
     transition: element.style.transition,
   };
   element.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  element.style.transition = 'outline-color 160ms ease';
-  element.style.outline = '2px solid #10a37f';
+  element.style.transition = 'outline-color 480ms ease-in-out';
+  element.style.outline = '2px solid #8b9d77';
   element.style.outlineOffset = '4px';
   window.setTimeout(() => {
     element.style.outline = previous.outline;
@@ -58,11 +58,7 @@ function threadScroller(): HTMLElement | null {
  * conversations, so we first match visible turns by text, then by index, and finally
  * scroll proportionally and retry once.
  */
-export async function jumpToMessage(
-  index: number,
-  total: number,
-  preview = '',
-): Promise<boolean> {
+export async function jumpToMessage(index: number, total: number, preview = ''): Promise<boolean> {
   const needle = normalize(preview).slice(0, 48);
   const find = (): HTMLElement | null => {
     const turns = visibleTurns();

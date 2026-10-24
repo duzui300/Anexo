@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Redesigned the injected sidebar, right rail, overlay, Command Center, optimizer, prompt palette,
+  side chat, and popup/welcome/options/lab pages in a restrained natural-organic style: warm cream
+  paper, stone brown ink, sage interaction states, serif headings, organic radii, paper grain, and
+  soft 320–480 ms transitions. Class names, dimensions, and behavior are unchanged.
+- Redrew the Anexo mark, logo, and extension icons as a two-tone leaf seal. Folder colors now use a
+  warm palette with a display-time mapping for legacy values; jump highlights and stars are warm.
+
+### Fixed
+
+- Dark-mode shadow surfaces were missing the base token block (radii, fonts, texture), which made
+  panels and buttons render with square corners and fallback fonts. Base tokens now apply to
+  `:root`, `:host`, and `.ax-root`, so dark mode matches the light layout.
+- Primary and danger button labels inside shadow roots inherited the body text color instead of
+  their variant color; text now stays readable on filled buttons.
+
 ## [0.3.1] - 2026-10-24
 
 ### Added

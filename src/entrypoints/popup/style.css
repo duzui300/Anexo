@@ -4,20 +4,29 @@
 
 body {
   width: 340px;
-  background: var(--ax-bg-subtle);
+  padding: 8px;
+  background-color: var(--ax-bg-subtle);
+  background-image: var(--ax-paper-texture);
 }
 
 .ax-popup {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px;
+  gap: 14px;
+  border: 1px solid var(--ax-border);
+  border-radius: 24px 18px 22px 16px;
+  padding: 16px 14px 14px;
+  background-color: var(--ax-surface);
+  background-image: var(--ax-paper-texture);
+  box-shadow: var(--ax-shadow-sm);
 }
 
 .ax-popup__header {
   display: flex;
   align-items: center;
   gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--ax-border);
 }
 
 .ax-popup__brand {
@@ -30,29 +39,34 @@ body {
 
 .ax-popup__title {
   margin: 0;
-  font-size: var(--ax-text-lg);
-  line-height: 1.2;
+  font-family: var(--ax-font-serif);
+  font-size: var(--ax-text-xl);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
 }
 
 .ax-popup__badge {
-  color: var(--ax-text-muted);
+  color: var(--ax-text-subtle);
   font-size: 11px;
 }
 
 .ax-popup__section {
   border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-md);
-  padding: 4px 10px;
+  border-radius: 20px 14px 18px 12px;
+  padding: 5px 12px;
   background: var(--ax-surface);
+  box-shadow: var(--ax-shadow-sm);
 }
 
 .ax-popup__section-title {
-  padding: 8px 0 4px;
-  color: var(--ax-text-subtle);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  padding: 10px 0 5px;
+  color: var(--ax-text-muted);
+  font-family: var(--ax-font-serif);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .ax-popup__row {
@@ -60,27 +74,40 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 7px 0;
+  padding: 9px 0;
   border-top: 1px solid var(--ax-border);
   font-size: var(--ax-text-sm);
 }
 
 .ax-popup__row--plain {
   border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-md);
-  padding: 9px 10px;
+  border-radius: 15px 11px 14px 10px;
+  padding: 10px 12px;
   background: var(--ax-surface);
+}
+
+.ax-popup__row--plain > span:first-child {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.ax-popup__row--plain .ax-badge {
+  min-width: 0;
+  max-width: 196px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ax-popup__actions {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .ax-popup__actions .ax-btn {
   justify-content: flex-start;
-  padding: 8px 10px;
+  padding: 9px 13px;
 }
 
 .ax-popup__loading {
@@ -94,6 +121,10 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--ax-border);
   color: var(--ax-text-subtle);
+  font-family: var(--ax-font-serif);
   font-size: 11px;
+  font-style: italic;
 }

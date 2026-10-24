@@ -1,24 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Anexo">
-  <defs>
-    <linearGradient id="ax-g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0f766e" />
-      <stop offset="1" stop-color="#059669" />
-    </linearGradient>
-  </defs>
-  <rect width="128" height="128" rx="28" fill="url(#ax-g)" />
   <path
-    d="M34 96 L58 32 h12 L94 96"
+    d="M32 4h64c15 0 28 12 28 28v59c0 18-14 33-32 33H34C16 124 4 109 4 91V32C4 16 16 4 32 4Z"
+    fill="#5c4033"
+  />
+  <path d="M30 94C30 56 58 25 106 18c4 48-24 81-70 81H30Z" fill="#faf6f1" />
+  <path
+    d="M35 89c22-24 44-41 66-55"
     fill="none"
-    stroke="#ffffff"
-    stroke-width="10"
+    stroke="#8b9d77"
+    stroke-width="5"
     stroke-linecap="round"
-    stroke-linejoin="round"
   />
   <path
-    d="M46 74 H82"
+    d="M55 69c2-12 9-24 19-34M63 60c12-1 22-5 31-12"
     fill="none"
-    stroke="#a7f3d0"
-    stroke-width="10"
+    stroke="#8b9d77"
+    stroke-width="4"
     stroke-linecap="round"
   />
 </svg>

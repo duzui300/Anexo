@@ -3,16 +3,17 @@
 @import '../../ui/surface.css';
 
 body {
-  background: var(--ax-bg-subtle);
+  background-color: var(--ax-bg);
+  background-image: var(--ax-paper-texture);
 }
 
 .ax-options {
   display: flex;
-  max-width: 900px;
+  max-width: 980px;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
   margin: 0 auto;
-  padding: 40px 24px 80px;
+  padding: 48px 24px 80px;
 }
 
 .ax-options__header {
@@ -20,24 +21,30 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  padding-bottom: 20px;
+  border-bottom: 1px dashed var(--ax-border);
 }
 
 .ax-options__brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
 
 .ax-options__brand h1 {
   margin: 0;
-  font-size: 22px;
-  letter-spacing: -0.01em;
+  font-family: var(--ax-font-serif);
+  font-size: var(--ax-text-3xl);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
 }
 
 .ax-options__brand p {
-  margin: 2px 0 0;
+  margin: 4px 0 0;
   color: var(--ax-text-muted);
   font-size: var(--ax-text-sm);
+  line-height: 1.5;
 }
 
 .ax-options__card h2 {
@@ -45,28 +52,33 @@ body {
   align-items: center;
   gap: 8px;
   margin: 0 0 8px;
-  font-size: var(--ax-text-lg);
+  font-family: var(--ax-font-serif);
+  font-size: var(--ax-text-xl);
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
 .ax-options__card > p {
   margin: 0;
   color: var(--ax-text-muted);
   font-size: var(--ax-text-sm);
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .ax-options__form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  margin-top: 18px;
+  gap: 16px;
+  margin-top: 20px;
 }
 
 .ax-options__field {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
+  color: var(--ax-text-muted);
+  font-family: var(--ax-font-serif);
   font-size: var(--ax-text-sm);
   font-weight: 600;
 }
@@ -94,10 +106,11 @@ body {
 }
 
 .ax-options__hint {
-  color: var(--ax-text-muted);
+  color: var(--ax-text-subtle);
+  font-family: var(--ax-font);
   font-size: 11px;
-  font-weight: 500;
-  line-height: 1.4;
+  font-weight: 400;
+  line-height: 1.5;
 }
 
 .ax-options__inline {
@@ -105,17 +118,21 @@ body {
   justify-content: space-between;
   flex-direction: row;
   border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-sm);
-  padding: 10px;
+  border-radius: 15px 11px 14px 10px;
+  padding: 12px;
   background: var(--ax-surface-sunken);
 }
 
 .ax-options__actions {
-  margin-top: 18px;
+  margin-top: 20px;
   flex-wrap: wrap;
 }
 
 @media (max-width: 720px) {
+  .ax-options {
+    padding: 32px 16px 56px;
+  }
+
   .ax-options__form {
     grid-template-columns: 1fr;
   }
@@ -131,5 +148,9 @@ body {
   .ax-options__header {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .ax-options__brand h1 {
+    font-size: var(--ax-text-2xl);
   }
 }

@@ -12,6 +12,8 @@ features.**
 
 Working now:
 
+- The interface uses a warm natural-organic paper theme in light and dark, with serif headings,
+  sage interaction states, organic shapes, and a local paper texture.
 - The extension loads unpacked, injects the sidebar, right rail and overlay, persists settings
   through a background single-writer database, and ships the Control Center, popup, welcome flow and
   options page.

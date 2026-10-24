@@ -11,13 +11,26 @@ body {
 }
 
 body {
-  background: var(--ax-bg);
+  background-color: var(--ax-bg);
+  background-image: var(--ax-paper-texture);
   color: var(--ax-text);
   font-family: var(--ax-font);
   font-size: var(--ax-text-md);
   line-height: var(--ax-line);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--ax-font-serif);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
 }
 
 button,
@@ -33,12 +46,33 @@ button {
 }
 
 a {
-  color: var(--ax-brand-600);
+  color: var(--ax-brand-700);
   text-decoration: none;
+  text-underline-offset: 2px;
 }
 
 a:hover {
+  color: var(--ax-accent-strong);
   text-decoration: underline;
+  text-decoration-thickness: 1px;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: var(--ax-radius-pill);
+  background: var(--ax-border);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ax-border-strong);
 }
 
 :focus-visible {

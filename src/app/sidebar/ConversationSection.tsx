@@ -4,6 +4,7 @@ import { ChatGptApiError } from '@/chatgpt/client';
 import { getConversation } from '@/chatgpt/conversations';
 import type { Folder } from '@/data/schema';
 import { downloadBlob, downloadText } from '@/data/import-export';
+import { folderColor } from '@/domain/folder-colors';
 import { buildFolderTree, flattenFolderTree } from '@/domain/folder-tree';
 import {
   conversationFileName,
@@ -125,10 +126,7 @@ export function ConversationSection({
     () => flattenFolderTree(buildFolderTree(folders), new Set()),
     [folders],
   );
-  const groups = useMemo(
-    () => groupByTimeBucket(items, (item) => item.updateTime),
-    [items],
-  );
+  const groups = useMemo(() => groupByTimeBucket(items, (item) => item.updateTime), [items]);
 
   useEffect(() => {
     const node = sentinelRef.current;
@@ -178,8 +176,7 @@ export function ConversationSection({
     try {
       const detail = await getConversation(id);
       if (!detail) throw new Error(t('sidebar.exportFailed'));
-      const text =
-        format === 'md' ? conversationToMarkdown(detail) : conversationToHtml(detail);
+      const text = format === 'md' ? conversationToMarkdown(detail) : conversationToHtml(detail);
       downloadText(
         conversationFileName(detail, format),
         text,
@@ -254,9 +251,7 @@ export function ConversationSection({
         result.bytes,
         'application/zip',
       );
-      setBulkExportNotice(
-        t('sidebar.bulkExportDone', { count: String(details.length) }),
-      );
+      setBulkExportNotice(t('sidebar.bulkExportDone', { count: String(details.length) }));
     } catch {
       setBulkExportNotice(t('sidebar.exportFailed'));
     } finally {
@@ -299,7 +294,9 @@ export function ConversationSection({
       </div>
 
       {searchQuery ? (
-        <div className="ax-conv-search-note">{t('sidebar.searchResults', { query: searchQuery })}</div>
+        <div className="ax-conv-search-note">
+          {t('sidebar.searchResults', { query: searchQuery })}
+        </div>
       ) : null}
       {exportNotice ? <div className="ax-sidebar__notice">{exportNotice}</div> : null}
 
@@ -343,9 +340,7 @@ export function ConversationSection({
                         type="checkbox"
                         checked={selectedIds.has(conversation.id)}
                         onClick={(event) => event.stopPropagation()}
-                        onChange={(event) =>
-                          toggleSelected(conversation.id, event.target.checked)
-                        }
+                        onChange={(event) => toggleSelected(conversation.id, event.target.checked)}
                         aria-label={conversation.title}
                       />
                     </label>
@@ -354,13 +349,11 @@ export function ConversationSection({
                     {assigned ? (
                       <span
                         className="ax-folder-dot ax-folder-dot--small"
-                        style={{ background: assigned.color ?? 'var(--ax-brand-600)' }}
+                        style={{ background: folderColor(assigned.color) }}
                         title={assigned.name}
                       />
                     ) : null}
-                    {renaming ? null : (
-                      <span className="ax-row-label">{conversation.title}</span>
-                    )}
+                    {renaming ? null : <span className="ax-row-label">{conversation.title}</span>}
                     {conversation.isStarred ? (
                       <Star className="ax-conv-row__star" size={13} fill="currentColor" />
                     ) : null}
@@ -415,7 +408,7 @@ export function ConversationSection({
                         >
                           <span
                             className="ax-folder-dot ax-folder-dot--small"
-                            style={{ background: folder.color ?? 'var(--ax-brand-600)' }}
+                            style={{ background: folderColor(folder.color) }}
                           />
                           {folder.name}
                         </button>
@@ -601,9 +594,7 @@ export function ConversationSection({
               {bulkConfirm ? t('common.confirm') : t('sidebar.bulkDelete')}
             </button>
           </div>
-          {bulkExportNotice ? (
-            <div className="ax-bulk-bar__notice">{bulkExportNotice}</div>
-          ) : null}
+          {bulkExportNotice ? <div className="ax-bulk-bar__notice">{bulkExportNotice}</div> : null}
         </div>
       ) : null}
 

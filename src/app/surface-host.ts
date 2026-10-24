@@ -26,7 +26,7 @@ function applyHostPlacement(host: HTMLDivElement, name: SurfaceName): void {
       width: '44px',
       zIndex: String(Z_INDEX.rail),
       pointerEvents: 'none',
-      transition: 'width 0.18s ease',
+      transition: 'width 320ms cubic-bezier(0.22, 0.7, 0.25, 1)',
     });
     return;
   }

@@ -59,7 +59,9 @@ export function OverlayApp() {
             <Toggle
               label={t('settings.sidebar')}
               checked={features.sidebar}
-              onChange={(value) => void updateSettings({ features: { sidebar: value } }).catch(() => {})}
+              onChange={(value) =>
+                void updateSettings({ features: { sidebar: value } }).catch(() => {})
+              }
             />
           </div>
           <div className="ax-power-popover__row">
@@ -67,7 +69,9 @@ export function OverlayApp() {
             <Toggle
               label={t('settings.rightRail')}
               checked={features.rightRail}
-              onChange={(value) => void updateSettings({ features: { rightRail: value } }).catch(() => {})}
+              onChange={(value) =>
+                void updateSettings({ features: { rightRail: value } }).catch(() => {})
+              }
             />
           </div>
           <div className="ax-power-popover__row">
@@ -75,7 +79,9 @@ export function OverlayApp() {
             <Toggle
               label={t('settings.timestamps')}
               checked={features.timestamps}
-              onChange={(value) => void updateSettings({ features: { timestamps: value } }).catch(() => {})}
+              onChange={(value) =>
+                void updateSettings({ features: { timestamps: value } }).catch(() => {})
+              }
             />
           </div>
           <div className="ax-divider" />
@@ -101,7 +107,7 @@ export function OverlayApp() {
         title={t('overlay.power')}
         onClick={togglePower}
       >
-        <span aria-hidden="true">A</span>
+        <AnexoMark size={22} />
       </button>
 
       <ComposerTools />
