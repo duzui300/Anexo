@@ -106,46 +106,47 @@ export function SidebarBody({ host }: { host: HTMLElement }) {
     query || starredOnly || selected !== 'all' ? filtered.length : (total ?? filtered.length);
 
   return (
-    <div className="ax-sidebar__scroll">
-      <div className="ax-sidebar__search-wrap">
-        <Search className="ax-sidebar__search-icon" size={14} />
-        <input
-          className="ax-input ax-sidebar__search"
-          value={search}
-          placeholder={t('sidebar.search')}
-          aria-label={t('sidebar.search')}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-        {search ? (
-          <button
-            type="button"
-            className="ax-icon-btn ax-sidebar__search-clear"
-            aria-label={t('common.cancel')}
-            onClick={() => setSearch('')}
-          >
-            <X size={13} />
-          </button>
-        ) : null}
-      </div>
-
-      <div className="ax-sidebar__actions">
+    <>
+      <div className="ax-sidebar__toolbar">
+        <div className="ax-sidebar__search-wrap">
+          <Search className="ax-sidebar__search-icon" size={14} />
+          <input
+            className="ax-input ax-sidebar__search"
+            value={search}
+            placeholder={t('sidebar.search')}
+            aria-label={t('sidebar.search')}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          {search ? (
+            <button
+              type="button"
+              className="ax-icon-btn ax-sidebar__search-clear"
+              aria-label={t('common.cancel')}
+              onClick={() => setSearch('')}
+            >
+              <X size={13} />
+            </button>
+          ) : null}
+        </div>
         <button
           type="button"
-          className="ax-btn ax-sidebar__new"
+          className="ax-icon-btn ax-sidebar__new"
+          title={t('sidebar.newFolder')}
+          aria-label={t('sidebar.newFolder')}
           onClick={() => openFolderForm(null)}
         >
-          <FolderPlus size={14} />
-          {t('sidebar.newFolder')}
+          <FolderPlus size={15} />
         </button>
         <button
           type="button"
-          className="ax-btn ax-sidebar__star-filter"
+          className="ax-icon-btn ax-sidebar__star-filter"
           data-active={starredOnly}
           aria-pressed={starredOnly}
           title={t('sidebar.starredOnly')}
+          aria-label={t('sidebar.starredOnly')}
           onClick={() => setStarredOnly((value) => !value)}
         >
-          <Star size={14} fill={starredOnly ? 'currentColor' : 'none'} />
+          <Star size={15} fill={starredOnly ? 'currentColor' : 'none'} />
         </button>
       </div>
 
@@ -158,9 +159,7 @@ export function SidebarBody({ host }: { host: HTMLElement }) {
           }}
         >
           <div className="ax-folder-form__label">
-            {parentName
-              ? t('sidebar.subfolderIn', { name: parentName })
-              : t('sidebar.rootFolder')}
+            {parentName ? t('sidebar.subfolderIn', { name: parentName }) : t('sidebar.rootFolder')}
           </div>
           <input
             className="ax-input"
@@ -199,31 +198,33 @@ export function SidebarBody({ host }: { host: HTMLElement }) {
         </form>
       ) : null}
 
-      <FolderSection
-        selected={selected}
-        onSelect={setSelected}
-        onNewSubfolder={openFolderForm}
-        unfiledCount={unfiledCount}
-        allCount={total}
-      />
+      <div className="ax-sidebar__scroll">
+        <FolderSection
+          selected={selected}
+          onSelect={setSelected}
+          onNewSubfolder={openFolderForm}
+          unfiledCount={unfiledCount}
+          allCount={total}
+        />
 
-      <ConversationSection
-        items={filtered}
-        total={viewTotal}
-        loading={index.isPending}
-        error={index.error}
-        hasNextPage={index.hasNextPage}
-        isFetchingNextPage={index.isFetchingNextPage}
-        onLoadMore={() => void index.fetchNextPage()}
-        onRetry={() => void index.refetch()}
-        searchQuery={query}
-        selected={selected}
-        folders={db.folders}
-        assignments={db.conversationFolders}
-        bulkEnabled={settings.features.bulk}
-      />
+        <ConversationSection
+          items={filtered}
+          total={viewTotal}
+          loading={index.isPending}
+          error={index.error}
+          hasNextPage={index.hasNextPage}
+          isFetchingNextPage={index.isFetchingNextPage}
+          onLoadMore={() => void index.fetchNextPage()}
+          onRetry={() => void index.refetch()}
+          searchQuery={query}
+          selected={selected}
+          folders={db.folders}
+          assignments={db.conversationFolders}
+          bulkEnabled={settings.features.bulk}
+        />
 
-      <div className="ax-sidebar__footer">{t('sidebar.folderNote')}</div>
-    </div>
+        <div className="ax-sidebar__footer">{t('sidebar.folderNote')}</div>
+      </div>
+    </>
   );
 }

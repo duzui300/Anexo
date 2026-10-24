@@ -12,12 +12,6 @@
   color: var(--ax-text);
 }
 
-/* The rail host is pinned between top/bottom, so its root must fill that box.
-   Without this, the panel grows past the viewport and its body never scrolls. */
-:host([data-anexo-surface='rail']) .ax-root {
-  height: 100%;
-}
-
 .ax-root *,
 .ax-root *::before,
 .ax-root *::after {
@@ -204,7 +198,7 @@ textarea.ax-input {
 
 .ax-sidebar {
   display: flex;
-  max-height: min(62vh, 560px);
+  max-height: min(70vh, 640px);
   flex-direction: column;
   gap: 8px;
   overflow: hidden;
@@ -225,24 +219,22 @@ textarea.ax-input {
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  gap: 10px;
-  overflow-y: auto;
-  padding-right: 2px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--ax-border) transparent;
+  gap: 8px;
+  overflow: hidden;
+  padding-right: 0;
 }
 
-.ax-sidebar__scroll::-webkit-scrollbar {
-  width: 7px;
+.ax-sidebar__toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  padding: 0 2px;
 }
 
-.ax-sidebar__scroll::-webkit-scrollbar-thumb {
-  border-radius: var(--ax-radius-pill);
-  background: var(--ax-border);
-}
-
-.ax-sidebar__scroll::-webkit-scrollbar-thumb:hover {
-  background: var(--ax-border-strong);
+.ax-sidebar__toolbar .ax-sidebar__search-wrap {
+  min-width: 0;
+  flex: 1;
 }
 
 .ax-sidebar__search-wrap {
@@ -270,9 +262,11 @@ textarea.ax-input {
   height: 24px;
 }
 
-.ax-sidebar__star-filter {
-  flex: 0 0 34px;
-  padding: 7px 0;
+.ax-sidebar__star-filter,
+.ax-sidebar__new {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
 }
 
 .ax-sidebar__star-filter[data-active='true'] {
@@ -391,12 +385,39 @@ textarea.ax-input {
 
 .ax-conv-section {
   display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ax-border) transparent;
+}
+
+.ax-conv-section::-webkit-scrollbar {
+  width: 7px;
+}
+
+.ax-conv-section::-webkit-scrollbar-thumb {
+  border-radius: var(--ax-radius-pill);
+  background: var(--ax-border);
+}
+
+.ax-conv-section::-webkit-scrollbar-thumb:hover {
+  background: var(--ax-border-strong);
 }
 
 .ax-conv-section__head {
-  padding-top: 6px;
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  margin-bottom: 2px;
+  border-bottom: 1px dashed var(--ax-border);
+  padding: 7px 6px;
+  background-color: var(--ax-surface);
+  background-image: var(--ax-paper-texture);
 }
 
 .ax-conv-search-note {
@@ -488,17 +509,32 @@ textarea.ax-input {
   font-size: var(--ax-text-sm);
 }
 
+.ax-conv-item {
+  position: relative;
+}
+
 .ax-conv-menu {
+  position: fixed;
+  z-index: 6;
   display: flex;
+  width: 240px;
+  max-width: calc(100vw - 16px);
   flex-direction: column;
   gap: 1px;
-  margin: 2px 0 6px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
   padding: 7px;
   border: 1px solid var(--ax-border);
   border-radius: 15px 12px 14px 10px;
-  background: var(--ax-surface);
-  box-shadow: var(--ax-shadow-sm);
+  background-color: var(--ax-surface);
+  background-image: var(--ax-paper-texture);
+  box-shadow: var(--ax-shadow-md);
   font-size: var(--ax-text-sm);
+}
+
+.ax-conv-menu[data-placement='above'] {
+  transform: translateY(-100%);
 }
 
 .ax-conv-menu button {
@@ -671,16 +707,6 @@ textarea.ax-input {
   white-space: nowrap;
 }
 
-.ax-sidebar__actions {
-  display: flex;
-  gap: 6px;
-  padding: 0 2px;
-}
-
-.ax-sidebar__new {
-  flex: 1;
-}
-
 .ax-sidebar__section {
   display: flex;
   flex-direction: column;
@@ -698,6 +724,64 @@ textarea.ax-input {
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
+}
+
+.ax-shelf {
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+.ax-shelf__toggle {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.ax-shelf__chevron {
+  color: var(--ax-text-subtle);
+  transition: transform var(--ax-transition);
+}
+
+.ax-shelf__toggle[aria-expanded='false'] .ax-shelf__chevron {
+  transform: rotate(-90deg);
+}
+
+.ax-shelf__pinned {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.ax-shelf__pinned .ax-folder-row {
+  min-width: 0;
+  padding-right: 6px;
+}
+
+.ax-shelf__pinned .ax-folder-row__chevron {
+  display: none;
+}
+
+.ax-shelf__scroll {
+  display: flex;
+  min-height: 0;
+  max-height: min(150px, 22vh);
+  flex-direction: column;
+  gap: 1px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ax-border) transparent;
+}
+
+.ax-shelf__scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.ax-shelf__scroll::-webkit-scrollbar-thumb {
+  border-radius: var(--ax-radius-pill);
+  background: var(--ax-border);
 }
 
 .ax-folder-row,
@@ -778,10 +862,19 @@ textarea.ax-input {
 
 .ax-rail {
   display: flex;
-  height: 100%;
+  height: auto;
   align-items: stretch;
   gap: 6px;
   pointer-events: auto;
+}
+
+.ax-rail:not(.ax-rail--open) {
+  justify-content: center;
+}
+
+.ax-rail--open {
+  flex-direction: column;
+  align-items: flex-end;
 }
 
 .ax-rail__whisker {
@@ -791,6 +884,14 @@ textarea.ax-input {
   gap: 8px;
   width: 36px;
   padding: 12px 0;
+}
+
+.ax-rail--open .ax-rail__whisker {
+  width: max-content;
+  flex-direction: row;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 0;
 }
 
 .ax-whisker-tab {
@@ -811,6 +912,20 @@ textarea.ax-input {
     transform var(--ax-transition);
 }
 
+.ax-rail--open .ax-whisker-tab {
+  width: 40px;
+  height: 36px;
+  border: 1px solid var(--ax-border);
+  border-radius: 12px 8px 11px 7px;
+  background-color: var(--ax-surface);
+  background-image: var(--ax-paper-texture);
+  box-shadow: var(--ax-shadow-sm);
+}
+
+.ax-rail--open .ax-whisker-tab:hover {
+  transform: translateY(-1px);
+}
+
 .ax-whisker-tab:hover {
   background: var(--ax-surface-sunken);
   color: var(--ax-accent-strong);
@@ -829,9 +944,11 @@ textarea.ax-input {
 
 .ax-rail__panel {
   display: flex;
-  flex: 1;
+  width: 100%;
+  max-height: calc(72vh - 48px);
   min-width: 0;
   min-height: 0;
+  flex: 0 1 auto;
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--ax-border);
@@ -839,6 +956,10 @@ textarea.ax-input {
   background-color: var(--ax-surface);
   background-image: var(--ax-paper-texture);
   box-shadow: var(--ax-shadow-md);
+}
+
+.ax-rail__panel[data-tab='sideChat'] {
+  height: calc(72vh - 48px);
 }
 
 .ax-rail__header {
@@ -981,9 +1102,11 @@ textarea.ax-input {
 
 .ax-power-popover {
   position: fixed;
-  right: 18px;
-  bottom: 60px;
+  right: 58px;
+  bottom: 16px;
   width: 268px;
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
   padding: 14px;
   border: 1px solid var(--ax-border);
   border-radius: 20px 15px 18px 14px;
@@ -991,6 +1114,13 @@ textarea.ax-input {
   background-image: var(--ax-paper-texture);
   box-shadow: var(--ax-shadow-lg);
   pointer-events: auto;
+}
+
+@media (max-width: 719px) {
+  .ax-power-popover {
+    right: 18px;
+    bottom: 60px;
+  }
 }
 
 .ax-power-popover__brand {
@@ -1064,11 +1194,12 @@ textarea.ax-input {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 18px 22px 14px;
+  padding: 16px 22px;
   border-bottom: 1px solid var(--ax-border);
 }
 
 .ax-command__title {
+  min-width: 150px;
   flex: 1;
   font-family: var(--ax-font-serif);
   font-size: var(--ax-text-2xl);
@@ -1084,25 +1215,27 @@ textarea.ax-input {
 
 .ax-command__nav {
   display: flex;
-  width: 228px;
-  flex: 0 0 228px;
-  flex-direction: column;
-  gap: 5px;
-  padding: 14px;
-  border-right: 1px solid var(--ax-border);
-  background: var(--ax-bg-subtle);
+  width: auto;
+  flex: 0 0 auto;
+  flex-direction: row;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-pill);
+  background: var(--ax-surface-sunken);
 }
 
 .ax-nav-item {
   border: 1px solid transparent;
-  border-radius: 13px 10px 12px 9px;
-  padding: 10px 12px;
+  border-radius: var(--ax-radius-pill);
+  padding: 7px 12px;
   background: transparent;
   color: var(--ax-text);
   font-family: var(--ax-font-serif);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
-  text-align: left;
+  text-align: center;
+  white-space: nowrap;
   transition:
     background-color var(--ax-transition),
     border-color var(--ax-transition),
@@ -1128,41 +1261,109 @@ textarea.ax-input {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: 22px 28px 36px;
+  padding: 24px 30px 40px;
 }
 
-.ax-command__tabs {
+.ax-settings-ledger {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 44px;
+  align-items: start;
+}
+
+.ax-settings-column {
   display: flex;
-  gap: 20px;
-  margin-bottom: 16px;
-  border-bottom: 1px solid var(--ax-border);
+  min-width: 0;
+  flex-direction: column;
+  gap: 28px;
 }
 
-.ax-command__tab {
-  border: 0;
-  border-bottom: 2px solid transparent;
-  padding: 8px 2px 9px;
-  background: transparent;
+.ax-settings-column + .ax-settings-column {
+  border-left: 1px dashed var(--ax-border);
+  padding-left: 40px;
+}
+
+.ax-settings-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.ax-settings-group > h3 {
+  margin: 0;
+  border-bottom: 1px solid var(--ax-border);
+  padding-bottom: 8px;
+  color: var(--ax-brand-700);
+  font-family: var(--ax-font-serif);
+  font-size: var(--ax-text-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+[data-ax-theme='dark'] .ax-settings-group > h3 {
+  color: var(--ax-text);
+}
+
+.ax-settings-group .ax-setting-row {
+  gap: 18px;
+  padding: 13px 0;
+}
+
+.ax-settings-group .ax-setting-desc {
+  max-width: none;
+}
+
+.ax-settings-ai {
+  margin: 0;
+}
+
+.ax-settings-copy {
+  margin: 10px 0 0;
   color: var(--ax-text-muted);
+  font-size: var(--ax-text-sm);
+  line-height: 1.55;
+}
+
+.ax-settings-subhead {
+  margin: 20px 0 0;
+  border-top: 1px dashed var(--ax-border);
+  padding-top: 16px;
   font-family: var(--ax-font-serif);
   font-size: var(--ax-text-md);
   font-weight: 600;
-  transition:
-    border-color var(--ax-transition),
-    color var(--ax-transition);
 }
 
-.ax-command__tab:hover {
-  color: var(--ax-accent-strong);
+.ax-settings-actions {
+  margin-top: 12px;
+  flex-wrap: wrap;
 }
 
-.ax-command__tab[data-active='true'] {
-  border-color: var(--ax-accent-strong);
-  color: var(--ax-brand-700);
+.ax-settings-storage {
+  margin: 12px 0 0;
+  color: var(--ax-text-subtle);
+  font-size: var(--ax-text-sm);
 }
 
-[data-ax-theme='dark'] .ax-command__tab[data-active='true'] {
-  color: var(--ax-text);
+@media (max-width: 900px) {
+  .ax-command__header {
+    flex-wrap: wrap;
+  }
+
+  .ax-command__nav {
+    order: 3;
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .ax-settings-ledger {
+    grid-template-columns: 1fr;
+  }
+
+  .ax-settings-column + .ax-settings-column {
+    border-left: 0;
+    border-top: 1px dashed var(--ax-border);
+    padding-top: 24px;
+    padding-left: 0;
+  }
 }
 
 .ax-setting-row {
@@ -1390,14 +1591,14 @@ textarea.ax-input {
 
 .ax-prompt-backdrop {
   z-index: 1040;
-  place-items: start center;
-  padding-top: 10vh;
+  place-items: end center;
+  padding: 24px 24px clamp(96px, 15vh, 156px);
 }
 
 .ax-prompt-palette {
   display: flex;
   width: min(640px, 92vw);
-  max-height: 70vh;
+  max-height: min(62vh, 640px);
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--ax-border);
@@ -1912,12 +2113,12 @@ textarea.ax-input {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: auto;
   border: 1px solid var(--ax-border);
   border-radius: 16px 12px 15px 11px;
   background-color: var(--ax-surface-raised);
   background-image: var(--ax-paper-texture);
-  box-shadow: var(--ax-shadow-sm);
+  box-shadow: var(--ax-shadow-md);
   padding: 9px;
 }
 

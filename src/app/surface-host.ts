@@ -20,10 +20,12 @@ function applyHostPlacement(host: HTMLDivElement, name: SurfaceName): void {
   if (name === 'rail') {
     Object.assign(host.style, {
       position: 'fixed',
-      top: '72px',
+      top: 'auto',
       right: '12px',
-      bottom: '16px',
+      bottom: '64px',
       width: '44px',
+      maxWidth: 'calc(100vw - 24px)',
+      maxHeight: '72vh',
       zIndex: String(Z_INDEX.rail),
       pointerEvents: 'none',
       transition: 'width 320ms cubic-bezier(0.22, 0.7, 0.25, 1)',

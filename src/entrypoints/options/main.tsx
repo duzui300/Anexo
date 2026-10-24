@@ -4,12 +4,7 @@ import { Download, KeyRound, Trash2, Upload } from 'lucide-react';
 import { browser } from 'wxt/browser';
 import type { ConnectionTestResult } from '@/ai/client';
 import { permissionPattern } from '@/ai/config';
-import {
-  downloadText,
-  exportFileName,
-  parseDbFile,
-  serializeDb,
-} from '@/data/import-export';
+import { downloadText, exportFileName, parseDbFile, serializeDb } from '@/data/import-export';
 import { dispatchDbCommand, fetchDbSnapshot } from '@/data/repository';
 import type { AnexoDb, AiPreset, AiSettings, ReasoningEffort } from '@/data/schema';
 import { setLocale, t, type MessageKey } from '@/i18n';
@@ -137,9 +132,7 @@ function Options() {
         }
       }
 
-      const enabled = Boolean(
-        form.baseUrl.trim() && form.model.trim() && (storedNewKey || hasKey),
-      );
+      const enabled = Boolean(form.baseUrl.trim() && form.model.trim() && (storedNewKey || hasKey));
       const next = await dispatchDbCommand({
         kind: 'settings/patch',
         patch: { ai: { ...form, enabled, keyHint: hint } },
@@ -281,255 +274,300 @@ function Options() {
 
       {error ? <div className="ax-error">{error}</div> : null}
 
-      <section className="ax-card ax-options__card">
-        <h2 className="ax-inline">
-          <KeyRound size={16} />
-          {t('options.aiTitle')}
-        </h2>
-        <p>{t('options.aiDesc')}</p>
-
-        {form ? (
-          <div className="ax-options__form">
-            <label className="ax-options__field">
-              <span>{t('options.preset')}</span>
-              <select
-                className="ax-select"
-                value={form.preset}
-                onChange={(event) => {
-                  const preset = event.target.value as AiPreset;
-                  const match = PRESETS.find((item) => item.value === preset);
-                  update({
-                    preset,
-                    baseUrl: match && match.baseUrl ? match.baseUrl : form.baseUrl,
-                  });
-                }}
-              >
-                {PRESETS.map((preset) => (
-                  <option key={preset.value} value={preset.value}>
-                    {t(preset.labelKey)}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="ax-options__field">
-              <span>{t('options.baseUrl')}</span>
-              <input
-                className="ax-input"
-                value={form.baseUrl}
-                onChange={(event) => update({ baseUrl: event.target.value })}
-                placeholder="https://api.openai.com/v1"
-              />
-            </label>
-
-            <label className="ax-options__field">
-              <span>{t('options.model')}</span>
-              <input
-                className="ax-input"
-                value={form.model}
-                onChange={(event) => update({ model: event.target.value })}
-                placeholder="gpt-5"
-              />
-            </label>
-
-            <label className="ax-options__field">
-              <span>{t('options.utilityModel')}</span>
-              <input
-                className="ax-input"
-                value={form.utilityModel}
-                onChange={(event) => update({ utilityModel: event.target.value })}
-                placeholder="gpt-5-mini"
-              />
-            </label>
-
-            <label className="ax-options__field ax-options__field--half">
-              <span>{t('options.reasoningEffort')}</span>
-              <select
-                className="ax-select"
-                value={form.reasoningEffort}
-                onChange={(event) =>
-                  update({ reasoningEffort: event.target.value as ReasoningEffort })
-                }
-              >
-                <option value="default">{t('options.reasoningDefault')}</option>
-                <option value="none">{t('options.reasoningNone')}</option>
-                <option value="low">{t('options.reasoningLow')}</option>
-                <option value="medium">{t('options.reasoningMedium')}</option>
-                <option value="high">{t('options.reasoningHigh')}</option>
-                <option value="max">{t('options.reasoningMax')}</option>
-              </select>
-            </label>
-
-            <label className="ax-options__field ax-options__field--half">
-              <span>{t('options.thinkingBudget')}</span>
-              <input
-                className="ax-input"
-                type="number"
-                min={0}
-                max={100_000}
-                step={256}
-                value={form.thinkingBudget}
-                onChange={(event) =>
-                  update({
-                    thinkingBudget: Math.max(
-                      0,
-                      Math.min(100_000, Number(event.target.value) || 0),
-                    ),
-                  })
-                }
-              />
-              <small className="ax-options__hint">{t('options.thinkingBudgetHint')}</small>
-            </label>
-
-            <label className="ax-options__field ax-options__field--full">
-              <span>{t('options.apiKey')}</span>
-              <div className="ax-inline ax-options__key-row">
-                <input
-                  className="ax-input"
-                  type="password"
-                  value={keyInput}
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(event) => setKeyInput(event.target.value)}
-                  placeholder={hasKey ? t('options.apiKeyStored') : t('options.apiKeyHint')}
-                />
-                {hasKey ? (
-                  <button type="button" className="ax-btn" onClick={() => void onClearKey()}>
-                    {t('options.clearKey')}
-                  </button>
-                ) : null}
-              </div>
-              <small className="ax-options__hint">
-                {hasKey && db?.settings.ai.keyHint
-                  ? t('options.apiKeyHintSaved', { hint: db.settings.ai.keyHint })
-                  : t('options.apiKeyHint')}
-              </small>
-            </label>
-
-            <label className="ax-options__field ax-options__field--half">
-              <span>{t('options.keyStorage')}</span>
-              <select
-                className="ax-select"
-                value={form.keyStorage}
-                onChange={(event) =>
-                  update({ keyStorage: event.target.value as AiSettings['keyStorage'] })
-                }
-              >
-                <option value="device">{t('options.keyStorageDevice')}</option>
-                <option value="session">{t('options.keyStorageSession')}</option>
-              </select>
-            </label>
-
-            <label className="ax-options__field ax-options__field--half">
-              <span>{t('options.temperature')}</span>
-              <input
-                className="ax-input"
-                type="number"
-                min={0}
-                max={2}
-                step={0.1}
-                value={form.temperature}
-                onChange={(event) => update({ temperature: Number(event.target.value) })}
-              />
-            </label>
-
-            <label className="ax-options__field ax-options__field--half">
-              <span>{t('options.maxTokens')}</span>
-              <input
-                className="ax-input"
-                type="number"
-                min={1}
-                max={32768}
-                value={form.maxOutputTokens}
-                onChange={(event) => update({ maxOutputTokens: Number(event.target.value) })}
-              />
-            </label>
-
-            <div className="ax-options__field ax-options__inline">
-              <span>{t('options.stream')}</span>
-              <Toggle
-                label={t('options.stream')}
-                checked={form.stream}
-                onChange={(value) => update({ stream: value })}
-              />
+      <div className="ax-options__layout">
+        <aside className="ax-options__index" aria-label={t('options.onThisPage')}>
+          <div className="ax-options__index-card">
+            <div className="ax-options__index-title">{t('options.onThisPage')}</div>
+            <nav className="ax-options__index-nav">
+              <a className="ax-options__index-link" href="#ax-options-ai">
+                {t('options.aiTitle')}
+              </a>
+              <a className="ax-options__index-link" href="#ax-options-data">
+                {t('options.dataTitle')}
+              </a>
+              <a className="ax-options__index-link" href="#ax-options-about">
+                {t('options.aboutTitle')}
+              </a>
+            </nav>
+            <div className="ax-options__index-meta">
+              <span>
+                {t('options.version')} {getVersion()}
+              </span>
+              <span className="ax-badge">{t('options.byok')}</span>
+              <span>{t('settings.privacyBody')}</span>
             </div>
           </div>
-        ) : (
-          <p>{t('popup.loading')}</p>
-        )}
+        </aside>
 
-        <div className="ax-inline ax-options__actions">
-          <button type="button" className="ax-btn ax-btn--primary" onClick={() => void onSave()}>
-            {t('options.save')}
-          </button>
-          {saved ? <span className="ax-badge">{t('options.saved')}</span> : null}
-          <button type="button" className="ax-btn" disabled={testing} onClick={() => void test()}>
-            {testing ? t('options.testing') : t('options.test')}
-          </button>
-          {testResult ? (
-            <span className="ax-badge">
-              {t('options.testSuccess', { ms: String(testResult.latencyMs) })}
-            </span>
-          ) : null}
-          <span className="ax-badge">{t('options.byok')}</span>
-          {testError ? (
-            <div className="ax-error" style={{ width: '100%' }}>
-              {testError}
+        <div className="ax-options__cards">
+          <section id="ax-options-ai" className="ax-card ax-options__card">
+            <h2 className="ax-inline">
+              <KeyRound size={16} />
+              {t('options.aiTitle')}
+            </h2>
+            <p>{t('options.aiDesc')}</p>
+
+            {form ? (
+              <div className="ax-options__form">
+                <label className="ax-options__field">
+                  <span>{t('options.preset')}</span>
+                  <select
+                    className="ax-select"
+                    value={form.preset}
+                    onChange={(event) => {
+                      const preset = event.target.value as AiPreset;
+                      const match = PRESETS.find((item) => item.value === preset);
+                      update({
+                        preset,
+                        baseUrl: match && match.baseUrl ? match.baseUrl : form.baseUrl,
+                      });
+                    }}
+                  >
+                    {PRESETS.map((preset) => (
+                      <option key={preset.value} value={preset.value}>
+                        {t(preset.labelKey)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="ax-options__field">
+                  <span>{t('options.baseUrl')}</span>
+                  <input
+                    className="ax-input"
+                    value={form.baseUrl}
+                    onChange={(event) => update({ baseUrl: event.target.value })}
+                    placeholder="https://api.openai.com/v1"
+                  />
+                </label>
+
+                <label className="ax-options__field">
+                  <span>{t('options.model')}</span>
+                  <input
+                    className="ax-input"
+                    value={form.model}
+                    onChange={(event) => update({ model: event.target.value })}
+                    placeholder="gpt-5"
+                  />
+                </label>
+
+                <label className="ax-options__field">
+                  <span>{t('options.utilityModel')}</span>
+                  <input
+                    className="ax-input"
+                    value={form.utilityModel}
+                    onChange={(event) => update({ utilityModel: event.target.value })}
+                    placeholder="gpt-5-mini"
+                  />
+                </label>
+
+                <label className="ax-options__field ax-options__field--half">
+                  <span>{t('options.reasoningEffort')}</span>
+                  <select
+                    className="ax-select"
+                    value={form.reasoningEffort}
+                    onChange={(event) =>
+                      update({ reasoningEffort: event.target.value as ReasoningEffort })
+                    }
+                  >
+                    <option value="default">{t('options.reasoningDefault')}</option>
+                    <option value="none">{t('options.reasoningNone')}</option>
+                    <option value="low">{t('options.reasoningLow')}</option>
+                    <option value="medium">{t('options.reasoningMedium')}</option>
+                    <option value="high">{t('options.reasoningHigh')}</option>
+                    <option value="max">{t('options.reasoningMax')}</option>
+                  </select>
+                </label>
+
+                <label className="ax-options__field ax-options__field--half">
+                  <span>{t('options.thinkingBudget')}</span>
+                  <input
+                    className="ax-input"
+                    type="number"
+                    min={0}
+                    max={100_000}
+                    step={256}
+                    value={form.thinkingBudget}
+                    onChange={(event) =>
+                      update({
+                        thinkingBudget: Math.max(
+                          0,
+                          Math.min(100_000, Number(event.target.value) || 0),
+                        ),
+                      })
+                    }
+                  />
+                  <small className="ax-options__hint">{t('options.thinkingBudgetHint')}</small>
+                </label>
+
+                <label className="ax-options__field ax-options__field--full">
+                  <span>{t('options.apiKey')}</span>
+                  <div className="ax-inline ax-options__key-row">
+                    <input
+                      className="ax-input"
+                      type="password"
+                      value={keyInput}
+                      autoComplete="off"
+                      spellCheck={false}
+                      onChange={(event) => setKeyInput(event.target.value)}
+                      placeholder={hasKey ? t('options.apiKeyStored') : t('options.apiKeyHint')}
+                    />
+                    {hasKey ? (
+                      <button type="button" className="ax-btn" onClick={() => void onClearKey()}>
+                        {t('options.clearKey')}
+                      </button>
+                    ) : null}
+                  </div>
+                  <small className="ax-options__hint">
+                    {hasKey && db?.settings.ai.keyHint
+                      ? t('options.apiKeyHintSaved', { hint: db.settings.ai.keyHint })
+                      : t('options.apiKeyHint')}
+                  </small>
+                </label>
+
+                <label className="ax-options__field ax-options__field--half">
+                  <span>{t('options.keyStorage')}</span>
+                  <select
+                    className="ax-select"
+                    value={form.keyStorage}
+                    onChange={(event) =>
+                      update({ keyStorage: event.target.value as AiSettings['keyStorage'] })
+                    }
+                  >
+                    <option value="device">{t('options.keyStorageDevice')}</option>
+                    <option value="session">{t('options.keyStorageSession')}</option>
+                  </select>
+                </label>
+
+                <label className="ax-options__field ax-options__field--half">
+                  <span>{t('options.temperature')}</span>
+                  <input
+                    className="ax-input"
+                    type="number"
+                    min={0}
+                    max={2}
+                    step={0.1}
+                    value={form.temperature}
+                    onChange={(event) => update({ temperature: Number(event.target.value) })}
+                  />
+                </label>
+
+                <label className="ax-options__field ax-options__field--half">
+                  <span>{t('options.maxTokens')}</span>
+                  <input
+                    className="ax-input"
+                    type="number"
+                    min={1}
+                    max={32768}
+                    value={form.maxOutputTokens}
+                    onChange={(event) => update({ maxOutputTokens: Number(event.target.value) })}
+                  />
+                </label>
+
+                <div className="ax-options__field ax-options__inline">
+                  <span>{t('options.stream')}</span>
+                  <Toggle
+                    label={t('options.stream')}
+                    checked={form.stream}
+                    onChange={(value) => update({ stream: value })}
+                  />
+                </div>
+              </div>
+            ) : (
+              <p>{t('popup.loading')}</p>
+            )}
+
+            <div className="ax-inline ax-options__actions">
+              <button
+                type="button"
+                className="ax-btn ax-btn--primary"
+                onClick={() => void onSave()}
+              >
+                {t('options.save')}
+              </button>
+              {saved ? <span className="ax-badge">{t('options.saved')}</span> : null}
+              <button
+                type="button"
+                className="ax-btn"
+                disabled={testing}
+                onClick={() => void test()}
+              >
+                {testing ? t('options.testing') : t('options.test')}
+              </button>
+              {testResult ? (
+                <span className="ax-badge">
+                  {t('options.testSuccess', { ms: String(testResult.latencyMs) })}
+                </span>
+              ) : null}
+              <span className="ax-badge">{t('options.byok')}</span>
+              {testError ? (
+                <div className="ax-error" style={{ width: '100%' }}>
+                  {testError}
+                </div>
+              ) : null}
             </div>
-          ) : null}
-        </div>
-      </section>
+          </section>
 
-      <section className="ax-card ax-options__card">
-        <h2>{t('options.dataTitle')}</h2>
-        <p>{t('options.dataDesc')}</p>
-        <div className="ax-inline ax-options__actions" style={{ flexWrap: 'wrap' }}>
-          <button type="button" className="ax-btn" onClick={onExport} disabled={!db}>
-            <Download size={14} />
-            {t('settings.exportData')}
-          </button>
-          <button type="button" className="ax-btn" onClick={() => importRef.current?.click()}>
-            <Upload size={14} />
-            {t('settings.importData')}
-          </button>
-          <input
-            ref={importRef}
-            type="file"
-            accept="application/json"
-            className="ax-visually-hidden"
-            onChange={(event) => void onImport(event)}
-          />
-          {confirmReset ? (
-            <>
-              <button type="button" className="ax-btn ax-btn--danger" onClick={() => void onReset()}>
-                <Trash2 size={14} />
-                {t('common.confirm')}
+          <section id="ax-options-data" className="ax-card ax-options__card">
+            <h2>{t('options.dataTitle')}</h2>
+            <p>{t('options.dataDesc')}</p>
+            <div className="ax-inline ax-options__actions" style={{ flexWrap: 'wrap' }}>
+              <button type="button" className="ax-btn" onClick={onExport} disabled={!db}>
+                <Download size={14} />
+                {t('settings.exportData')}
               </button>
-              <button type="button" className="ax-btn" onClick={() => setConfirmReset(false)}>
-                {t('common.cancel')}
+              <button type="button" className="ax-btn" onClick={() => importRef.current?.click()}>
+                <Upload size={14} />
+                {t('settings.importData')}
               </button>
-            </>
-          ) : (
-            <button type="button" className="ax-btn ax-btn--danger" onClick={() => void onReset()}>
-              <Trash2 size={14} />
-              {t('settings.resetData')}
-            </button>
-          )}
-        </div>
-      </section>
+              <input
+                ref={importRef}
+                type="file"
+                accept="application/json"
+                className="ax-visually-hidden"
+                onChange={(event) => void onImport(event)}
+              />
+              {confirmReset ? (
+                <>
+                  <button
+                    type="button"
+                    className="ax-btn ax-btn--danger"
+                    onClick={() => void onReset()}
+                  >
+                    <Trash2 size={14} />
+                    {t('common.confirm')}
+                  </button>
+                  <button type="button" className="ax-btn" onClick={() => setConfirmReset(false)}>
+                    {t('common.cancel')}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="ax-btn ax-btn--danger"
+                  onClick={() => void onReset()}
+                >
+                  <Trash2 size={14} />
+                  {t('settings.resetData')}
+                </button>
+              )}
+            </div>
+          </section>
 
-      <section className="ax-card ax-options__card">
-        <h2>{t('options.aboutTitle')}</h2>
-        <p>{t('options.aboutDesc')}</p>
-        <dl className="ax-kv">
-          <dt>{t('options.version')}</dt>
-          <dd>{getVersion()}</dd>
-          <dt>License</dt>
-          <dd>MIT</dd>
-          <dt>{t('settings.privacyTitle')}</dt>
-          <dd>{t('settings.privacyBody')}</dd>
-        </dl>
-      </section>
+          <section id="ax-options-about" className="ax-card ax-options__card">
+            <h2>{t('options.aboutTitle')}</h2>
+            <p>{t('options.aboutDesc')}</p>
+            <dl className="ax-kv">
+              <dt>{t('options.version')}</dt>
+              <dd>{getVersion()}</dd>
+              <dt>License</dt>
+              <dd>MIT</dd>
+              <dt>{t('settings.privacyTitle')}</dt>
+              <dd>{t('settings.privacyBody')}</dd>
+            </dl>
+          </section>
+        </div>
+      </div>
     </main>
   );
 }

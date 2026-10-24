@@ -13,12 +13,7 @@ import { browser } from 'wxt/browser';
 import { ChatGptApiError } from '@/chatgpt/client';
 import { checkBackend } from '@/chatgpt/conversations';
 import { getConversationId, probeCapabilities, type Capabilities } from '@/chatgpt/selectors';
-import {
-  downloadText,
-  exportFileName,
-  parseDbFile,
-  serializeDb,
-} from '@/data/import-export';
+import { downloadText, exportFileName, parseDbFile, serializeDb } from '@/data/import-export';
 import { dispatchDbCommand } from '@/data/repository';
 import type { DeepPartial, Settings } from '@/data/schema';
 import { setLocale, t, type MessageKey } from '@/i18n';
@@ -34,7 +29,6 @@ import { AnexoMark } from '@/ui/AnexoMark';
 import { PromptLibrary } from './PromptLibrary';
 
 type Section = 'general' | 'library' | 'about';
-type GeneralTab = 'display' | 'features' | 'privacy';
 
 const NAV: { id: Section; labelKey: MessageKey; icon: typeof SettingsIcon }[] = [
   { id: 'general', labelKey: 'settings.general', icon: SettingsIcon },
@@ -57,12 +51,32 @@ function formatBytes(bytes: number | null): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function ToggleRow({
+  labelKey,
+  descriptionKey,
+  checked,
+  onChange,
+}: {
+  labelKey: MessageKey;
+  descriptionKey?: MessageKey;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  const label = t(labelKey);
+  return (
+    <SettingRow
+      label={label}
+      description={descriptionKey ? t(descriptionKey) : undefined}
+      control={<Toggle label={label} checked={checked} onChange={onChange} />}
+    />
+  );
+}
+
 export function CommandCenter({ onClose }: { onClose: () => void }) {
   const settings = useSettings();
   const db = useDbStore((state) => state.db);
   const initialSection = useUiStore((state) => state.commandCenterSection);
   const [section, setSection] = useState<Section>(initialSection);
-  const [tab, setTab] = useState<GeneralTab>('display');
   const [error, setError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [bytes, setBytes] = useState<number | null>(null);
@@ -213,19 +227,6 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
           <h2 id="ax-command-title" className="ax-command__title">
             {t('settings.title')}
           </h2>
-          <button
-            ref={closeRef}
-            type="button"
-            className="ax-icon-btn"
-            aria-label={t('common.close')}
-            title={t('common.close')}
-            onClick={onClose}
-          >
-            <X size={18} />
-          </button>
-        </header>
-
-        <div className="ax-command__body">
           <nav className="ax-command__nav" aria-label={t('settings.title')}>
             {NAV.map((item) => {
               const Icon = item.icon;
@@ -245,106 +246,69 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
               );
             })}
           </nav>
+          <button
+            ref={closeRef}
+            type="button"
+            className="ax-icon-btn"
+            aria-label={t('common.close')}
+            title={t('common.close')}
+            onClick={onClose}
+          >
+            <X size={18} />
+          </button>
+        </header>
 
+        <div className="ax-command__body">
           <div className="ax-command__content">
             {error ? <div className="ax-error">{error}</div> : null}
 
             {section === 'general' ? (
-              <>
-                <div className="ax-command__tabs" role="tablist">
-                  {(['display', 'features', 'privacy'] as const).map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      role="tab"
-                      aria-selected={tab === value}
-                      className="ax-command__tab"
-                      data-active={tab === value}
-                      onClick={() => setTab(value)}
-                    >
-                      {t(
-                        value === 'display'
-                          ? 'settings.display'
-                          : value === 'features'
-                            ? 'settings.features'
-                            : 'settings.privacy',
-                      )}
-                    </button>
-                  ))}
-                </div>
+              <div className="ax-settings-ledger">
+                <div className="ax-settings-column">
+                  <section className="ax-settings-group">
+                    <h3>{t('settings.groupWorkspace')}</h3>
+                    <ToggleRow
+                      labelKey="settings.sidebar"
+                      descriptionKey="settings.sidebarDesc"
+                      checked={settings.features.sidebar}
+                      onChange={(value) => void patch({ features: { sidebar: value } })}
+                    />
+                    <ToggleRow
+                      labelKey="settings.replaceNativeHistory"
+                      descriptionKey="settings.replaceNativeHistoryDesc"
+                      checked={settings.features.replaceNativeHistory}
+                      onChange={(value) =>
+                        void patch({ features: { replaceNativeHistory: value } })
+                      }
+                    />
+                    <ToggleRow
+                      labelKey="settings.timestamps"
+                      descriptionKey="settings.timestampsDesc"
+                      checked={settings.features.timestamps}
+                      onChange={(value) => void patch({ features: { timestamps: value } })}
+                    />
+                    <ToggleRow
+                      labelKey="settings.rightRail"
+                      descriptionKey="settings.rightRailDesc"
+                      checked={settings.features.rightRail}
+                      onChange={(value) => void patch({ features: { rightRail: value } })}
+                    />
+                    <ToggleRow
+                      labelKey="settings.minimap"
+                      descriptionKey="settings.minimapDesc"
+                      checked={settings.features.minimap}
+                      onChange={(value) => void patch({ features: { minimap: value } })}
+                    />
+                    <ToggleRow
+                      labelKey="settings.selectionActions"
+                      descriptionKey="settings.selectionActionsDesc"
+                      checked={settings.features.selectionActions}
+                      onChange={(value) => void patch({ features: { selectionActions: value } })}
+                    />
+                  </section>
 
-                {tab === 'display' ? (
-                  <>
-                    <SettingRow
-                      label={t('settings.sidebar')}
-                      description={t('settings.sidebarDesc')}
-                      control={
-                        <Toggle
-                          label={t('settings.sidebar')}
-                          checked={settings.features.sidebar}
-                          onChange={(value) => void patch({ features: { sidebar: value } })}
-                        />
-                      }
-                    />
-                    <SettingRow
-                      label={t('settings.replaceNativeHistory')}
-                      description={t('settings.replaceNativeHistoryDesc')}
-                      control={
-                        <Toggle
-                          label={t('settings.replaceNativeHistory')}
-                          checked={settings.features.replaceNativeHistory}
-                          onChange={(value) =>
-                            void patch({ features: { replaceNativeHistory: value } })
-                          }
-                        />
-                      }
-                    />
-                    <SettingRow
-                      label={t('settings.timestamps')}
-                      description={t('settings.timestampsDesc')}
-                      control={
-                        <Toggle
-                          label={t('settings.timestamps')}
-                          checked={settings.features.timestamps}
-                          onChange={(value) => void patch({ features: { timestamps: value } })}
-                        />
-                      }
-                    />
-                    <SettingRow
-                      label={t('settings.rightRail')}
-                      description={t('settings.rightRailDesc')}
-                      control={
-                        <Toggle
-                          label={t('settings.rightRail')}
-                          checked={settings.features.rightRail}
-                          onChange={(value) => void patch({ features: { rightRail: value } })}
-                        />
-                      }
-                    />
-                    <SettingRow
-                      label={t('settings.minimap')}
-                      description={t('settings.minimapDesc')}
-                      control={
-                        <Toggle
-                          label={t('settings.minimap')}
-                          checked={settings.features.minimap}
-                          onChange={(value) => void patch({ features: { minimap: value } })}
-                        />
-                      }
-                    />
-                    <SettingRow
-                      label={t('settings.selectionActions')}
-                      description={t('settings.selectionActionsDesc')}
-                      control={
-                        <Toggle
-                          label={t('settings.selectionActions')}
-                          checked={settings.features.selectionActions}
-                          onChange={(value) =>
-                            void patch({ features: { selectionActions: value } })
-                          }
-                        />
-                      }
-                    />
+                  <section className="ax-settings-group">
+                    <h3>{t('settings.groupAppearance')}</h3>
                     <SettingRow
                       label={t('settings.theme')}
                       control={
@@ -380,76 +344,65 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                         </select>
                       }
                     />
-                  </>
-                ) : null}
+                  </section>
 
-                {tab === 'features' ? (
-                  <>
-                    <SettingRow
-                      label={t('settings.bookmarks')}
-                      description={t('settings.bookmarksDesc')}
-                      control={
-                        <Toggle
-                          label={t('settings.bookmarks')}
-                          checked={settings.features.bookmarks}
-                          onChange={(value) => void patch({ features: { bookmarks: value } })}
-                        />
-                      }
+                  <div className="ax-card ax-settings-ai">
+                    <h3 className="ax-inline">
+                      <KeyRound size={15} />
+                      {t('settings.ai')}
+                    </h3>
+                    <p>{t('settings.aiDesc')}</p>
+                    <div className="ax-inline" style={{ marginTop: 12 }}>
+                      <button type="button" className="ax-btn" onClick={openOptions}>
+                        {t('settings.openOptions')}
+                      </button>
+                      <span className="ax-badge">
+                        {settings.ai.enabled
+                          ? t('settings.aiReady')
+                          : t('settings.aiNotConfigured')}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="ax-settings-column">
+                  <section className="ax-settings-group">
+                    <h3>{t('settings.groupTools')}</h3>
+                    <ToggleRow
+                      labelKey="settings.bookmarks"
+                      descriptionKey="settings.bookmarksDesc"
+                      checked={settings.features.bookmarks}
+                      onChange={(value) => void patch({ features: { bookmarks: value } })}
                     />
-                    <SettingRow
-                      label={t('settings.notes')}
-                      description={t('settings.notesDesc')}
-                      control={
-                        <Toggle
-                          label={t('settings.notes')}
-                          checked={settings.features.notes}
-                          onChange={(value) => void patch({ features: { notes: value } })}
-                        />
-                      }
+                    <ToggleRow
+                      labelKey="settings.notes"
+                      descriptionKey="settings.notesDesc"
+                      checked={settings.features.notes}
+                      onChange={(value) => void patch({ features: { notes: value } })}
                     />
-                    <SettingRow
-                      label={t('settings.promptLibrary')}
-                      description={t('settings.promptLibraryDesc')}
-                      control={
-                        <Toggle
-                          label={t('settings.promptLibrary')}
-                          checked={settings.features.promptLibrary}
-                          onChange={(value) => void patch({ features: { promptLibrary: value } })}
-                        />
-                      }
+                    <ToggleRow
+                      labelKey="settings.promptLibrary"
+                      descriptionKey="settings.promptLibraryDesc"
+                      checked={settings.features.promptLibrary}
+                      onChange={(value) => void patch({ features: { promptLibrary: value } })}
                     />
-                    <SettingRow
-                      label={t('settings.export')}
-                      description={t('settings.exportDesc')}
-                      control={
-                        <Toggle
-                          label={t('settings.export')}
-                          checked={settings.features.export}
-                          onChange={(value) => void patch({ features: { export: value } })}
-                        />
-                      }
+                    <ToggleRow
+                      labelKey="settings.export"
+                      descriptionKey="settings.exportDesc"
+                      checked={settings.features.export}
+                      onChange={(value) => void patch({ features: { export: value } })}
                     />
-                    <SettingRow
-                      label={t('settings.bulk')}
-                      description={t('settings.bulkDesc')}
-                      control={
-                        <Toggle
-                          label={t('settings.bulk')}
-                          checked={settings.features.bulk}
-                          onChange={(value) => void patch({ features: { bulk: value } })}
-                        />
-                      }
+                    <ToggleRow
+                      labelKey="settings.bulk"
+                      descriptionKey="settings.bulkDesc"
+                      checked={settings.features.bulk}
+                      onChange={(value) => void patch({ features: { bulk: value } })}
                     />
-                    <SettingRow
-                      label={t('settings.nativeTools')}
-                      description={t('settings.nativeToolsDesc')}
-                      control={
-                        <Toggle
-                          label={t('settings.nativeTools')}
-                          checked={settings.features.nativeTools}
-                          onChange={(value) => void patch({ features: { nativeTools: value } })}
-                        />
-                      }
+                    <ToggleRow
+                      labelKey="settings.nativeTools"
+                      descriptionKey="settings.nativeToolsDesc"
+                      checked={settings.features.nativeTools}
+                      onChange={(value) => void patch({ features: { nativeTools: value } })}
                     />
                     <SettingRow
                       label={t('settings.followUps')}
@@ -474,104 +427,74 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                         </select>
                       }
                     />
-                    <SettingRow
-                      label={t('settings.promptOptimizer')}
-                      description={t('settings.promptOptimizerDesc')}
-                      control={
-                        <Toggle
-                          label={t('settings.promptOptimizer')}
-                          checked={settings.features.promptOptimizer}
-                          onChange={(value) =>
-                            void patch({ features: { promptOptimizer: value } })
-                          }
-                        />
-                      }
+                    <ToggleRow
+                      labelKey="settings.promptOptimizer"
+                      descriptionKey="settings.promptOptimizerDesc"
+                      checked={settings.features.promptOptimizer}
+                      onChange={(value) => void patch({ features: { promptOptimizer: value } })}
                     />
-                    <div className="ax-card" style={{ marginTop: 16 }}>
-                      <h3 className="ax-inline">
-                        <KeyRound size={15} />
-                        {t('settings.ai')}
-                      </h3>
-                      <p>{t('settings.aiDesc')}</p>
-                      <div className="ax-inline" style={{ marginTop: 12 }}>
-                        <button type="button" className="ax-btn" onClick={openOptions}>
-                          {t('settings.openOptions')}
-                        </button>
-                        <span className="ax-badge">
-                          {settings.ai.enabled
-                            ? t('settings.aiReady')
-                            : t('settings.aiNotConfigured')}
-                        </span>
-                      </div>
-                    </div>
-                  </>
-                ) : null}
+                  </section>
 
-                {tab === 'privacy' ? (
-                  <>
-                    <div className="ax-card">
-                      <h3>{t('settings.privacyTitle')}</h3>
-                      <p>{t('settings.privacyBody')}</p>
-                    </div>
-                    <div className="ax-card">
-                      <h3>{t('settings.data')}</h3>
-                      <p>{t('settings.dataDesc')}</p>
-                      <div className="ax-inline" style={{ marginTop: 14, flexWrap: 'wrap' }}>
-                        <button type="button" className="ax-btn" onClick={onExport}>
-                          <Download size={14} />
-                          {t('settings.exportData')}
-                        </button>
-                        <button
-                          type="button"
-                          className="ax-btn"
-                          onClick={() => importRef.current?.click()}
-                        >
-                          <Upload size={14} />
-                          {t('settings.importData')}
-                        </button>
-                        <input
-                          ref={importRef}
-                          type="file"
-                          accept="application/json"
-                          className="ax-visually-hidden"
-                          onChange={(event) => void onImport(event)}
-                        />
-                        {confirmReset ? (
-                          <>
-                            <button
-                              type="button"
-                              className="ax-btn ax-btn--danger"
-                              onClick={() => void onReset()}
-                            >
-                              <Trash2 size={14} />
-                              {t('common.confirm')}
-                            </button>
-                            <button
-                              type="button"
-                              className="ax-btn"
-                              onClick={() => setConfirmReset(false)}
-                            >
-                              {t('common.cancel')}
-                            </button>
-                          </>
-                        ) : (
+                  <section className="ax-settings-group">
+                    <h3>{t('settings.groupPrivacy')}</h3>
+                    <p className="ax-settings-copy">{t('settings.privacyBody')}</p>
+                    <h4 className="ax-settings-subhead">{t('settings.data')}</h4>
+                    <p className="ax-settings-copy">{t('settings.dataDesc')}</p>
+                    <div className="ax-inline ax-settings-actions">
+                      <button type="button" className="ax-btn" onClick={onExport}>
+                        <Download size={14} />
+                        {t('settings.exportData')}
+                      </button>
+                      <button
+                        type="button"
+                        className="ax-btn"
+                        onClick={() => importRef.current?.click()}
+                      >
+                        <Upload size={14} />
+                        {t('settings.importData')}
+                      </button>
+                      <input
+                        ref={importRef}
+                        type="file"
+                        accept="application/json"
+                        className="ax-visually-hidden"
+                        onChange={(event) => void onImport(event)}
+                      />
+                      {confirmReset ? (
+                        <>
                           <button
                             type="button"
                             className="ax-btn ax-btn--danger"
                             onClick={() => void onReset()}
                           >
                             <Trash2 size={14} />
-                            {t('settings.resetData')}
+                            {t('common.confirm')}
                           </button>
-                        )}
-                      </div>
-                      <p style={{ marginTop: 12 }}>
-                        {t('settings.storage')}: <strong>{formatBytes(bytes)}</strong>
-                      </p>
+                          <button
+                            type="button"
+                            className="ax-btn"
+                            onClick={() => setConfirmReset(false)}
+                          >
+                            {t('common.cancel')}
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="ax-btn ax-btn--danger"
+                          onClick={() => void onReset()}
+                        >
+                          <Trash2 size={14} />
+                          {t('settings.resetData')}
+                        </button>
+                      )}
                     </div>
-                  </>
-                ) : null}
-              </>
+                    <p className="ax-settings-storage">
+                      {t('settings.storage')}: <strong>{formatBytes(bytes)}</strong>
+                    </p>
+                  </section>
+                </div>
+              </div>
             ) : null}
 
             {section === 'library' ? <PromptLibrary /> : null}

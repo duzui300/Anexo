@@ -75,11 +75,11 @@ export function RailApp({ host }: { host: HTMLElement }) {
   const active = TABS.find((tab) => tab.id === railTab) ?? TABS[0]!;
 
   return (
-    <div className="ax-rail">
+    <div className={`ax-rail${railOpen ? ' ax-rail--open' : ''}`}>
       <div
         className="ax-rail__whisker"
         role="tablist"
-        aria-orientation="vertical"
+        aria-orientation={railOpen ? 'horizontal' : 'vertical'}
         aria-label="Anexo tools"
       >
         {TABS.map((tab) => {
@@ -103,7 +103,7 @@ export function RailApp({ host }: { host: HTMLElement }) {
       </div>
 
       {railOpen ? (
-        <section className="ax-rail__panel" aria-label={t(active.label)}>
+        <section className="ax-rail__panel" data-tab={railTab} aria-label={t(active.label)}>
           <div className="ax-rail__header">
             <span className="ax-rail__title">{t(active.label)}</span>
             <button

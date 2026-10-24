@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CornerDownLeft, Search } from 'lucide-react';
 import { setComposerText } from '@/chatgpt/composer';
+import { getComposer } from '@/chatgpt/selectors';
 import type { Prompt } from '@/data/schema';
 import { t } from '@/i18n';
 import { useDbStore, useSettings } from '@/stores/db-store';
@@ -18,6 +19,8 @@ export function PromptPalette() {
   const settings = useSettings();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
+  const [bottomInset, setBottomInset] = useState(96);
+  const [maxHeight, setMaxHeight] = useState(560);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -25,6 +28,30 @@ export function PromptPalette() {
     setQuery('');
     setActive(0);
     window.setTimeout(() => inputRef.current?.focus(), 0);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const update = () => {
+      const composer = getComposer();
+      const top = composer?.getBoundingClientRect().top;
+      if (!top || top <= 0) {
+        setBottomInset(96);
+        setMaxHeight(Math.min(window.innerHeight * 0.62, 640));
+        return;
+      }
+      setBottomInset(Math.max(24, window.innerHeight - top + 8));
+      setMaxHeight(Math.max(200, Math.min(window.innerHeight * 0.62, top - 32)));
+    };
+    update();
+    const interval = window.setInterval(update, 1000);
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, true);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update, true);
+    };
   }, [open]);
 
   const items = useMemo(() => {
@@ -50,12 +77,17 @@ export function PromptPalette() {
   };
 
   return (
-    <div className="ax-backdrop ax-prompt-backdrop" onClick={close}>
+    <div
+      className="ax-backdrop ax-prompt-backdrop"
+      style={{ paddingBottom: bottomInset }}
+      onClick={close}
+    >
       <div
         className="ax-prompt-palette"
         role="dialog"
         aria-modal="true"
         aria-label={t('prompts.title')}
+        style={{ maxHeight }}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="ax-prompt-palette__search">

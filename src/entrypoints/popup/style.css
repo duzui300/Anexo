@@ -52,21 +52,47 @@ body {
 }
 
 .ax-popup__section {
-  border: 1px solid var(--ax-border);
-  border-radius: 20px 14px 18px 12px;
-  padding: 5px 12px;
-  background: var(--ax-surface);
-  box-shadow: var(--ax-shadow-sm);
+  border: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .ax-popup__section-title {
-  padding: 10px 0 5px;
+  padding: 0 2px 7px;
   color: var(--ax-text-muted);
   font-family: var(--ax-font-serif);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
+}
+
+.ax-popup__tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ax-popup__tile {
+  display: flex;
+  min-width: 0;
+  min-height: 46px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border: 1px solid var(--ax-border);
+  border-radius: 14px 10px 13px 9px;
+  padding: 9px 10px;
+  background: var(--ax-surface-sunken);
+  font-size: 12px;
+}
+
+.ax-popup__tile-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ax-popup__row {
@@ -100,14 +126,14 @@ body {
 }
 
 .ax-popup__actions {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
 
 .ax-popup__actions .ax-btn {
-  justify-content: flex-start;
-  padding: 9px 13px;
+  justify-content: center;
+  padding: 9px 10px;
 }
 
 .ax-popup__loading {

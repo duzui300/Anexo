@@ -278,6 +278,7 @@ export function FolderSection({
 }: FolderSectionProps) {
   const db = useDbStore((state) => state.db);
   const settings = useSettings();
+  const [shelfOpen, setShelfOpen] = useState(true);
   const [dragId, setDragId] = useState<string | null>(null);
   const [over, setOver] = useState<{ id: string; position: DropPosition } | null>(null);
 
@@ -354,101 +355,113 @@ export function FolderSection({
   };
 
   return (
-    <div className="ax-sidebar__section">
-      <div className="ax-sidebar__section-title">
+    <div className="ax-sidebar__section ax-shelf">
+      <button
+        type="button"
+        className="ax-sidebar__section-title ax-shelf__toggle"
+        aria-expanded={shelfOpen}
+        onClick={() => setShelfOpen((value) => !value)}
+      >
         <span>{t('sidebar.folders')}</span>
-      </div>
+        <ChevronDown className="ax-shelf__chevron" size={13} />
+      </button>
 
-      <div
-        className="ax-folder-row"
-        data-selected={selected === 'all'}
-        onClick={() => onSelect('all')}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            onSelect('all');
-          }
-        }}
-      >
-        <span className="ax-folder-row__chevron" />
-        <Inbox className="ax-row-icon" size={15} />
-        <span className="ax-row-label">{t('sidebar.allChats')}</span>
-        {settings.ui.sidebarShowCounts && allCount !== null ? (
-          <span className="ax-row-badge">{allCount}</span>
-        ) : null}
-      </div>
-
-      <div
-        className="ax-folder-row"
-        data-selected={selected === 'unfiled'}
-        onClick={() => onSelect('unfiled')}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            onSelect('unfiled');
-          }
-        }}
-      >
-        <span className="ax-folder-row__chevron" />
-        <FolderIcon className="ax-row-icon" size={15} />
-        <span className="ax-row-label">{t('sidebar.unfiled')}</span>
-        {settings.ui.sidebarShowCounts && unfiledCount > 0 ? (
-          <span className="ax-row-badge">{unfiledCount}</span>
-        ) : null}
-      </div>
-
-      {rows.map(({ folder, depth, hasChildren }) => (
-        <FolderRow
-          key={folder.id}
-          folder={folder}
-          depth={depth}
-          hasChildren={hasChildren}
-          collapsed={collapsed.has(folder.id)}
-          selected={selected === folder.id}
-          count={counts[folder.id] ?? 0}
-          showCounts={settings.ui.sidebarShowCounts}
-          isDragging={dragId === folder.id}
-          dropPosition={over?.id === folder.id && dragId !== folder.id ? over.position : null}
-          onSelect={() => onSelect(folder.id)}
-          onToggleCollapse={() => toggleCollapsed(folder.id)}
-          onNewSubfolder={() => onNewSubfolder(folder.id)}
-          onDragStart={() => setDragId(folder.id)}
-          onDragOver={(position) => {
-            if (dragId && dragId !== folder.id) setOver({ id: folder.id, position });
+      <div className="ax-shelf__pinned">
+        <div
+          className="ax-folder-row"
+          data-selected={selected === 'all'}
+          onClick={() => onSelect('all')}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              onSelect('all');
+            }
           }}
-          onDrop={(position) => void dropInto(dragId, folder, position)}
-          onDragEnd={endDrag}
-        />
-      ))}
+        >
+          <span className="ax-folder-row__chevron" />
+          <Inbox className="ax-row-icon" size={15} />
+          <span className="ax-row-label">{t('sidebar.allChats')}</span>
+          {settings.ui.sidebarShowCounts && allCount !== null ? (
+            <span className="ax-row-badge">{allCount}</span>
+          ) : null}
+        </div>
 
-      {rows.length === 0 ? (
-        <div className="ax-empty ax-empty--compact">
-          {t('sidebar.emptyFolders')}
-          <br />
-          {t('sidebar.emptyHint')}
+        <div
+          className="ax-folder-row"
+          data-selected={selected === 'unfiled'}
+          onClick={() => onSelect('unfiled')}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              onSelect('unfiled');
+            }
+          }}
+        >
+          <span className="ax-folder-row__chevron" />
+          <FolderIcon className="ax-row-icon" size={15} />
+          <span className="ax-row-label">{t('sidebar.unfiled')}</span>
+          {settings.ui.sidebarShowCounts && unfiledCount > 0 ? (
+            <span className="ax-row-badge">{unfiledCount}</span>
+          ) : null}
+        </div>
+      </div>
+
+      {shelfOpen ? (
+        <div className="ax-shelf__scroll">
+          {rows.map(({ folder, depth, hasChildren }) => (
+            <FolderRow
+              key={folder.id}
+              folder={folder}
+              depth={depth}
+              hasChildren={hasChildren}
+              collapsed={collapsed.has(folder.id)}
+              selected={selected === folder.id}
+              count={counts[folder.id] ?? 0}
+              showCounts={settings.ui.sidebarShowCounts}
+              isDragging={dragId === folder.id}
+              dropPosition={over?.id === folder.id && dragId !== folder.id ? over.position : null}
+              onSelect={() => onSelect(folder.id)}
+              onToggleCollapse={() => toggleCollapsed(folder.id)}
+              onNewSubfolder={() => onNewSubfolder(folder.id)}
+              onDragStart={() => setDragId(folder.id)}
+              onDragOver={(position) => {
+                if (dragId && dragId !== folder.id) setOver({ id: folder.id, position });
+              }}
+              onDrop={(position) => void dropInto(dragId, folder, position)}
+              onDragEnd={endDrag}
+            />
+          ))}
+
+          {rows.length === 0 ? (
+            <div className="ax-empty ax-empty--compact">
+              {t('sidebar.emptyFolders')}
+              <br />
+              {t('sidebar.emptyHint')}
+            </div>
+          ) : null}
+
+          <div
+            className="ax-folder-dropzone"
+            data-active={dragId !== null && over === null}
+            onDragOver={(event) => {
+              if (dragId) {
+                event.preventDefault();
+                setOver(null);
+              }
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              void dropInto(dragId, null, 'inside');
+            }}
+          >
+            {dragId ? t('sidebar.dropToRoot') : t('sidebar.dropHint')}
+          </div>
         </div>
       ) : null}
-
-      <div
-        className="ax-folder-dropzone"
-        data-active={dragId !== null && over === null}
-        onDragOver={(event) => {
-          if (dragId) {
-            event.preventDefault();
-            setOver(null);
-          }
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          void dropInto(dragId, null, 'inside');
-        }}
-      >
-        {dragId ? t('sidebar.dropToRoot') : t('sidebar.dropHint')}
-      </div>
     </div>
   );
 }

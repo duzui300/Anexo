@@ -16,9 +16,21 @@ All notable changes to this project are documented here. The format follows
 - Redesigned the injected sidebar, right rail, overlay, Command Center, optimizer, prompt palette,
   side chat, and popup/welcome/options/lab pages in a restrained natural-organic style: warm cream
   paper, stone brown ink, sage interaction states, serif headings, organic radii, paper grain, and
-  soft 320–480 ms transitions. Class names, dimensions, and behavior are unchanged.
+  soft 320–480 ms transitions. Class names and behavior are unchanged.
+- Restructured the layouts around a "field desk": the sidebar now has a search/new-folder toolbar,
+  pinned folder views, a bounded collapsible folder shelf, an independently scrolling conversation
+  pane with a sticky head, and a floating conversation menu; the right rail is a floating
+  auto-height tool tray with a horizontal tab bar when open and a vertical dock when closed.
+- The Command Center now uses horizontal top-level pills and a two-column settings ledger instead
+  of a 228 px left nav and Display/Features/Privacy tabs. Options gained a masthead and sticky side
+  index, welcome became a split field-guide spread, the popup uses 2×2 toggle tiles, the prompt
+  palette docks above the composer, and the power popover opens to the left of the power button.
 - Redrew the Anexo mark, logo, and extension icons as a two-tone leaf seal. Folder colors now use a
   warm palette with a display-time mapping for legacy values; jump highlights and stars are warm.
+
+### Removed
+
+- The "Phase 1" badge and its unused copy are gone from the sidebar.
 
 ### Fixed
 

@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { CheckSquare, Download, Plus, Square, Star, MoreHorizontal } from 'lucide-react';
 import { ChatGptApiError } from '@/chatgpt/client';
 import { getConversation } from '@/chatgpt/conversations';
@@ -39,7 +45,7 @@ function ChatRenameInput({
   const [draft, setDraft] = useState(value);
   const cancelled = useRef(false);
 
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
       event.preventDefault();
       event.currentTarget.blur();
@@ -107,6 +113,13 @@ export function ConversationSection({
 }: ConversationSectionProps) {
   const patch = useConversationPatch();
   const [menuId, setMenuId] = useState<string | null>(null);
+  const [menuPlacement, setMenuPlacement] = useState({
+    top: 0,
+    left: 0,
+    up: false,
+    maxHeight: 320,
+  });
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -146,6 +159,61 @@ export function ConversationSection({
     const timer = window.setTimeout(() => setCopiedId(null), 1500);
     return () => window.clearTimeout(timer);
   }, [copiedId]);
+
+  useEffect(() => {
+    if (!menuId) return;
+    const close = () => setMenuId(null);
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      const inside = event
+        .composedPath()
+        .some(
+          (node) =>
+            node instanceof Element &&
+            (node.classList.contains('ax-conv-menu') ||
+              node.classList.contains('ax-conv-row__menu-btn')),
+        );
+      if (!inside) close();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    const scroller = menuButtonRef.current?.closest('.ax-conv-section');
+    scroller?.addEventListener('scroll', close, { passive: true });
+    window.addEventListener('scroll', close, { passive: true });
+    window.addEventListener('resize', close);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      scroller?.removeEventListener('scroll', close);
+      window.removeEventListener('scroll', close);
+      window.removeEventListener('resize', close);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuId]);
+
+  const toggleMenu = (conversationId: string, button: HTMLButtonElement) => {
+    if (menuId === conversationId) {
+      setMenuId(null);
+      return;
+    }
+    const rect = button.getBoundingClientRect();
+    const margin = 8;
+    const width = 240;
+    const below = window.innerHeight - rect.bottom - margin * 2;
+    const above = rect.top - margin * 2;
+    const up = below < 300 && above > below;
+    setMenuPlacement({
+      top: up ? rect.top - 6 : rect.bottom + 6,
+      left: Math.max(margin, Math.min(rect.right - width, window.innerWidth - width - margin)),
+      up,
+      maxHeight: Math.max(200, Math.min(460, up ? above : below)),
+    });
+    menuButtonRef.current = button;
+    setMenuId(conversationId);
+    setConfirmDeleteId(null);
+  };
 
   const title =
     selected === 'all'
@@ -378,17 +446,22 @@ export function ConversationSection({
                     aria-label={t('sidebar.more')}
                     title={t('sidebar.more')}
                     aria-expanded={open}
-                    onClick={() => {
-                      setMenuId(open ? null : conversation.id);
-                      setConfirmDeleteId(null);
-                    }}
+                    onClick={(event) => toggleMenu(conversation.id, event.currentTarget)}
                   >
                     <MoreHorizontal size={15} />
                   </button>
                 </div>
 
                 {open ? (
-                  <div className="ax-conv-menu">
+                  <div
+                    className="ax-conv-menu"
+                    data-placement={menuPlacement.up ? 'above' : 'below'}
+                    style={{
+                      top: menuPlacement.top,
+                      left: menuPlacement.left,
+                      maxHeight: menuPlacement.maxHeight,
+                    }}
+                  >
                     <div className="ax-conv-menu__label">{t('sidebar.moveTo')}</div>
                     <div className="ax-conv-menu__folders">
                       <button

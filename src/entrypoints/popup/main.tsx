@@ -1,5 +1,6 @@
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Settings as SettingsIcon } from 'lucide-react';
 import { browser } from 'wxt/browser';
 import { dispatchDbCommand, fetchDbSnapshot, watchDb } from '@/data/repository';
 import type { AnexoDb, DeepPartial, Settings } from '@/data/schema';
@@ -92,6 +93,15 @@ function Popup() {
           <h1 className="ax-popup__title">{t('app.name')}</h1>
           <span className="ax-popup__badge">{t('popup.status')}</span>
         </div>
+        <button
+          type="button"
+          className="ax-icon-btn"
+          title={t('popup.settings')}
+          aria-label={t('popup.settings')}
+          onClick={() => browser.runtime.openOptionsPage()}
+        >
+          <SettingsIcon size={15} />
+        </button>
       </header>
 
       {error ? <div className="ax-error">{error}</div> : null}
@@ -100,37 +110,39 @@ function Popup() {
         <>
           <section className="ax-popup__section" aria-label={t('popup.quickToggles')}>
             <div className="ax-popup__section-title">{t('popup.quickToggles')}</div>
-            <div className="ax-popup__row">
-              <span>{t('settings.sidebar')}</span>
-              <Toggle
-                label={t('settings.sidebar')}
-                checked={features.sidebar}
-                onChange={(value) => void patch({ features: { sidebar: value } })}
-              />
-            </div>
-            <div className="ax-popup__row">
-              <span>{t('settings.rightRail')}</span>
-              <Toggle
-                label={t('settings.rightRail')}
-                checked={features.rightRail}
-                onChange={(value) => void patch({ features: { rightRail: value } })}
-              />
-            </div>
-            <div className="ax-popup__row">
-              <span>{t('settings.timestamps')}</span>
-              <Toggle
-                label={t('settings.timestamps')}
-                checked={features.timestamps}
-                onChange={(value) => void patch({ features: { timestamps: value } })}
-              />
-            </div>
-            <div className="ax-popup__row">
-              <span>{t('settings.minimap')}</span>
-              <Toggle
-                label={t('settings.minimap')}
-                checked={features.minimap}
-                onChange={(value) => void patch({ features: { minimap: value } })}
-              />
+            <div className="ax-popup__tiles">
+              <div className="ax-popup__tile">
+                <span className="ax-popup__tile-label">{t('settings.sidebar')}</span>
+                <Toggle
+                  label={t('settings.sidebar')}
+                  checked={features.sidebar}
+                  onChange={(value) => void patch({ features: { sidebar: value } })}
+                />
+              </div>
+              <div className="ax-popup__tile">
+                <span className="ax-popup__tile-label">{t('settings.rightRail')}</span>
+                <Toggle
+                  label={t('settings.rightRail')}
+                  checked={features.rightRail}
+                  onChange={(value) => void patch({ features: { rightRail: value } })}
+                />
+              </div>
+              <div className="ax-popup__tile">
+                <span className="ax-popup__tile-label">{t('settings.timestamps')}</span>
+                <Toggle
+                  label={t('settings.timestamps')}
+                  checked={features.timestamps}
+                  onChange={(value) => void patch({ features: { timestamps: value } })}
+                />
+              </div>
+              <div className="ax-popup__tile">
+                <span className="ax-popup__tile-label">{t('settings.minimap')}</span>
+                <Toggle
+                  label={t('settings.minimap')}
+                  checked={features.minimap}
+                  onChange={(value) => void patch({ features: { minimap: value } })}
+                />
+              </div>
             </div>
           </section>
 
@@ -144,18 +156,15 @@ function Popup() {
           </div>
 
           <div className="ax-popup__actions">
-            <button type="button" className="ax-btn ax-btn--primary" onClick={() => void openChat()}>
+            <button
+              type="button"
+              className="ax-btn ax-btn--primary"
+              onClick={() => void openChat()}
+            >
               {t('popup.openChat')}
             </button>
             <button type="button" className="ax-btn" onClick={() => void openCommandCenter()}>
               {t('popup.commandCenter')}
-            </button>
-            <button
-              type="button"
-              className="ax-btn ax-btn--ghost"
-              onClick={() => browser.runtime.openOptionsPage()}
-            >
-              {t('popup.settings')}
             </button>
           </div>
         </>

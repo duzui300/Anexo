@@ -33,7 +33,6 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
         <div className="ax-sidebar__brand">
           <AnexoMark />
           <span className="ax-sidebar__title">{t('sidebar.title')}</span>
-          {collapsed ? null : <span className="ax-badge">{t('common.phase1')}</span>}
         </div>
         <button
           type="button"

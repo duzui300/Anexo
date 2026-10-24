@@ -9,11 +9,11 @@ body {
 
 .ax-options {
   display: flex;
-  max-width: 980px;
+  max-width: 1180px;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
   margin: 0 auto;
-  padding: 48px 24px 80px;
+  padding: 40px 28px 80px;
 }
 
 .ax-options__header {
@@ -45,6 +45,81 @@ body {
   color: var(--ax-text-muted);
   font-size: var(--ax-text-sm);
   line-height: 1.5;
+}
+
+.ax-options__layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+
+.ax-options__index {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+
+.ax-options__index-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-left: 2px solid var(--ax-accent-300);
+  padding: 4px 0 4px 16px;
+}
+
+.ax-options__index-title {
+  color: var(--ax-text-subtle);
+  font-family: var(--ax-font-serif);
+  font-size: 11px;
+  font-style: italic;
+}
+
+.ax-options__index-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ax-options__index-link {
+  padding: 5px 0;
+  color: var(--ax-text-muted);
+  font-family: var(--ax-font-serif);
+  font-size: var(--ax-text-sm);
+  font-weight: 600;
+}
+
+.ax-options__index-link:hover {
+  color: var(--ax-accent-strong);
+  text-decoration: none;
+}
+
+.ax-options__index-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px dashed var(--ax-border);
+  padding-top: 12px;
+  color: var(--ax-text-subtle);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ax-options__index-meta .ax-badge {
+  align-self: flex-start;
+}
+
+.ax-options__cards {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.ax-options__card {
+  scroll-margin-top: 24px;
 }
 
 .ax-options__card h2 {
@@ -126,6 +201,38 @@ body {
 .ax-options__actions {
   margin-top: 20px;
   flex-wrap: wrap;
+}
+
+@media (max-width: 860px) {
+  .ax-options__layout {
+    grid-template-columns: 1fr;
+  }
+
+  .ax-options__index {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .ax-options__index-card {
+    gap: 10px;
+    border-left: 0;
+    border-top: 1px dashed var(--ax-border);
+    padding: 14px 0 0;
+  }
+
+  .ax-options__index-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+  }
+
+  .ax-options__index-meta {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+  }
 }
 
 @media (max-width: 720px) {

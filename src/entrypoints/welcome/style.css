@@ -11,15 +11,14 @@ body {
 .ax-welcome {
   display: grid;
   min-height: 100vh;
-  padding: 40px 16px;
+  padding: 32px 16px;
   place-items: center;
 }
 
-.ax-welcome__card {
-  display: flex;
-  width: min(640px, 100%);
-  flex-direction: column;
-  gap: 0;
+.ax-welcome__spread {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  width: min(1040px, 100%);
   overflow: hidden;
   border: 1px solid var(--ax-border);
   border-radius: 30px 22px 28px 24px;
@@ -28,37 +27,137 @@ body {
   box-shadow: var(--ax-shadow-md);
 }
 
-.ax-welcome__header {
+.ax-welcome__guide {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 20px 32px;
-  border-bottom: 1px dashed var(--ax-border);
-  background: var(--ax-brand-100);
+  flex-direction: column;
+  gap: 18px;
+  padding: 32px 28px;
+  border-right: 1px dashed var(--ax-border);
+  background-color: var(--ax-brand-100);
+  background-image: var(--ax-paper-texture);
+  color: var(--ax-brand-700);
 }
 
-.ax-welcome__brand {
+.ax-welcome__guide-brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--ax-brand-700);
   font-family: var(--ax-font-serif);
   font-size: var(--ax-text-xl);
   font-weight: 600;
   letter-spacing: -0.015em;
 }
 
-.ax-welcome__header .ax-badge {
+.ax-welcome__guide-brand .ax-mark {
+  border-color: var(--ax-accent-300);
+  background: var(--ax-surface);
+}
+
+.ax-welcome__guide-title {
+  margin: 6px 0 0;
+  font-family: var(--ax-font-serif);
+  font-size: clamp(24px, 2.6vw, 31px);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.ax-welcome__guide-body {
+  margin: 0;
+  font-size: var(--ax-text-sm);
+  line-height: 1.6;
+  opacity: 0.78;
+}
+
+.ax-welcome__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ax-welcome__steps li {
+  border: 1px solid transparent;
+  border-radius: 13px 10px 12px 9px;
+  color: var(--ax-text-muted);
+  transition:
+    background-color var(--ax-transition),
+    border-color var(--ax-transition),
+    color var(--ax-transition);
+}
+
+.ax-welcome__steps li[data-active='true'] {
+  border-color: var(--ax-accent-300);
+  background: var(--ax-surface);
+  color: var(--ax-brand-700);
+  box-shadow: var(--ax-shadow-sm);
+}
+
+.ax-welcome__step-link {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: inherit;
+  padding: 9px 10px;
+  background: transparent;
+  color: inherit;
+  font-family: var(--ax-font-serif);
+  font-size: var(--ax-text-sm);
+  font-weight: 600;
+  text-align: left;
+}
+
+.ax-welcome__step-link:hover {
+  color: var(--ax-accent-strong);
+}
+
+.ax-welcome__step-num {
+  color: var(--ax-accent-strong);
+  font-family: var(--ax-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.ax-welcome__guide-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: auto;
+  border-top: 1px dashed var(--ax-border);
+  padding-top: 16px;
+}
+
+.ax-welcome__guide .ax-badge {
   background: var(--ax-surface);
   color: var(--ax-text-muted);
+}
+
+.ax-welcome__paper {
+  display: flex;
+  min-width: 0;
+  min-height: 560px;
+  flex-direction: column;
+  padding: 30px 36px 20px;
+  background-color: var(--ax-surface);
+  background-image: var(--ax-paper-texture);
+}
+
+.ax-welcome__stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .ax-welcome__section {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 26px 32px 0;
 }
 
 .ax-welcome__eyebrow {
@@ -140,9 +239,9 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 22px;
+  margin-top: 24px;
   border-top: 1px dashed var(--ax-border);
-  padding: 20px 32px 24px;
+  padding-top: 18px;
 }
 
 .ax-welcome__progress {
@@ -163,7 +262,7 @@ body {
 
 .ax-welcome__step {
   margin: 0;
-  padding: 0 32px 22px;
+  padding: 12px 0 0;
   color: var(--ax-text-subtle);
   font-family: var(--ax-font-serif);
   font-size: 11px;
@@ -187,30 +286,51 @@ body {
   color: var(--ax-accent-strong);
 }
 
-@media (max-width: 560px) {
+@media (max-width: 860px) {
   .ax-welcome {
     padding: 20px 12px;
   }
 
-  .ax-welcome__header {
-    padding: 18px 22px;
+  .ax-welcome__spread {
+    grid-template-columns: 1fr;
   }
 
-  .ax-welcome__section {
-    padding: 22px 22px 0;
+  .ax-welcome__guide {
+    gap: 14px;
+    border-right: 0;
+    border-bottom: 1px dashed var(--ax-border);
+    padding: 24px;
+  }
+
+  .ax-welcome__steps {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 4px;
+  }
+
+  .ax-welcome__steps li {
+    flex: 1 1 150px;
+  }
+
+  .ax-welcome__guide-footer {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .ax-welcome__paper {
+    min-height: 0;
+    padding: 24px;
+  }
+}
+
+@media (max-width: 560px) {
+  .ax-welcome__languages {
+    grid-template-columns: 1fr;
   }
 
   .ax-welcome__footer {
     align-items: stretch;
     flex-direction: column;
-    padding: 18px 22px 22px;
-  }
-
-  .ax-welcome__step {
-    padding: 0 22px 20px;
-  }
-
-  .ax-welcome__languages {
-    grid-template-columns: 1fr;
   }
 }

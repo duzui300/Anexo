@@ -32,33 +32,32 @@ dark mode too.
 | Motion    | 320/480 ms ease-in-out colour transitions; hover presses 1 px; reduced motion honored |
 | Elevation | warm low-alpha `--ax-shadow-sm/md/lg`                                                 |
 
-## Surfaces and dimensions (from the Phase 0 reference capture)
+## Surfaces and dimensions (field-desk layout)
 
-| Surface                 | Reference dimensions                                                                                                                                                                   |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sidebar                 | mounts inside ChatGPT's `#history`; 243×573 px at 1440×900; rows min-height 28 px, 4 px padding, 4 px vertical margin, 6 px radius                                                     |
-| Sidebar row             | title 14 px / 20 px; subtitle 12 px; count pill 18 px high, 8 px radius, 11 px text; actions hidden until hover                                                                        |
-| Time bucket header      | 24 px high; 11 px uppercase label; non-hover background                                                                                                                                |
-| Right rail              | fixed top 72 px, right 12 px, bottom 16 px, width 320 px, max `calc(100vw - 24px)`, z-index 10050; panel has a 1 px border and 2 px/12 px shadow                                       |
-| Rail panel              | header row with title and close; sub-tabs 2-up segmented control; cards at ~9% white on dark; footer 44 px with brand, Upgrade pill, settings gear                                     |
-| Whisker strip           | fixed right 12 px, top 25%, width 140 px, gap 10 px, padding 16 px 0; bar 8×44 px, radius 4 px 0 0 4 px; label 12 px, 5×12 px padding, 8 px radius, hidden until hover; 9 px amber dot |
-| Power button            | 32×32 px, 8 px radius, fixed right 18 px, bottom 16 px; z-index above the rail                                                                                                         |
-| Power popover           | 268 px wide, 12 px padding, 16 px radius, bottom `calc(100% + 12px)`, 18 px/36 px shadow                                                                                               |
-| Command Center          | 1180 px wide / 92vw, 820 px high / 90vh; 228 px left nav; 20 px header; close button 36×36 px; full-screen under 720 px                                                                |
-| Settings row            | ~72 px high; 14 px bold label; 13 px muted description; 28×16 px switch                                                                                                                |
-| Theme segmented control | 3 equal segments, 44 px high, 10 px radius; active segment uses the brand color                                                                                                        |
-| Toasts                  | top-right, 360 px max, 4 s default, 8 px stack gap                                                                                                                                     |
-| Meta row                | 28 px high, 4 px gap; icon buttons 28×28 px, 6 px radius; timestamp 0.7 rem, 28 px line-height                                                                                         |
-| Note highlight          | yellow `#facc15` at ~55% alpha; hover popover 280 px wide, 12 px padding, 10 px radius                                                                                                 |
-| Follow-up chips         | below assistant message; 8 px gap; wrap; 12 px label                                                                                                                                   |
+| Surface                 | Anexo dimensions                                                                                                                                                                                                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sidebar                 | mounts inside ChatGPT's `#history`; max-height `min(70vh, 640px)`; brand header + search/new-folder/star toolbar; pinned All chats/Unfiled views; collapsible folder shelf (`max-height: min(150px, 22vh)`) with its own scroll; conversation pane owns the remaining height and vertical scroll |
+| Sidebar row             | folder/conversation rows min-height 28 px, 4 px padding, organic radius; inline folder indent `4 + 14 × depth`; row actions hidden until hover                                                                                                                                                   |
+| Conversation head       | sticky at the top of the conversation pane; view name, count, select and new-chat actions; dashed bottom rule                                                                                                                                                                                    |
+| Conversation menu       | fixed paper popover 240 px wide, measured from the kebab; flips above near the viewport bottom, closes on scroll/outside/Escape                                                                                                                                                                  |
+| Right rail              | floating tray fixed right 12 px, bottom 64 px, width 44 px closed / `railWidth` open (default 320 px), max-height 72vh; open panel height auto up to `calc(72vh - 48px)` with internal body scroll                                                                                               |
+| Rail tabs               | five `.ax-whisker-tab` buttons in fixed order (minimap, bookmarks, notes, side chat, follow-ups); horizontal icon bar when open, vertical dock when closed; tab bar is right-aligned and only as wide as its buttons                                                                             |
+| Power button            | 32×32 px, fixed right 18 px, bottom 16 px                                                                                                                                                                                                                                                        |
+| Power popover           | 268 px wide, opens to the left of the power button (`right: 58px; bottom: 16px`), scrolls if tall; above the button below 720 px                                                                                                                                                                 |
+| Command Center          | 1180 px wide / 92vw, 820 px high / 90vh; horizontal General/Library/About pills in the header; General is a two-column settings ledger (Workspace, Conversation tools, Appearance & language, Privacy & data) with one scroll pane; Library/About full width                                     |
+| Settings row            | 13 px vertical padding in the ledger; serif label, muted description, switch/segmented/select control                                                                                                                                                                                            |
+| Options page            | max-width 1180 px; masthead + sticky side index (anchors, version, BYOK, local-only note) + existing cards; one column below 860 px                                                                                                                                                              |
+| Welcome                 | split field-guide spread: sage guide panel (brand, headline, clickable three-step index, progress, local-only badge) and paper step panel; stacks below 860 px                                                                                                                                   |
+| Popup                   | 340 px; 2×2 quick-toggle tiles; AI status row; Open ChatGPT + Command Center action row; settings gear in the header                                                                                                                                                                             |
+| Prompt palette          | docked bottom-center above the composer (`padding-bottom: clamp(96px, 15vh, 156px)`), max-height 62vh                                                                                                                                                                                            |
+| Theme segmented control | 3 equal segments, 44 px high; active segment uses the brand color                                                                                                                                                                                                                                |
+| Follow-up chips         | below assistant message; 8 px gap; wrap; 12 px label                                                                                                                                                                                                                                             |
 
-The original uses green `#386641` / `#a7c957` accents. Anexo keeps the geometry but uses its own
-warm cream/stone/sage palette, serif headings, organic radii, and paper grain so the open-source
-build has a distinct natural-organic identity. Dimensions and scroll behavior in the table above
-remain unchanged by the visual redesign.
+Anexo uses its own warm cream/stone/sage palette, serif headings, organic radii, and paper grain.
+The table above is the current implementation, not the legacy reference geometry.
 
-Z-index layers live in `src/ui/z-index.ts`: rail 1000, power 1010, toast 1020, modal 1030,
-menu 1040.
+Z-index layers live in `src/ui/z-index.ts`: rail 2147483000, power 2147483001, toast 2147483002,
+modal 2147483003, menu 2147483004.
 
 ## Interaction rules
 

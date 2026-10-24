@@ -306,16 +306,29 @@ test('opens the right rail and reports capabilities', async () => {
   await expect(page.locator('#anexo-rail-host .ax-rail__panel')).toBeVisible();
   await expect(page.locator('#anexo-rail-host .ax-rail__title')).toContainText('Bookmarks');
 
-  const panelHeight = await page.evaluate(() => {
-    const host = document.querySelector('#anexo-rail-host')?.getBoundingClientRect().height ?? 0;
+  const rail = await page.evaluate(() => {
+    const hostEl = document.querySelector('#anexo-rail-host');
+    const host = hostEl?.getBoundingClientRect();
+    const root =
+      hostEl?.shadowRoot?.querySelector<HTMLElement>('.ax-root')?.getBoundingClientRect();
     const panel =
-      document
-        .querySelector('#anexo-rail-host')
-        ?.shadowRoot?.querySelector<HTMLElement>('.ax-rail__panel')
-        ?.getBoundingClientRect().height ?? 0;
-    return { host, panel };
+      hostEl?.shadowRoot?.querySelector<HTMLElement>('.ax-rail__panel')?.getBoundingClientRect();
+    return {
+      hostHeight: host?.height ?? 0,
+      hostTop: host?.top ?? 0,
+      hostBottom: host?.bottom ?? 0,
+      rootHeight: root?.height ?? 0,
+      panelHeight: panel?.height ?? 0,
+      panelBottom: panel?.bottom ?? 0,
+      maxHost: window.innerHeight * 0.72 + 1,
+    };
   });
-  expect(panelHeight.panel).toBeCloseTo(panelHeight.host, 0);
+  expect(rail.rootHeight).toBeCloseTo(rail.hostHeight, 0);
+  expect(rail.panelHeight).toBeGreaterThan(180);
+  expect(rail.panelHeight).toBeLessThanOrEqual(rail.hostHeight + 1);
+  expect(rail.panelBottom).toBeCloseTo(rail.hostBottom, 0);
+  expect(rail.hostHeight).toBeLessThanOrEqual(rail.maxHost);
+  expect(rail.hostTop).toBeGreaterThanOrEqual(0);
 
   await page.close();
 });
