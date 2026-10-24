@@ -9,7 +9,7 @@ import {
   serializeDb,
 } from '@/data/import-export';
 import { dispatchDbCommand, fetchDbSnapshot } from '@/data/repository';
-import type { AnexoDb, AiPreset, AiSettings } from '@/data/schema';
+import type { AnexoDb, AiPreset, AiSettings, ReasoningEffort } from '@/data/schema';
 import { setLocale, t, type MessageKey } from '@/i18n';
 import { applyPageTheme, watchPageTheme } from '@/ui/page-theme';
 import { Toggle } from '@/ui/primitives/Toggle';
@@ -20,7 +20,15 @@ applyPageTheme();
 
 type AiForm = Pick<
   AiSettings,
-  'preset' | 'baseUrl' | 'model' | 'utilityModel' | 'temperature' | 'maxOutputTokens' | 'stream'
+  | 'preset'
+  | 'baseUrl'
+  | 'model'
+  | 'utilityModel'
+  | 'reasoningEffort'
+  | 'thinkingBudget'
+  | 'temperature'
+  | 'maxOutputTokens'
+  | 'stream'
 >;
 
 const PRESETS: { value: AiPreset; labelKey: MessageKey; baseUrl: string }[] = [
@@ -69,6 +77,8 @@ function Options() {
           baseUrl: value.settings.ai.baseUrl,
           model: value.settings.ai.model,
           utilityModel: value.settings.ai.utilityModel,
+          reasoningEffort: value.settings.ai.reasoningEffort,
+          thinkingBudget: value.settings.ai.thinkingBudget,
           temperature: value.settings.ai.temperature,
           maxOutputTokens: value.settings.ai.maxOutputTokens,
           stream: value.settings.ai.stream,
@@ -124,6 +134,8 @@ function Options() {
         baseUrl: next.settings.ai.baseUrl,
         model: next.settings.ai.model,
         utilityModel: next.settings.ai.utilityModel,
+        reasoningEffort: next.settings.ai.reasoningEffort,
+        thinkingBudget: next.settings.ai.thinkingBudget,
         temperature: next.settings.ai.temperature,
         maxOutputTokens: next.settings.ai.maxOutputTokens,
         stream: next.settings.ai.stream,
@@ -224,6 +236,44 @@ function Options() {
                 onChange={(event) => update({ utilityModel: event.target.value })}
                 placeholder="gpt-5-mini"
               />
+            </label>
+
+            <label className="ax-options__field ax-options__field--half">
+              <span>{t('options.reasoningEffort')}</span>
+              <select
+                className="ax-select"
+                value={form.reasoningEffort}
+                onChange={(event) =>
+                  update({ reasoningEffort: event.target.value as ReasoningEffort })
+                }
+              >
+                <option value="default">{t('options.reasoningDefault')}</option>
+                <option value="none">{t('options.reasoningNone')}</option>
+                <option value="low">{t('options.reasoningLow')}</option>
+                <option value="medium">{t('options.reasoningMedium')}</option>
+                <option value="high">{t('options.reasoningHigh')}</option>
+              </select>
+            </label>
+
+            <label className="ax-options__field ax-options__field--half">
+              <span>{t('options.thinkingBudget')}</span>
+              <input
+                className="ax-input"
+                type="number"
+                min={0}
+                max={100_000}
+                step={256}
+                value={form.thinkingBudget}
+                onChange={(event) =>
+                  update({
+                    thinkingBudget: Math.max(
+                      0,
+                      Math.min(100_000, Number(event.target.value) || 0),
+                    ),
+                  })
+                }
+              />
+              <small className="ax-options__hint">{t('options.thinkingBudgetHint')}</small>
             </label>
 
             <label className="ax-options__field">

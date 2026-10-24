@@ -117,12 +117,17 @@ export const UiSettingsSchema = z.object({
 });
 export type UiSettings = z.infer<typeof UiSettingsSchema>;
 
+export const ReasoningEffortSchema = z.enum(['default', 'none', 'low', 'medium', 'high']);
+export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
+
 export const AiSettingsSchema = z.object({
   enabled: z.boolean(),
   preset: AiPresetSchema,
   baseUrl: z.string().max(500),
   model: z.string().max(200),
   utilityModel: z.string().max(200),
+  reasoningEffort: ReasoningEffortSchema,
+  thinkingBudget: z.number().int().min(0).max(100_000),
   temperature: z.number().min(0).max(2),
   maxOutputTokens: z.number().int().min(1).max(32_768),
   timeoutMs: z.number().int().min(5_000).max(300_000),

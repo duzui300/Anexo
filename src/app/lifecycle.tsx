@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { browser } from 'wxt/browser';
-import { getConversationId, getHistoryRoot } from '@/chatgpt/selectors';
+import { getConversationId, getSidebarMount, type SidebarDock } from '@/chatgpt/selectors';
 import { onLocationChange } from '@/chatgpt/navigation';
 import { fetchDbSnapshot, watchDb } from '@/data/repository';
 import type { Theme } from '@/data/schema';
@@ -28,19 +28,34 @@ async function waitForBody(): Promise<void> {
   });
 }
 
-async function waitForHistory(timeoutMs = 20_000): Promise<HTMLElement | null> {
-  const started = performance.now();
-  while (performance.now() - started < timeoutMs) {
-    const root = getHistoryRoot();
-    if (root) return root;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  return null;
+function dockPadding(dock: SidebarDock): string {
+  return dock === 'nav' ? '6px 8px' : '6px 8px 4px';
 }
 
-function mountSidebar(surface: Surface, history: HTMLElement): void {
-  if (surface.host.isConnected) return;
-  history.prepend(surface.host);
+function mountSidebar(surface: Surface): boolean {
+  const mount = getSidebarMount();
+  if (!mount) return false;
+
+  const { parent, after, dock } = mount;
+  const host = surface.host;
+  const desired = after ? after.nextElementSibling : parent.firstElementChild;
+  if (after !== host && (host.parentElement !== parent || host !== desired)) {
+    if (after && after.parentNode === parent) after.after(host);
+    else parent.prepend(host);
+  }
+
+  host.dataset.axDock = dock;
+  host.style.padding = dockPadding(dock);
+  return true;
+}
+
+async function waitForSidebar(surface: Surface, timeoutMs = 30_000): Promise<boolean> {
+  const started = performance.now();
+  while (performance.now() - started < timeoutMs) {
+    if (mountSidebar(surface)) return true;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return mountSidebar(surface);
 }
 
 export async function boot(): Promise<void> {
@@ -53,14 +68,7 @@ export async function boot(): Promise<void> {
     const surfaces = [createSurface('sidebar'), createSurface('rail'), createSurface('overlay')] as const;
     const [sidebar, rail, overlay] = surfaces;
 
-    document.body.append(overlay.host, rail.host);
-    const history = await waitForHistory();
-    if (history) {
-      mountSidebar(sidebar, history);
-    } else {
-      document.body.append(sidebar.host);
-      log.warn('ChatGPT history root was not found; sidebar mounted to body');
-    }
+    document.documentElement.append(overlay.host, rail.host);
 
     sidebar.reactRoot.render(
       <StrictMode>
@@ -77,6 +85,11 @@ export async function boot(): Promise<void> {
         <OverlayApp />
       </StrictMode>,
     );
+
+    const mounted = await waitForSidebar(sidebar);
+    if (!mounted) {
+      log.warn('ChatGPT sidebar was not found; Anexo sidebar stays detached');
+    }
 
     try {
       const db = await fetchDbSnapshot();
@@ -119,8 +132,7 @@ export async function boot(): Promise<void> {
     });
 
     const unsubscribeNav = onLocationChange(() => {
-      const root = getHistoryRoot();
-      if (root) mountSidebar(sidebar, root);
+      mountSidebar(sidebar);
     });
 
     const onRuntimeMessage = (message: unknown) => {
@@ -136,9 +148,8 @@ export async function boot(): Promise<void> {
 
     const reattach = window.setInterval(() => {
       if (document.hidden) return;
-      const root = getHistoryRoot();
-      if (root) mountSidebar(sidebar, root);
-    }, 3000);
+      mountSidebar(sidebar);
+    }, 1000);
 
     const cleanup = () => {
       window.clearInterval(reattach);

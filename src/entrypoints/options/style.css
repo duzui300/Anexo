@@ -80,6 +80,13 @@ body {
   grid-column: span 1 !important;
 }
 
+.ax-options__hint {
+  color: var(--ax-text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
 .ax-options__inline {
   align-items: center;
   justify-content: space-between;

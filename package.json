@@ -2,7 +2,7 @@
   "name": "anexo",
   "description": "A local-first, open-source ChatGPT companion: folders, bookmarks, notes, minimap, exports, and BYOK AI.",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.0.2",
   "type": "module",
   "license": "MIT",
   "scripts": {

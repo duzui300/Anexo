@@ -3,6 +3,7 @@ import {
   getConversationId,
   getMessageId,
   getMessageRole,
+  getSidebarMount,
   getTurnIndex,
 } from '../../src/chatgpt/selectors';
 
@@ -21,6 +22,44 @@ describe('getConversationId', () => {
 
   it('returns null for a new chat', () => {
     expect(getConversationId('https://chatgpt.com/')).toBeNull();
+  });
+});
+
+describe('getSidebarMount', () => {
+  it('prefers the legacy #history list', () => {
+    document.body.innerHTML = '<nav id="history"></nav>';
+    const mount = getSidebarMount();
+    expect(mount?.dock).toBe('history');
+    expect(mount?.parent.id).toBe('history');
+    expect(mount?.after).toBeNull();
+  });
+
+  it('mounts at the top of the history list inside #ds-sidebar', () => {
+    document.body.innerHTML = `
+      <aside id="ds-sidebar" aria-label="侧边栏">
+        <div>
+          <div data-testid="header"></div>
+          <nav aria-label="Chat history"></nav>
+        </div>
+      </aside>
+    `;
+    const mount = getSidebarMount();
+    expect(mount?.dock).toBe('history');
+    expect(mount?.parent).toBe(document.querySelector('nav[aria-label="Chat history"]'));
+    expect(mount?.after).toBeNull();
+  });
+
+  it('falls back to a localized chat history nav', () => {
+    document.body.innerHTML = '<div id="wrap"><nav aria-label="聊天记录"></nav></div>';
+    const mount = getSidebarMount();
+    expect(mount?.dock).toBe('nav');
+    expect(mount?.parent).toBe(document.querySelector('nav'));
+    expect(mount?.after).toBeNull();
+  });
+
+  it('returns null when no sidebar exists', () => {
+    document.body.innerHTML = '<main></main>';
+    expect(getSidebarMount()).toBeNull();
   });
 });
 

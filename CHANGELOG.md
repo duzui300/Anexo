@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-10-24
+
+### Added
+
+- Reasoning effort and thinking budget fields in the AI provider settings.
+
+### Fixed
+
+- Mount the sidebar in the current ChatGPT layout (`#ds-sidebar`), with fallbacks for legacy
+  `#history`, localized history navs, and generic sidebars. The sidebar is no longer appended to
+  the bottom of the page when the old selector is missing.
+- Render the right rail and power button immediately instead of waiting for the ChatGPT sidebar.
+- Keep injected surfaces above host-page stacking contexts by raising their z-index.
+- Re-anchor the sidebar on SPA navigation and on a faster retry interval.
+
+## [0.0.1] - 2026-10-24
+
 ### Added
 
 - WXT + React + TypeScript project foundation with strict TypeScript, ESLint, Prettier, Vitest,
@@ -24,7 +41,4 @@ All notable changes to this project are documented here. The format follows
 - Unit tests for commands, migrations, deep merge, selectors, text utilities, and conversation
   normalization; Playwright smoke tests for surfaces, settings persistence, adapter diagnostics,
   and extension pages.
-
-## [0.0.1] - 2026-10-24
-
 - Initial scaffold.

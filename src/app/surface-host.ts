@@ -44,6 +44,8 @@ function applyHostPlacement(host: HTMLDivElement, name: SurfaceName): void {
   Object.assign(host.style, {
     display: 'block',
     width: '100%',
+    boxSizing: 'border-box',
+    flex: '0 0 auto',
   });
 }
 

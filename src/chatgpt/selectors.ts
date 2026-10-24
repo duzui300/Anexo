@@ -42,8 +42,83 @@ export function getVisibleMain(): HTMLElement | null {
   return mains.find(isVisible) ?? mains[0] ?? null;
 }
 
+const CHAT_HISTORY_NAV_SELECTORS = [
+  'nav[aria-label="Chat history" i]',
+  'nav[aria-label*="chat history" i]',
+  'nav[aria-label*="聊天记录"]',
+  'nav[aria-label*="聊天歷史"]',
+  'nav[aria-label*="历史记录"]',
+];
+
+function findChatHistoryNav(): HTMLElement | null {
+  for (const selector of CHAT_HISTORY_NAV_SELECTORS) {
+    const nav = document.querySelector<HTMLElement>(selector);
+    if (nav) return nav;
+  }
+  return null;
+}
+
+function findHistoryList(ds: HTMLElement): HTMLElement | null {
+  const labeled = ds.querySelector<HTMLElement>(
+    'nav[aria-label="Chat history" i], nav[aria-label*="chat history" i], nav[aria-label*="聊天"]',
+  );
+  if (labeled) return labeled;
+
+  // Fall back to the prominent scrollable region inside the sidebar shell.
+  return (
+    Array.from(ds.querySelectorAll<HTMLElement>('div, section, nav')).find((element) => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return (
+        (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
+        rect.width >= 150 &&
+        rect.height >= 160
+      );
+    }) ?? null
+  );
+}
+
+export type SidebarDock = 'history' | 'nav';
+
+export interface SidebarMount {
+  parent: HTMLElement;
+  /** Insert immediately after this element; null means prepend. */
+  after: Element | null;
+  dock: SidebarDock;
+}
+
+/**
+ * ChatGPT has used several sidebar shapes: a `#history` nav (older) and an
+ * `#ds-sidebar` shell with a nested `nav[aria-label="Chat history"]` (current).
+ * Anexo belongs at the top of the history list, below the native shortcuts.
+ */
+export function getSidebarMount(): SidebarMount | null {
+  const legacy = document.querySelector<HTMLElement>('#history');
+  if (legacy) {
+    return { parent: legacy, after: null, dock: 'history' };
+  }
+
+  const ds =
+    document.querySelector<HTMLElement>('#ds-sidebar') ??
+    document.querySelector<HTMLElement>(
+      'aside[aria-label="侧边栏"], aside[aria-label="Sidebar" i]',
+    );
+  if (ds) {
+    const list = findHistoryList(ds);
+    if (list) return { parent: list, after: null, dock: 'history' };
+    return null;
+  }
+
+  const nav = findChatHistoryNav();
+  if (nav) {
+    return { parent: nav, after: null, dock: 'nav' };
+  }
+
+  return null;
+}
+
 export function getHistoryRoot(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('#history');
+  return getSidebarMount()?.parent ?? null;
 }
 
 export function getConversationId(url: string = location.href): string | null {

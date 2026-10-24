@@ -35,6 +35,8 @@ export const DEFAULT_SETTINGS: Settings = {
     baseUrl: 'https://api.openai.com/v1',
     model: '',
     utilityModel: '',
+    reasoningEffort: 'default',
+    thinkingBudget: 0,
     temperature: 0.7,
     maxOutputTokens: 900,
     timeoutMs: 60_000,
@@ -49,7 +51,7 @@ export const DEFAULT_FLAGS: LocalFlags = {
   welcomeSeen: false,
   onboardingSeenAt: null,
   disclosureAcceptedAt: null,
-  lastVersion: '0.0.1',
+  lastVersion: '0.0.2',
 };
 
 export function createDefaultDb(now = Date.now()): AnexoDb {
