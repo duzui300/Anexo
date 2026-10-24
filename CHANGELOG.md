@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The right rail now closes when you click anywhere outside it with the primary button; clicks
+  inside the rail (including its tabs, panel, and footer) keep it open.
+
 ### Changed
 
 - Redesigned the injected sidebar, right rail, overlay, Command Center, optimizer, prompt palette,

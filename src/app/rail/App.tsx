@@ -50,6 +50,17 @@ export function RailApp({ host }: { host: HTMLElement }) {
     host.style.display = settings.features.rightRail ? '' : 'none';
   }, [host, railOpen, railWidth, settings.features.rightRail]);
 
+  useEffect(() => {
+    if (!railOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      if (event.composedPath().includes(host)) return;
+      void updateSettings({ ui: { railOpen: false } }).catch(() => {});
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [host, railOpen]);
+
   if (!settings.features.rightRail) return null;
 
   const selectTab = (tab: RailTab) => {
@@ -65,7 +76,12 @@ export function RailApp({ host }: { host: HTMLElement }) {
 
   return (
     <div className="ax-rail">
-      <div className="ax-rail__whisker" role="tablist" aria-orientation="vertical" aria-label="Anexo tools">
+      <div
+        className="ax-rail__whisker"
+        role="tablist"
+        aria-orientation="vertical"
+        aria-label="Anexo tools"
+      >
         {TABS.map((tab) => {
           const Icon = tab.icon;
           return (

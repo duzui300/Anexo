@@ -320,6 +320,22 @@ test('opens the right rail and reports capabilities', async () => {
   await page.close();
 });
 
+test('closes the right rail when clicking elsewhere', async () => {
+  const page = await newChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+
+  const panel = page.locator('#anexo-rail-host .ax-rail__panel');
+  if (!(await panel.isVisible().catch(() => false))) {
+    await page.locator('#anexo-rail-host .ax-whisker-tab').nth(1).click();
+  }
+  await expect(panel).toBeVisible();
+
+  await page.locator('.main__header').click();
+  await expect(panel).toHaveCount(0, { timeout: 5_000 });
+
+  await page.close();
+});
+
 test('runs the ChatGPT adapter diagnostics check', async () => {
   const page = await newChatGptPage();
   await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
