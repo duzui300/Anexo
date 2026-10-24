@@ -2,6 +2,8 @@ import { StrictMode, useEffect, useRef, useState, type ChangeEvent } from 'react
 import { createRoot } from 'react-dom/client';
 import { Download, KeyRound, Trash2, Upload } from 'lucide-react';
 import { browser } from 'wxt/browser';
+import type { ConnectionTestResult } from '@/ai/client';
+import { permissionPattern } from '@/ai/config';
 import {
   downloadText,
   exportFileName,
@@ -11,6 +13,8 @@ import {
 import { dispatchDbCommand, fetchDbSnapshot } from '@/data/repository';
 import type { AnexoDb, AiPreset, AiSettings, ReasoningEffort } from '@/data/schema';
 import { setLocale, t, type MessageKey } from '@/i18n';
+import { request } from '@/platform/messaging';
+import { apiKeyHint, clearApiKey, getApiKey, saveApiKey } from '@/platform/secrets';
 import { applyPageTheme, watchPageTheme } from '@/ui/page-theme';
 import { Toggle } from '@/ui/primitives/Toggle';
 import { AnexoMark } from '@/ui/AnexoMark';
@@ -29,6 +33,7 @@ type AiForm = Pick<
   | 'temperature'
   | 'maxOutputTokens'
   | 'stream'
+  | 'keyStorage'
 >;
 
 const PRESETS: { value: AiPreset; labelKey: MessageKey; baseUrl: string }[] = [
@@ -63,13 +68,18 @@ function Options() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [keyInput, setKeyInput] = useState('');
+  const [hasKey, setHasKey] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let live = true;
     let stopTheme = () => {};
     void fetchDbSnapshot()
-      .then((value) => {
+      .then(async (value) => {
         if (!live) return;
         setDb(value);
         setForm({
@@ -82,9 +92,12 @@ function Options() {
           temperature: value.settings.ai.temperature,
           maxOutputTokens: value.settings.ai.maxOutputTokens,
           stream: value.settings.ai.stream,
+          keyStorage: value.settings.ai.keyStorage,
         });
         setLocale(value.settings.locale);
         stopTheme = watchPageTheme(value.settings.theme);
+        const key = await getApiKey(value.settings.ai.keyStorage);
+        if (live) setHasKey(Boolean(key));
       })
       .catch((loadError: unknown) => {
         if (live) setError(loadError instanceof Error ? loadError.message : String(loadError));
@@ -100,20 +113,108 @@ function Options() {
     setSaved(false);
   };
 
-  const save = async () => {
-    if (!form) return;
+  const save = async (): Promise<boolean> => {
+    if (!form) return false;
     try {
       setError(null);
+      setTestError(null);
+      setTestResult(null);
+
+      let hint = db?.settings.ai.keyHint ?? null;
+      let storedNewKey = false;
+
+      if (keyInput.trim()) {
+        await saveApiKey(keyInput.trim(), form.keyStorage);
+        hint = apiKeyHint(keyInput);
+        storedNewKey = true;
+        setHasKey(true);
+        setKeyInput('');
+      } else if (hasKey && db && form.keyStorage !== db.settings.ai.keyStorage) {
+        const existing = await getApiKey(db.settings.ai.keyStorage);
+        if (existing) {
+          await saveApiKey(existing, form.keyStorage);
+          hint = apiKeyHint(existing);
+        }
+      }
+
+      const enabled = Boolean(
+        form.baseUrl.trim() && form.model.trim() && (storedNewKey || hasKey),
+      );
       const next = await dispatchDbCommand({
         kind: 'settings/patch',
-        patch: { ai: { ...form, enabled: Boolean(form.baseUrl && form.model) } },
+        patch: { ai: { ...form, enabled, keyHint: hint } },
       });
       setDb(next);
       setSaved(true);
       applyPageTheme(next.settings.theme);
       window.setTimeout(() => setSaved(false), 1800);
+      return true;
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : String(saveError));
+      return false;
+    }
+  };
+
+  const ensurePermission = async (): Promise<boolean> => {
+    if (!form?.baseUrl.trim()) return true;
+    try {
+      return await browser.permissions.request({
+        origins: [permissionPattern(form.baseUrl)],
+      });
+    } catch (permissionError) {
+      setError(
+        permissionError instanceof Error ? permissionError.message : String(permissionError),
+      );
+      return false;
+    }
+  };
+
+  const onSave = async () => {
+    if (!form) return;
+    const granted = await ensurePermission();
+    if (!granted) {
+      setError(t('options.permissionDenied'));
+      return;
+    }
+    await save();
+  };
+
+  const test = async () => {
+    if (!form) return;
+    const granted = await ensurePermission();
+    if (!granted) {
+      setTestError(t('options.permissionDenied'));
+      return;
+    }
+    if (!(await save())) return;
+
+    setTesting(true);
+    setTestError(null);
+    try {
+      const result = await request<ConnectionTestResult>({ type: 'ai:test' });
+      setTestResult(result);
+    } catch (testFailure) {
+      setTestError(testFailure instanceof Error ? testFailure.message : String(testFailure));
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const onClearKey = async () => {
+    try {
+      setError(null);
+      setTestResult(null);
+      setTestError(null);
+      await clearApiKey();
+      setHasKey(false);
+      setKeyInput('');
+      const next = await dispatchDbCommand({
+        kind: 'settings/patch',
+        patch: { ai: { enabled: false, keyHint: null } },
+      });
+      setDb(next);
+    } catch (clearError) {
+      setError(clearError instanceof Error ? clearError.message : String(clearError));
     }
   };
 
@@ -139,7 +240,10 @@ function Options() {
         temperature: next.settings.ai.temperature,
         maxOutputTokens: next.settings.ai.maxOutputTokens,
         stream: next.settings.ai.stream,
+        keyStorage: next.settings.ai.keyStorage,
       });
+      const key = await getApiKey(next.settings.ai.keyStorage);
+      setHasKey(Boolean(key));
     } catch (importError) {
       setError(importError instanceof Error ? importError.message : String(importError));
     } finally {
@@ -252,6 +356,7 @@ function Options() {
                 <option value="low">{t('options.reasoningLow')}</option>
                 <option value="medium">{t('options.reasoningMedium')}</option>
                 <option value="high">{t('options.reasoningHigh')}</option>
+                <option value="max">{t('options.reasoningMax')}</option>
               </select>
             </label>
 
@@ -276,14 +381,43 @@ function Options() {
               <small className="ax-options__hint">{t('options.thinkingBudgetHint')}</small>
             </label>
 
-            <label className="ax-options__field">
+            <label className="ax-options__field ax-options__field--full">
               <span>{t('options.apiKey')}</span>
-              <input
-                className="ax-input"
-                type="password"
-                disabled
-                placeholder={t('options.apiKeyHint')}
-              />
+              <div className="ax-inline ax-options__key-row">
+                <input
+                  className="ax-input"
+                  type="password"
+                  value={keyInput}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(event) => setKeyInput(event.target.value)}
+                  placeholder={hasKey ? t('options.apiKeyStored') : t('options.apiKeyHint')}
+                />
+                {hasKey ? (
+                  <button type="button" className="ax-btn" onClick={() => void onClearKey()}>
+                    {t('options.clearKey')}
+                  </button>
+                ) : null}
+              </div>
+              <small className="ax-options__hint">
+                {hasKey && db?.settings.ai.keyHint
+                  ? t('options.apiKeyHintSaved', { hint: db.settings.ai.keyHint })
+                  : t('options.apiKeyHint')}
+              </small>
+            </label>
+
+            <label className="ax-options__field ax-options__field--half">
+              <span>{t('options.keyStorage')}</span>
+              <select
+                className="ax-select"
+                value={form.keyStorage}
+                onChange={(event) =>
+                  update({ keyStorage: event.target.value as AiSettings['keyStorage'] })
+                }
+              >
+                <option value="device">{t('options.keyStorageDevice')}</option>
+                <option value="session">{t('options.keyStorageSession')}</option>
+              </select>
             </label>
 
             <label className="ax-options__field ax-options__field--half">
@@ -325,14 +459,24 @@ function Options() {
         )}
 
         <div className="ax-inline ax-options__actions">
-          <button type="button" className="ax-btn ax-btn--primary" onClick={() => void save()}>
+          <button type="button" className="ax-btn ax-btn--primary" onClick={() => void onSave()}>
             {t('options.save')}
           </button>
           {saved ? <span className="ax-badge">{t('options.saved')}</span> : null}
-          <button type="button" className="ax-btn" disabled>
-            {t('options.test')}
+          <button type="button" className="ax-btn" disabled={testing} onClick={() => void test()}>
+            {testing ? t('options.testing') : t('options.test')}
           </button>
-          <span className="ax-badge">{t('options.phase2')}</span>
+          {testResult ? (
+            <span className="ax-badge">
+              {t('options.testSuccess', { ms: String(testResult.latencyMs) })}
+            </span>
+          ) : null}
+          <span className="ax-badge">{t('options.byok')}</span>
+          {testError ? (
+            <div className="ax-error" style={{ width: '100%' }}>
+              {testError}
+            </div>
+          ) : null}
         </div>
       </section>
 

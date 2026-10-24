@@ -167,7 +167,7 @@ function Welcome() {
                 >
                   {t('welcome.openAi')}
                 </button>
-                <span className="ax-badge">{t('options.phase2')}</span>
+                <span className="ax-badge">{t('options.byok')}</span>
               </div>
             </div>
           </section>

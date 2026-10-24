@@ -70,6 +70,16 @@ async function openCommandCenter(page: Page): Promise<void> {
   await expect(page.locator('#anexo-overlay-host .ax-command')).toBeVisible();
 }
 
+async function setProviderModel(extensionId: string, model: string): Promise<void> {
+  const options = await context.newPage();
+  await options.goto(`chrome-extension://${extensionId}/options.html`, { waitUntil: 'load' });
+  await expect(options.getByRole('heading', { name: 'Anexo settings' })).toBeVisible();
+  await options.getByPlaceholder('gpt-5', { exact: true }).fill(model);
+  await options.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(options.locator('.ax-badge').filter({ hasText: 'Saved' })).toBeVisible();
+  await options.close();
+}
+
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async () => {
@@ -242,6 +252,213 @@ test('renders popup, welcome and options without an account', async () => {
   const options = await context.newPage();
   await options.goto(`chrome-extension://${extensionId}/options.html`, { waitUntil: 'load' });
   await expect(options.getByRole('heading', { name: 'Anexo settings' })).toBeVisible();
-  await expect(options.getByPlaceholder('Key entry arrives in Phase 2')).toBeDisabled();
+  await expect(options.getByPlaceholder(/Paste an API key/i)).toBeEnabled();
+  await expect(options.getByRole('button', { name: 'Test connection' })).toBeEnabled();
   await options.close();
+});
+
+test('configures BYOK and streams the optimizer and side chat', async () => {
+  test.slow();
+  const [worker] = context.serviceWorkers();
+  const extensionId = new URL(worker!.url()).host;
+
+  const options = await context.newPage();
+  await options.goto(`chrome-extension://${extensionId}/options.html`, { waitUntil: 'load' });
+  await expect(options.getByRole('heading', { name: 'Anexo settings' })).toBeVisible();
+
+  await options.getByPlaceholder('https://api.openai.com/v1').fill('http://127.0.0.1:11435/v1');
+  await options.getByPlaceholder('gpt-5', { exact: true }).fill('mock-optimizer');
+  await options.locator('select').nth(1).selectOption('max');
+  await options.locator('input[type="password"]').fill('test-key');
+
+  await options.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(options.locator('.ax-badge').filter({ hasText: 'Saved' })).toBeVisible();
+
+  await options.getByRole('button', { name: 'Test connection' }).click();
+  await expect(options.getByText(/Connected in \d+ ms/)).toBeVisible({ timeout: 20_000 });
+
+  // The raw key must never be written to chrome.storage.local (the DB file).
+  const stored = await options.evaluate(async () => {
+    const chromeApi = (
+      globalThis as unknown as {
+        chrome: { storage: { local: { get: (keys: null) => Promise<Record<string, unknown>> } } };
+      }
+    ).chrome;
+    return JSON.stringify(await chromeApi.storage.local.get(null));
+  });
+  expect(stored).not.toContain('test-key');
+  await options.close();
+
+  const page = await newChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+
+  const composer = page.locator('#prompt-textarea');
+  await composer.click();
+  await page.keyboard.type('write about cats');
+
+  const chip = page.locator('#anexo-overlay-host .ax-optimize-chip');
+  await expect(chip).toBeVisible({ timeout: 20_000 });
+
+  const pageLeak = await page.evaluate(
+    () =>
+      document.documentElement.innerHTML.includes('test-key') ||
+      JSON.stringify(localStorage).includes('test-key'),
+  );
+  expect(pageLeak).toBe(false);
+
+  await chip.click();
+  const dialog = page.locator('#anexo-overlay-host .ax-optimizer');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.ax-optimizer__output')).toContainText(
+    'Rewrite this as a clear, detailed prompt',
+    { timeout: 20_000 },
+  );
+
+  const lastRequest = (await (
+    await fetch('http://127.0.0.1:11435/v1/_last')
+  ).json()) as Record<string, unknown>;
+  expect(lastRequest).toMatchObject({
+    model: 'mock-optimizer',
+    stream: true,
+    reasoning_effort: 'max',
+    firstRole: 'system',
+    messageCount: 2,
+    hasAuth: true,
+  });
+  expect(lastRequest.max_tokens).toBe(700);
+
+  await dialog.getByRole('button', { name: 'Use prompt' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(composer).toContainText('Rewrite this as a clear, detailed prompt');
+
+  await page.locator('#anexo-rail-host .ax-whisker-tab').nth(3).click();
+  const sideInput = page.locator('#anexo-rail-host .ax-sidechat__input');
+  await expect(sideInput).toBeVisible();
+  await sideInput.fill('What is this chat about?');
+  await sideInput.press('Enter');
+
+  await expect(
+    page.locator('#anexo-rail-host .ax-sidechat__msg--user').last(),
+  ).toContainText('What is this chat about?');
+  await expect(
+    page.locator('#anexo-rail-host .ax-sidechat__msg--assistant').last(),
+  ).toContainText('Rewrite this as a clear', { timeout: 20_000 });
+
+  await page.close();
+});
+
+test('suggests follow-ups with the configured provider', async () => {
+  const [worker] = context.serviceWorkers();
+  const extensionId = new URL(worker!.url()).host;
+
+  const options = await context.newPage();
+  await options.goto(`chrome-extension://${extensionId}/options.html`, { waitUntil: 'load' });
+  await expect(options.getByRole('heading', { name: 'Anexo settings' })).toBeVisible();
+  await options.getByPlaceholder('gpt-5', { exact: true }).fill('mock-followups');
+  await options.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(options.locator('.ax-badge').filter({ hasText: 'Saved' })).toBeVisible();
+
+  await options.evaluate(async () => {
+    const chromeApi = (
+      globalThis as unknown as {
+        chrome: { runtime: { sendMessage: (message: unknown) => Promise<unknown> } };
+      }
+    ).chrome;
+    await chromeApi.runtime.sendMessage({
+      type: 'db:command',
+      command: { kind: 'settings/patch', patch: { features: { followUps: 'ai' } } },
+    });
+  });
+  await options.close();
+
+  const page = await newChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+
+  await page.locator('#anexo-rail-host .ax-whisker-tab').nth(4).click();
+  const panel = page.locator('#anexo-rail-host .ax-followups');
+  await expect(panel).toBeVisible();
+  await panel.getByRole('button', { name: 'Suggest follow-ups' }).click();
+  await expect(panel.locator('.ax-followups__item')).toHaveCount(3, { timeout: 20_000 });
+  await expect(panel.locator('.ax-followups__item').first()).toHaveText('Tell me more');
+
+  await panel.locator('.ax-followups__item').nth(1).click();
+  await expect(page.locator('#prompt-textarea')).toContainText('Show me an example');
+
+  const lastRequest = (await (
+    await fetch('http://127.0.0.1:11435/v1/_last')
+  ).json()) as Record<string, unknown>;
+  expect(lastRequest).toMatchObject({
+    model: 'mock-followups',
+    firstRole: 'system',
+    messageCount: 2,
+    hasAuth: true,
+  });
+  expect(lastRequest.max_tokens).toBe(900);
+
+  await page.close();
+});
+
+test('surfaces provider authentication and rate-limit errors', async () => {
+  const [worker] = context.serviceWorkers();
+  const extensionId = new URL(worker!.url()).host;
+
+  await setProviderModel(extensionId, 'mock-401');
+
+  const page = await newChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+  await page.locator('#prompt-textarea').click();
+  await page.keyboard.type('rewrite this prompt');
+
+  const chip = page.locator('#anexo-overlay-host .ax-optimize-chip');
+  await expect(chip).toBeVisible({ timeout: 20_000 });
+  await chip.click();
+
+  const dialog = page.locator('#anexo-overlay-host .ax-optimizer');
+  await expect(dialog.locator('.ax-optimizer__error')).toContainText('Invalid API key', {
+    timeout: 10_000,
+  });
+  await dialog.locator('.ax-optimizer__header .ax-icon-btn').click();
+
+  await setProviderModel(extensionId, 'mock-429');
+  await expect(chip).toBeVisible();
+  await chip.click();
+  await expect(dialog.locator('.ax-optimizer__error')).toContainText('Rate limit reached', {
+    timeout: 10_000,
+  });
+  await dialog.locator('.ax-optimizer__header .ax-icon-btn').click();
+
+  await page.close();
+});
+
+test('stops an in-flight side chat stream', async () => {
+  const [worker] = context.serviceWorkers();
+  const extensionId = new URL(worker!.url()).host;
+
+  await setProviderModel(extensionId, 'mock-abort');
+
+  const page = await newChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+
+  const railTab = page.locator('#anexo-rail-host .ax-whisker-tab').nth(3);
+  const sideInput = page.locator('#anexo-rail-host .ax-sidechat__input');
+  await railTab.click();
+  if (!(await sideInput.isVisible().catch(() => false))) await railTab.click();
+  await expect(sideInput).toBeVisible();
+
+  await sideInput.fill('Start a stream that never ends');
+  await sideInput.press('Enter');
+
+  const streamed = page.locator('#anexo-rail-host .ax-sidechat__msg--assistant').last();
+  await expect(streamed).toContainText('This stream will never finish.', { timeout: 10_000 });
+
+  const stop = page.locator('#anexo-rail-host .ax-sidechat__send svg.lucide-square');
+  await expect(stop).toBeVisible();
+  await stop.click();
+
+  await expect(stop).toHaveCount(0);
+  await expect(page.locator('#anexo-rail-host .ax-sidechat__msg--assistant').last()).toContainText(
+    'This stream will never finish.',
+  );
+
+  await page.close();
 });

@@ -1,11 +1,22 @@
 import { useEffect } from 'react';
-import { Bookmark, Map, MessageSquare, Settings, StickyNote, X, type LucideIcon } from 'lucide-react';
+import {
+  Bookmark,
+  Lightbulb,
+  Map,
+  MessageSquare,
+  Settings,
+  StickyNote,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import type { UiSettings } from '@/data/schema';
 import { t, type MessageKey } from '@/i18n';
 import { updateSettings } from '@/stores/actions';
 import { useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 import { AnexoMark } from '@/ui/AnexoMark';
+import { FollowupsPanel } from './FollowupsPanel';
+import { SideChatPanel } from './SideChatPanel';
 
 type RailTab = UiSettings['railTab'];
 
@@ -14,6 +25,7 @@ const TABS: { id: RailTab; label: MessageKey; icon: LucideIcon }[] = [
   { id: 'bookmarks', label: 'rail.bookmarks', icon: Bookmark },
   { id: 'notes', label: 'rail.notes', icon: StickyNote },
   { id: 'sideChat', label: 'rail.sideChat', icon: MessageSquare },
+  { id: 'followups', label: 'rail.followups', icon: Lightbulb },
 ];
 
 function RailBody({ tab }: { tab: RailTab }) {
@@ -71,12 +83,9 @@ function RailBody({ tab }: { tab: RailTab }) {
     );
   }
 
-  return (
-    <div className="ax-stack">
-      <div className="ax-empty">{t('rail.sideChatEmpty')}</div>
-      <div className="ax-note">{t('rail.sideChatPhase')}</div>
-    </div>
-  );
+  if (tab === 'followups') return <FollowupsPanel />;
+
+  return <SideChatPanel />;
 }
 
 export function RailApp({ host }: { host: HTMLElement }) {

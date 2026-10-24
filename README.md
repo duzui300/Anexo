@@ -7,25 +7,35 @@ and optional BYOK AI. No account, no subscription, no usage limits, no telemetry
 
 ## Status
 
-**Phase 0 is complete.** The extension loads unpacked, injects the sidebar, right rail and overlay,
-persists settings through a background single-writer database, and ships a working Control Center,
-popup, welcome flow and options page. The ChatGPT adapter (selectors, capability probes, navigation
-lifecycle, backend client) is in place with a diagnostics check. See [docs/parity.md](docs/parity.md)
-for the feature roadmap.
+**0.2.0 ships the organizer core and the BYOK AI milestone.**
 
-Phase 1 (next) implements the local product: folders, search, stars, bulk actions, timestamps,
-bookmarks, notes, minimap, prompt library and exports.
+Working now:
+
+- The extension loads unpacked, injects the sidebar, right rail and overlay, persists settings
+  through a background single-writer database, and ships the Control Center, popup, welcome flow and
+  options page.
+- The sidebar organizer supports nested folders and colors, rename/delete/subfolders, Unfiled and
+  All chats views, local search, star filters, time buckets, infinite scroll, row actions, and a
+  collapsible layout.
+- BYOK AI runs entirely through the background worker: the prompt optimizer, Side Chat, and
+  follow-up suggestions work with any OpenAI-compatible endpoint, including reasoning-effort and
+  thinking-budget controls. API keys stay in extension-only storage.
+
+Still placeholders (wired into settings and the right rail, but returning empty states): bookmarks,
+notes/highlights, the minimap, the prompt library and `//` palette, exports (Markdown/HTML/PDF/ZIP),
+and bulk multi-select actions. See [docs/parity.md](docs/parity.md) for the roadmap.
 
 ## Features
 
-- **Sidebar organizer** — nested folders, drag-and-drop, stars, time buckets, search, multi-select.
-- **Bulk actions** — archive, delete, star, move to folder/project, and export.
-- **Message tools** — timestamps, bookmarks, notes with highlights, and jump-to-message.
-- **Minimap** — outline of the current conversation with search and keyboard navigation.
-- **Prompt library** — local prompts, `//` palette, `{{variable}}` fill, packs import/export.
-- **Exports** — Markdown, sanitized HTML, PDF, and bulk ZIP exports.
-- **BYOK AI (Phase 2)** — prompt optimizer, side chat, and follow-ups using your own
-  OpenAI-compatible endpoint. The API key never reaches the ChatGPT page.
+- **Sidebar organizer** — nested folders, colors, stars, time buckets, local search, row actions,
+  and a collapsible layout. Drag-and-drop and multi-select are next.
+- **BYOK AI** — prompt optimizer, Side Chat grounded in the current conversation, and follow-up
+  suggestions (AI or local heuristic). The API key never reaches the ChatGPT page.
+- **AI controls** — OpenAI-compatible base URL/model presets, utility model, reasoning effort
+  (`none`/`low`/`medium`/`high`/`max`), thinking budget, temperature, output limit, streaming, and
+  connection testing.
+- **Planned** — bookmarks, notes with highlights, minimap, prompt library, exports, and bulk
+  actions are scaffolded but not implemented yet.
 
 ## Privacy
 
@@ -56,7 +66,8 @@ npm run mock:openai  # local OpenAI-compatible mock on :11435
 ```
 
 Architecture and design notes live in [`docs/`](docs/). The test build (`E2E=1 npm run build`)
-adds localhost mock hosts to the content-script matches.
+pre-grants the local mock provider origin so Playwright can skip Chrome's native optional-permission
+prompt; production builds request that host permission on demand from the options page.
 
 ## License
 

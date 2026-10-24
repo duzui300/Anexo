@@ -4,7 +4,8 @@ export type RuntimeRequest =
   | { type: 'db:snapshot' }
   | { type: 'db:command'; command: DbCommand }
   | { type: 'ui:openCommandCenter' }
-  | { type: 'ui:openOptions' };
+  | { type: 'ui:openOptions' }
+  | { type: 'ai:test' };
 
 export type RuntimeResult<T> = { ok: true; data: T } | { ok: false; error: string };
 

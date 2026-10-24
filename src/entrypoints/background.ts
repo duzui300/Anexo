@@ -1,11 +1,13 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
+import { registerAiPort, testAiConnection } from '@/ai/background';
 import { dispatchCommand, getDb, initDb } from '@/data/db-service';
 import { log } from '@/platform/logger';
 import { registerRequestHandler } from '@/platform/messaging';
 
 export default defineBackground(() => {
   void initDb().catch((error) => log.error('Failed to initialize Anexo data', error));
+  registerAiPort();
 
   browser.runtime.onInstalled.addListener(async (details) => {
     try {
@@ -25,6 +27,8 @@ export default defineBackground(() => {
         return getDb();
       case 'db:command':
         return dispatchCommand(message.command);
+      case 'ai:test':
+        return testAiConnection();
       case 'ui:openOptions':
         await browser.runtime.openOptionsPage();
         return true;

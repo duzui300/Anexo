@@ -3,13 +3,16 @@ import { ArrowRight } from 'lucide-react';
 import { CommandCenter } from '@/features/command-center/CommandCenter';
 import { t } from '@/i18n';
 import { updateSettings } from '@/stores/actions';
-import { useFeatures } from '@/stores/db-store';
+import { useFeatures, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 import { Toggle } from '@/ui/primitives/Toggle';
 import { AnexoMark } from '@/ui/AnexoMark';
+import { ComposerTools } from './ComposerTools';
+import { OptimizerDialog } from './OptimizerDialog';
 
 export function OverlayApp() {
   const features = useFeatures();
+  const settings = useSettings();
   const powerOpen = useUiStore((state) => state.powerOpen);
   const commandCenterOpen = useUiStore((state) => state.commandCenterOpen);
   const togglePower = useUiStore((state) => state.togglePower);
@@ -43,7 +46,11 @@ export function OverlayApp() {
           </div>
           <div className="ax-power-popover__row">
             <span>{t('overlay.aiStatus')}</span>
-            <span className="ax-badge">{t('overlay.aiNotConfigured')}</span>
+            <span className="ax-badge" title={settings.ai.model || undefined}>
+              {settings.ai.enabled
+                ? settings.ai.model || t('overlay.aiConfigured')
+                : t('overlay.aiNotConfigured')}
+            </span>
           </div>
           <div className="ax-divider" />
           <div className="ax-power-popover__row">
@@ -96,7 +103,9 @@ export function OverlayApp() {
         <span aria-hidden="true">A</span>
       </button>
 
+      <ComposerTools />
       {commandCenterOpen ? <CommandCenter onClose={closeCommandCenter} /> : null}
+      <OptimizerDialog />
     </>
   );
 }

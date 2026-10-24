@@ -2,6 +2,11 @@ import { defineConfig } from 'wxt';
 
 const isE2E = process.env.E2E === '1';
 
+// Playwright drives an unpacked build; pre-granting the local mock origin keeps
+// the optional-permission prompt (a native dialog) out of automated runs.
+const hostPermissions = ['https://chatgpt.com/*', 'https://chat.openai.com/*'];
+if (isE2E) hostPermissions.push('http://127.0.0.1/*');
+
 /**
  * Keep the extension surface minimal:
  * - no identity/cookies/tabs/webRequest
@@ -17,7 +22,6 @@ export default defineConfig({
     short_name: 'Anexo',
     description:
       'Local-first ChatGPT companion: folders, bookmarks, notes, minimap, exports, and BYOK AI.',
-    version: '0.0.1',
     icons: {
       16: 'icon/16.png',
       32: 'icon/32.png',
@@ -26,7 +30,7 @@ export default defineConfig({
       128: 'icon/128.png',
     },
     permissions: ['storage'],
-    host_permissions: ['https://chatgpt.com/*', 'https://chat.openai.com/*'],
+    host_permissions: hostPermissions,
     optional_host_permissions: [
       'https://api.openai.com/*',
       'https://api.anthropic.com/*',

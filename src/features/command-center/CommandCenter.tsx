@@ -471,6 +471,19 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                         </select>
                       }
                     />
+                    <SettingRow
+                      label={t('settings.promptOptimizer')}
+                      description={t('settings.promptOptimizerDesc')}
+                      control={
+                        <Toggle
+                          label={t('settings.promptOptimizer')}
+                          checked={settings.features.promptOptimizer}
+                          onChange={(value) =>
+                            void patch({ features: { promptOptimizer: value } })
+                          }
+                        />
+                      }
+                    />
                     <div className="ax-card" style={{ marginTop: 16 }}>
                       <h3 className="ax-inline">
                         <KeyRound size={15} />
@@ -481,7 +494,11 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                         <button type="button" className="ax-btn" onClick={openOptions}>
                           {t('settings.openOptions')}
                         </button>
-                        <span className="ax-badge">{t('settings.aiPhase')}</span>
+                        <span className="ax-badge">
+                          {settings.ai.enabled
+                            ? t('settings.aiReady')
+                            : t('settings.aiNotConfigured')}
+                        </span>
                       </div>
                     </div>
                   </>

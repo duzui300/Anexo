@@ -108,7 +108,7 @@ export type FeatureSettings = z.infer<typeof FeatureSettingsSchema>;
 export const UiSettingsSchema = z.object({
   railOpen: z.boolean(),
   railWidth: z.number().int().min(240).max(720),
-  railTab: z.enum(['minimap', 'bookmarks', 'notes', 'sideChat']),
+  railTab: z.enum(['minimap', 'bookmarks', 'notes', 'sideChat', 'followups']),
   minimapDepth: z.enum(['prompts', 'all']),
   minimapAutoFollow: z.boolean(),
   minimapCodeOnly: z.boolean(),
@@ -119,7 +119,7 @@ export const UiSettingsSchema = z.object({
 });
 export type UiSettings = z.infer<typeof UiSettingsSchema>;
 
-export const ReasoningEffortSchema = z.enum(['default', 'none', 'low', 'medium', 'high']);
+export const ReasoningEffortSchema = z.enum(['default', 'none', 'low', 'medium', 'high', 'max']);
 export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
 
 export const AiSettingsSchema = z.object({

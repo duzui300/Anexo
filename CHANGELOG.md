@@ -6,6 +6,39 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-10-24
+
+### Added
+
+- BYOK AI provider settings for any OpenAI-compatible endpoint: base URL, model, utility model,
+  reasoning effort (including `max`), thinking budget, temperature, output limit, streaming, and
+  device/session key storage.
+- Background-only AI transport with host permissions requested from the options page, an
+  extension-origin IndexedDB secret store, SSE streaming, per-task timeouts, and abort support.
+  API keys never enter ChatGPT pages, content scripts, or `chrome.storage.local`.
+- Prompt optimizer: composer chip, `Ctrl/Cmd+Shift+E`, streaming compare dialog, regenerate, and
+  "Use prompt" insertion.
+- Side Chat in the right rail: streamed answers grounded in the current conversation, starters,
+  stop, retry, clear, and Markdown rendering.
+- AI follow-up suggestions with an opt-in provider mode, a local heuristic fallback, an in-session
+  cache, and click-to-insert.
+- Conversation organizer: nested folders with colors, rename, delete, subfolders, Unfiled and All
+  chats views, local search and star filters, time buckets, infinite scroll, row actions, and a
+  collapsible sidebar.
+- Real-site ChatGPT composer support for the current ProseMirror editor in addition to legacy
+  `#prompt-textarea`.
+- Connection testing and provider error mapping for 401, 403, 404, 429, context overflow, and
+  server failures.
+- E2E coverage for BYOK streaming, request payload settings, key isolation, follow-ups, error
+  mapping, abort, and the local mock provider; unit tests for prompts, follow-up heuristics, errors,
+  SSE, and provider URL handling.
+
+### Changed
+
+- Command Center, popup, and power menu display the configured AI model or a not-configured state.
+- Follow-ups, Side Chat, and the optimizer use their own timeouts (60s/180s); utility requests can
+  use a separate utility model.
+
 ## [0.0.2] - 2026-10-24
 
 ### Added

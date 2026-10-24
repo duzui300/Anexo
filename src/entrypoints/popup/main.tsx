@@ -136,7 +136,11 @@ function Popup() {
 
           <div className="ax-popup__row ax-popup__row--plain">
             <span>{t('popup.ai')}</span>
-            <span className="ax-badge">{t('popup.notConfigured')}</span>
+            <span className="ax-badge" title={db.settings.ai.model || undefined}>
+              {db.settings.ai.enabled
+                ? db.settings.ai.model || t('popup.configured')
+                : t('popup.notConfigured')}
+            </span>
           </div>
 
           <div className="ax-popup__actions">

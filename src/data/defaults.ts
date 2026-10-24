@@ -17,7 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
     bulk: true,
     nativeTools: false,
     followUps: 'heuristic',
-    promptOptimizer: false,
+    promptOptimizer: true,
   },
   ui: {
     railOpen: false,
@@ -53,7 +53,7 @@ export const DEFAULT_FLAGS: LocalFlags = {
   welcomeSeen: false,
   onboardingSeenAt: null,
   disclosureAcceptedAt: null,
-  lastVersion: '0.0.2',
+  lastVersion: '0.2.0',
 };
 
 export function createDefaultDb(now = Date.now()): AnexoDb {

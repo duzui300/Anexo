@@ -6,6 +6,7 @@ const REQUEST_TYPES = new Set<RuntimeRequest['type']>([
   'db:command',
   'ui:openCommandCenter',
   'ui:openOptions',
+  'ai:test',
 ]);
 
 export function isRuntimeRequest(value: unknown): value is RuntimeRequest {

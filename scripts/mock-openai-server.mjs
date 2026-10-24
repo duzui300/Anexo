@@ -3,6 +3,8 @@ import { createServer } from 'node:http';
 const PORT = Number(process.env.PORT ?? 11435);
 const HOST = process.env.HOST ?? '127.0.0.1';
 
+let lastRequest = null;
+
 const MODELS = [
   'mock-ok',
   'mock-optimizer',
@@ -54,7 +56,7 @@ function textFor(model) {
     case 'mock-optimizer':
       return '<enhanced>Rewrite this as a clear, detailed prompt with explicit scope and output format.</enhanced>';
     case 'mock-followups':
-      return '{"suggestions":["Tell me more","Show me an example","Go deeper"]}';
+      return '{"items":["Tell me more","Show me an example","Go deeper"]}';
     default:
       return 'Hello from the Anexo mock provider.';
   }
@@ -94,6 +96,11 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === 'GET' && url.pathname === '/v1/_last') {
+    json(res, 200, lastRequest ?? {});
+    return;
+  }
+
   if (req.method === 'GET' && url.pathname === '/v1/models') {
     json(res, 200, {
       object: 'list',
@@ -112,6 +119,17 @@ const server = createServer(async (req, res) => {
     }
 
     const model = String(payload?.model ?? 'mock-ok');
+    lastRequest = {
+      model,
+      stream: payload?.stream === true,
+      reasoning_effort: payload?.reasoning_effort ?? null,
+      thinking: payload?.thinking ?? null,
+      max_tokens: payload?.max_tokens ?? null,
+      temperature: payload?.temperature ?? null,
+      messageCount: Array.isArray(payload?.messages) ? payload.messages.length : 0,
+      firstRole: payload?.messages?.[0]?.role ?? null,
+      hasAuth: Boolean(req.headers.authorization),
+    };
 
     if (model === 'mock-401') {
       json(res, 401, { error: { message: 'Invalid API key', type: 'authentication_error' } });
