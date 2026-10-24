@@ -147,6 +147,55 @@ test('persists a settings toggle through the Command Center', async () => {
   await page.close();
 });
 
+test('collapses the sidebar and persists the state', async () => {
+  const page = await newChatGptPage();
+  const sidebar = page.locator('#anexo-sidebar-host .ax-sidebar');
+  await expect(sidebar).toBeVisible({ timeout: 20_000 });
+  await expect(sidebar).toHaveAttribute('data-collapsed', 'false');
+
+  await page.locator('#anexo-sidebar-host .ax-sidebar__collapse').click();
+  await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar__search')).toHaveCount(0);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const restored = page.locator('#anexo-sidebar-host .ax-sidebar');
+  await expect(restored).toHaveAttribute('data-collapsed', 'true', { timeout: 20_000 });
+  await page.locator('#anexo-sidebar-host .ax-sidebar__collapse').click();
+  await expect(restored).toHaveAttribute('data-collapsed', 'false');
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar__search')).toBeVisible();
+
+  await page.close();
+});
+
+test('lists conversations and assigns them to a folder', async () => {
+  const page = await newChatGptPage();
+  const sidebar = page.locator('#anexo-sidebar-host');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(2, { timeout: 20_000 });
+
+  await sidebar.locator('.ax-sidebar__new').click();
+  await sidebar.locator('.ax-folder-form input').fill('QA Folder');
+  await sidebar.locator('.ax-folder-form button[type="submit"]').click();
+  const folderRow = sidebar.locator('.ax-folder-row').filter({ hasText: 'QA Folder' });
+  await expect(folderRow).toBeVisible();
+
+  await sidebar.locator('.ax-folder-row').filter({ hasText: 'All chats' }).click();
+  const firstRow = sidebar.locator('.ax-conv-row').first();
+  await firstRow.hover();
+  await firstRow.locator('.ax-conv-row__menu-btn').click();
+  await sidebar.locator('.ax-conv-menu__folders button').filter({ hasText: 'QA Folder' }).click();
+
+  await folderRow.click();
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(1);
+  await expect(sidebar.locator('.ax-conv-row__link').first()).toContainText(
+    'Designing a local-first bookmark system',
+  );
+
+  await sidebar.locator('.ax-sidebar__search').fill('zzzz');
+  await expect(sidebar.getByText('No conversations match your filters.')).toBeVisible();
+
+  await page.close();
+});
+
 test('opens the right rail and reports capabilities', async () => {
   const page = await newChatGptPage();
   await expect(page.locator('#anexo-rail-host .ax-rail')).toBeVisible({ timeout: 20_000 });

@@ -1,14 +1,17 @@
 import { StrictMode } from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { browser } from 'wxt/browser';
 import { getConversationId, getSidebarMount, type SidebarDock } from '@/chatgpt/selectors';
 import { onLocationChange } from '@/chatgpt/navigation';
 import { fetchDbSnapshot, watchDb } from '@/data/repository';
+import { conversationQueryClient } from '@/features/conversations/query-client';
 import type { Theme } from '@/data/schema';
 import { setLocale } from '@/i18n';
 import { log } from '@/platform/logger';
 import { useDbStore } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 import { OverlayApp } from './overlay/App';
+import { ensurePageStyles, removePageStyles } from './page-styles';
 import { RailApp } from './rail/App';
 import { SidebarApp } from './sidebar/App';
 import { applyTheme, createSurface, type Surface } from './surface-host';
@@ -50,6 +53,15 @@ function mountSidebar(surface: Surface): boolean {
 }
 
 async function waitForSidebar(surface: Surface, timeoutMs = 30_000): Promise<boolean> {
+  // Injecting into ChatGPT's React-managed sidebar before hydration finishes
+  // triggers hydration warnings. Wait for load plus a short settle window.
+  if (document.readyState !== 'complete') {
+    await new Promise<void>((resolve) => {
+      window.addEventListener('load', () => resolve(), { once: true });
+    });
+  }
+  await new Promise((resolve) => setTimeout(resolve, 750));
+
   const started = performance.now();
   while (performance.now() - started < timeoutMs) {
     if (mountSidebar(surface)) return true;
@@ -64,6 +76,7 @@ export async function boot(): Promise<void> {
 
   try {
     await waitForBody();
+    ensurePageStyles();
 
     const surfaces = [createSurface('sidebar'), createSurface('rail'), createSurface('overlay')] as const;
     const [sidebar, rail, overlay] = surfaces;
@@ -72,7 +85,9 @@ export async function boot(): Promise<void> {
 
     sidebar.reactRoot.render(
       <StrictMode>
-        <SidebarApp host={sidebar.host} />
+        <QueryClientProvider client={conversationQueryClient}>
+          <SidebarApp host={sidebar.host} />
+        </QueryClientProvider>
       </StrictMode>,
     );
     rail.reactRoot.render(
@@ -158,6 +173,7 @@ export async function boot(): Promise<void> {
       unsubscribeStore();
       disposeTheme();
       browser.runtime.onMessage.removeListener(onRuntimeMessage);
+      removePageStyles();
       for (const surface of surfaces) surface.destroy();
     };
 

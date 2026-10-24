@@ -1,0 +1,381 @@
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Plus, Star, MoreHorizontal } from 'lucide-react';
+import { ChatGptApiError } from '@/chatgpt/client';
+import type { Folder } from '@/data/schema';
+import { buildFolderTree, flattenFolderTree } from '@/domain/folder-tree';
+import { groupByTimeBucket, type TimeBucket } from '@/domain/time-buckets';
+import type { ConversationSummary } from '@/types/chatgpt';
+import { t, type MessageKey } from '@/i18n';
+import { dispatchAndCommit } from '@/stores/actions';
+import { useConversationPatch } from '@/features/conversations/hooks';
+import type { FolderSelection } from './FolderSection';
+
+const TIME_KEYS: Record<TimeBucket, MessageKey> = {
+  today: 'time.today',
+  yesterday: 'time.yesterday',
+  previousWeek: 'time.previousWeek',
+  previousMonth: 'time.previousMonth',
+  older: 'time.older',
+};
+
+function ChatRenameInput({
+  value,
+  onCommit,
+  onCancel,
+}: {
+  value: string;
+  onCommit: (name: string) => void;
+  onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const cancelled = useRef(false);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      event.currentTarget.blur();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelled.current = true;
+      event.currentTarget.blur();
+    }
+  };
+
+  return (
+    <input
+      className="ax-input ax-conv-rename"
+      value={draft}
+      autoFocus
+      aria-label={t('sidebar.renameChat')}
+      onChange={(event) => setDraft(event.target.value)}
+      onKeyDown={onKeyDown}
+      onBlur={() => {
+        if (cancelled.current) onCancel();
+        else onCommit(draft);
+      }}
+    />
+  );
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof ChatGptApiError) {
+    if (error.status === 401) return t('sidebar.signIn');
+    if (error.status === 429) return t('sidebar.rateLimited');
+  }
+  return t('sidebar.loadFailed');
+}
+
+interface ConversationSectionProps {
+  items: ConversationSummary[];
+  total: number | null;
+  loading: boolean;
+  error: unknown;
+  hasNextPage: boolean;
+  isFetchingNextPage: boolean;
+  onLoadMore: () => void;
+  onRetry: () => void;
+  searchQuery: string;
+  selected: FolderSelection;
+  folders: Record<string, Folder>;
+  assignments: Record<string, string>;
+}
+
+export function ConversationSection({
+  items,
+  total,
+  loading,
+  error,
+  hasNextPage,
+  isFetchingNextPage,
+  onLoadMore,
+  onRetry,
+  searchQuery,
+  selected,
+  folders,
+  assignments,
+}: ConversationSectionProps) {
+  const patch = useConversationPatch();
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const loadMoreRef = useRef(onLoadMore);
+  loadMoreRef.current = onLoadMore;
+
+  const folderOptions = useMemo(
+    () => flattenFolderTree(buildFolderTree(folders), new Set()),
+    [folders],
+  );
+  const groups = useMemo(
+    () => groupByTimeBucket(items, (item) => item.updateTime),
+    [items],
+  );
+
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (!node || !hasNextPage) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) loadMoreRef.current();
+      },
+      { rootMargin: '240px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasNextPage]);
+
+  useEffect(() => {
+    if (!copiedId) return;
+    const timer = window.setTimeout(() => setCopiedId(null), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copiedId]);
+
+  const title =
+    selected === 'all'
+      ? t('sidebar.allChats')
+      : selected === 'unfiled'
+        ? t('sidebar.unfiled')
+        : (folders[selected]?.name ?? t('sidebar.unfiled'));
+
+  const move = async (id: string, folderId: string | null) => {
+    setMenuId(null);
+    await dispatchAndCommit({ kind: 'conversation/move', conversationId: id, folderId });
+  };
+
+  const copyLink = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(`https://chatgpt.com/c/${id}`);
+      setCopiedId(id);
+    } catch {
+      setCopiedId(null);
+    }
+  };
+
+  const emptyText = searchQuery
+    ? t('sidebar.noResults')
+    : selected !== 'all' && selected !== 'unfiled'
+      ? t('sidebar.noFolderConversations')
+      : t('sidebar.noConversations');
+
+  return (
+    <div className="ax-conv-section">
+      <div className="ax-sidebar__section-title ax-conv-section__head">
+        <span>{title}</span>
+        <span className="ax-inline">
+          {total !== null ? <span className="ax-badge">{total}</span> : null}
+          <a
+            className="ax-icon-btn"
+            href="/"
+            title={t('sidebar.newChat')}
+            aria-label={t('sidebar.newChat')}
+          >
+            <Plus size={14} />
+          </a>
+        </span>
+      </div>
+
+      {searchQuery ? (
+        <div className="ax-conv-search-note">{t('sidebar.searchResults', { query: searchQuery })}</div>
+      ) : null}
+
+      {loading && items.length === 0 ? (
+        <div className="ax-stack ax-conv-skeleton" aria-label={t('sidebar.loading')}>
+          <div className="ax-skeleton-row" />
+          <div className="ax-skeleton-row" />
+          <div className="ax-skeleton-row" />
+        </div>
+      ) : null}
+
+      {error && items.length === 0 ? (
+        <div className="ax-stack">
+          <div className="ax-empty">{errorMessage(error)}</div>
+          <button type="button" className="ax-btn" onClick={onRetry}>
+            {t('sidebar.retry')}
+          </button>
+        </div>
+      ) : null}
+
+      {!loading && !error && items.length === 0 ? (
+        <div className="ax-empty">{emptyText}</div>
+      ) : null}
+
+      {groups.map((group) => (
+        <div key={group.bucket} className="ax-conv-group">
+          <div className="ax-conv-group__title">{t(TIME_KEYS[group.bucket])}</div>
+          {group.items.map((conversation) => {
+            const assignedId = assignments[conversation.id] ?? null;
+            const assigned = assignedId ? folders[assignedId] : null;
+            const open = menuId === conversation.id;
+            const renaming = renamingId === conversation.id;
+            const confirmingDelete = confirmDeleteId === conversation.id;
+
+            return (
+              <div key={conversation.id} className="ax-conv-item">
+                <div className="ax-conv-row" data-open={open}>
+                  <a className="ax-conv-row__link" href={`/c/${conversation.id}`}>
+                    {assigned ? (
+                      <span
+                        className="ax-folder-dot ax-folder-dot--small"
+                        style={{ background: assigned.color ?? 'var(--ax-brand-600)' }}
+                        title={assigned.name}
+                      />
+                    ) : null}
+                    {renaming ? null : (
+                      <span className="ax-row-label">{conversation.title}</span>
+                    )}
+                    {conversation.isStarred ? (
+                      <Star className="ax-conv-row__star" size={13} fill="currentColor" />
+                    ) : null}
+                  </a>
+
+                  {renaming ? (
+                    <ChatRenameInput
+                      value={conversation.title}
+                      onCancel={() => setRenamingId(null)}
+                      onCommit={(name) => {
+                        setRenamingId(null);
+                        const title = name.trim();
+                        if (!title || title === conversation.title) return;
+                        patch.mutate({ id: conversation.id, patch: { title } });
+                      }}
+                    />
+                  ) : null}
+
+                  <button
+                    type="button"
+                    className="ax-icon-btn ax-conv-row__menu-btn"
+                    aria-label={t('sidebar.more')}
+                    title={t('sidebar.more')}
+                    aria-expanded={open}
+                    onClick={() => {
+                      setMenuId(open ? null : conversation.id);
+                      setConfirmDeleteId(null);
+                    }}
+                  >
+                    <MoreHorizontal size={15} />
+                  </button>
+                </div>
+
+                {open ? (
+                  <div className="ax-conv-menu">
+                    <div className="ax-conv-menu__label">{t('sidebar.moveTo')}</div>
+                    <div className="ax-conv-menu__folders">
+                      <button
+                        type="button"
+                        data-active={assignedId === null}
+                        onClick={() => void move(conversation.id, null)}
+                      >
+                        {t('sidebar.moveToUnfiled')}
+                      </button>
+                      {folderOptions.map(({ folder, depth }) => (
+                        <button
+                          key={folder.id}
+                          type="button"
+                          data-active={assignedId === folder.id}
+                          style={{ paddingLeft: 8 + depth * 12 }}
+                          onClick={() => void move(conversation.id, folder.id)}
+                        >
+                          <span
+                            className="ax-folder-dot ax-folder-dot--small"
+                            style={{ background: folder.color ?? 'var(--ax-brand-600)' }}
+                          />
+                          {folder.name}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="ax-divider" />
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        patch.mutate({
+                          id: conversation.id,
+                          patch: { isStarred: !conversation.isStarred },
+                        });
+                        setMenuId(null);
+                      }}
+                    >
+                      {conversation.isStarred ? t('sidebar.unstar') : t('sidebar.star')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRenamingId(conversation.id);
+                        setMenuId(null);
+                      }}
+                    >
+                      {t('sidebar.renameChat')}
+                    </button>
+                    <button type="button" onClick={() => void copyLink(conversation.id)}>
+                      {copiedId === conversation.id ? t('sidebar.copied') : t('sidebar.copyLink')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        patch.mutate({ id: conversation.id, patch: { isArchived: true } });
+                        setMenuId(null);
+                      }}
+                    >
+                      {t('sidebar.archive')}
+                    </button>
+
+                    {confirmingDelete ? (
+                      <div className="ax-conv-menu__confirm">
+                        <span>{t('sidebar.deleteChatConfirm')}</span>
+                        <div className="ax-inline">
+                          <button
+                            type="button"
+                            className="ax-btn ax-btn--danger"
+                            onClick={() => {
+                              patch.mutate({
+                                id: conversation.id,
+                                patch: { isVisible: false },
+                              });
+                              setConfirmDeleteId(null);
+                              setMenuId(null);
+                            }}
+                          >
+                            {t('common.delete')}
+                          </button>
+                          <button
+                            type="button"
+                            className="ax-btn"
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            {t('common.cancel')}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="ax-conv-menu__danger"
+                        onClick={() => setConfirmDeleteId(conversation.id)}
+                      >
+                        {t('sidebar.deleteChat')}
+                      </button>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+
+      {hasNextPage ? (
+        <div ref={sentinelRef} className="ax-conv-sentinel">
+          {isFetchingNextPage ? t('sidebar.loading') : null}
+        </div>
+      ) : null}
+
+      {error && items.length > 0 ? (
+        <button type="button" className="ax-btn" onClick={onRetry}>
+          {t('sidebar.retry')}
+        </button>
+      ) : null}
+    </div>
+  );
+}

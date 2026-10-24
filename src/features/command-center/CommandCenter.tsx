@@ -284,6 +284,19 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                       }
                     />
                     <SettingRow
+                      label={t('settings.replaceNativeHistory')}
+                      description={t('settings.replaceNativeHistoryDesc')}
+                      control={
+                        <Toggle
+                          label={t('settings.replaceNativeHistory')}
+                          checked={settings.features.replaceNativeHistory}
+                          onChange={(value) =>
+                            void patch({ features: { replaceNativeHistory: value } })
+                          }
+                        />
+                      }
+                    />
+                    <SettingRow
                       label={t('settings.timestamps')}
                       description={t('settings.timestampsDesc')}
                       control={

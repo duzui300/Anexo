@@ -89,6 +89,7 @@ export type AiPreset = z.infer<typeof AiPresetSchema>;
 
 export const FeatureSettingsSchema = z.object({
   sidebar: z.boolean(),
+  replaceNativeHistory: z.boolean(),
   timestamps: z.boolean(),
   rightRail: z.boolean(),
   minimap: z.boolean(),
@@ -111,6 +112,7 @@ export const UiSettingsSchema = z.object({
   minimapDepth: z.enum(['prompts', 'all']),
   minimapAutoFollow: z.boolean(),
   minimapCodeOnly: z.boolean(),
+  sidebarCollapsed: z.boolean(),
   sidebarCompact: z.boolean(),
   sidebarShowCounts: z.boolean(),
   collapsedFolderIds: z.array(z.string()),

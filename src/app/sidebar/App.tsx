@@ -1,12 +1,16 @@
 import { useEffect } from 'react';
-import { Folder, FolderPlus, Settings } from 'lucide-react';
+import { ChevronDown, ChevronUp, Settings } from 'lucide-react';
 import { t } from '@/i18n';
-import { useFeatures } from '@/stores/db-store';
+import { updateSettings } from '@/stores/actions';
+import { useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 import { AnexoMark } from '@/ui/AnexoMark';
+import { SidebarBody } from './SidebarBody';
 
 export function SidebarApp({ host }: { host: HTMLElement }) {
-  const features = useFeatures();
+  const settings = useSettings();
+  const features = settings.features;
+  const collapsed = settings.ui.sidebarCollapsed;
   const openCommandCenter = useUiStore((state) => state.openCommandCenter);
 
   useEffect(() => {
@@ -15,14 +19,32 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
 
   if (!features.sidebar) return null;
 
+  const toggleCollapsed = () => {
+    void updateSettings({ ui: { sidebarCollapsed: !collapsed } }).catch(() => {});
+  };
+
   return (
-    <div className="ax-sidebar" aria-label={t('sidebar.title')}>
+    <div
+      className={`ax-sidebar${collapsed ? ' ax-sidebar--collapsed' : ''}`}
+      data-collapsed={String(collapsed)}
+      aria-label={t('sidebar.title')}
+    >
       <div className="ax-sidebar__header">
         <div className="ax-sidebar__brand">
           <AnexoMark />
           <span className="ax-sidebar__title">{t('sidebar.title')}</span>
-          <span className="ax-badge">{t('common.phase1')}</span>
+          {collapsed ? null : <span className="ax-badge">{t('common.phase1')}</span>}
         </div>
+        <button
+          type="button"
+          className="ax-icon-btn ax-sidebar__collapse"
+          title={t(collapsed ? 'sidebar.expand' : 'sidebar.collapse')}
+          aria-label={t(collapsed ? 'sidebar.expand' : 'sidebar.collapse')}
+          aria-expanded={!collapsed}
+          onClick={toggleCollapsed}
+        >
+          {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+        </button>
         <button
           type="button"
           className="ax-icon-btn"
@@ -34,38 +56,7 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
         </button>
       </div>
 
-      <input
-        className="ax-input"
-        placeholder={t('sidebar.search')}
-        aria-label={t('sidebar.search')}
-        disabled
-      />
-
-      <div className="ax-sidebar__actions">
-        <button type="button" className="ax-btn ax-sidebar__new" disabled>
-          <FolderPlus size={14} />
-          {t('sidebar.newFolder')}
-        </button>
-      </div>
-
-      <div className="ax-sidebar__section">
-        <div className="ax-sidebar__section-title">
-          <span>{t('sidebar.folders')}</span>
-          <span className="ax-badge">{t('common.phase1')}</span>
-        </div>
-        <div className="ax-folder-row">
-          <Folder className="ax-row-icon" size={16} />
-          <span className="ax-row-label">{t('sidebar.unfiled')}</span>
-          <span className="ax-row-badge">0</span>
-        </div>
-        <div className="ax-empty">
-          {t('sidebar.emptyFolders')}
-          <br />
-          {t('sidebar.emptyHint')}
-        </div>
-      </div>
-
-      <div className="ax-note">{t('sidebar.phaseNote')}</div>
+      {collapsed ? null : <SidebarBody host={host} />}
     </div>
   );
 }

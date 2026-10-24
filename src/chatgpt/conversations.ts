@@ -24,6 +24,15 @@ function asBoolean(value: unknown): boolean {
   return value === true;
 }
 
+function asNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim().length > 0) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
 /** ChatGPT mixes seconds, milliseconds and ISO strings across endpoints. Normalize to ms. */
 export function toTimestamp(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) {
@@ -134,33 +143,75 @@ export function normalizeConversationDetail(raw: unknown): ConversationDetail | 
   };
 }
 
-export async function listConversations(
-  options: { limit?: number; offset?: number; archived?: boolean } = {},
-): Promise<ConversationSummary[]> {
+export interface ConversationPage {
+  items: ConversationSummary[];
+  total: number | null;
+  offset: number;
+  limit: number;
+  cursor: string | null;
+}
+
+export interface ConversationListOptions {
+  limit?: number;
+  offset?: number;
+  archived?: boolean;
+}
+
+export async function listConversationPage(
+  options: ConversationListOptions = {},
+): Promise<ConversationPage> {
+  const offset = options.offset ?? 0;
+  const limit = options.limit ?? 20;
   const params = new URLSearchParams({
-    offset: String(options.offset ?? 0),
-    limit: String(options.limit ?? 20),
+    offset: String(offset),
+    limit: String(limit),
     is_archived: String(options.archived ?? false),
     order: 'updated',
   });
 
-  const data = await chatGptJson<unknown>(`/conversations?${params.toString()}`);
-  return asArray(asRecord(data).items)
+  const data = asRecord(await chatGptJson<unknown>(`/conversations?${params.toString()}`));
+  return {
+    items: asArray(data.items)
+      .map(normalizeConversationSummary)
+      .filter((item): item is ConversationSummary => item !== null),
+    total: asNumber(data.total) ?? asNumber(data.total_count),
+    offset: asNumber(data.offset) ?? offset,
+    limit: asNumber(data.limit) ?? limit,
+    cursor: asString(data.cursor),
+  };
+}
+
+export async function listConversations(
+  options: ConversationListOptions = {},
+): Promise<ConversationSummary[]> {
+  return (await listConversationPage(options)).items;
+}
+
+export async function searchConversationPage(
+  query: string,
+  cursor?: string | null,
+): Promise<ConversationPage> {
+  const params = new URLSearchParams({ query });
+  if (cursor) params.set('cursor', cursor);
+
+  const data = asRecord(await chatGptJson<unknown>(`/conversations/search?${params.toString()}`));
+  const items = asArray(data.items)
     .map(normalizeConversationSummary)
     .filter((item): item is ConversationSummary => item !== null);
+  return {
+    items,
+    total: asNumber(data.total) ?? asNumber(data.total_count),
+    offset: 0,
+    limit: items.length,
+    cursor: asString(data.cursor),
+  };
 }
 
 export async function searchConversations(
   query: string,
   cursor?: string | null,
 ): Promise<ConversationSummary[]> {
-  const params = new URLSearchParams({ query });
-  if (cursor) params.set('cursor', cursor);
-
-  const data = await chatGptJson<unknown>(`/conversations/search?${params.toString()}`);
-  return asArray(asRecord(data).items)
-    .map(normalizeConversationSummary)
-    .filter((item): item is ConversationSummary => item !== null);
+  return (await searchConversationPage(query, cursor)).items;
 }
 
 export async function getConversation(id: string): Promise<ConversationDetail | null> {

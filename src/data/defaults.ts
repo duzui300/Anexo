@@ -5,6 +5,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   features: {
     sidebar: true,
+    replaceNativeHistory: true,
     timestamps: true,
     rightRail: true,
     minimap: true,
@@ -25,6 +26,7 @@ export const DEFAULT_SETTINGS: Settings = {
     minimapDepth: 'prompts',
     minimapAutoFollow: true,
     minimapCodeOnly: false,
+    sidebarCollapsed: false,
     sidebarCompact: false,
     sidebarShowCounts: true,
     collapsedFolderIds: [],
