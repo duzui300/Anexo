@@ -142,11 +142,21 @@ async function newChatGptPage(): Promise<Page> {
 }
 
 async function openCommandCenter(page: Page): Promise<void> {
-  await page.locator('#anexo-overlay-host .ax-power').click();
-  await page
-    .locator('#anexo-overlay-host .ax-power-popover')
-    .getByRole('button', { name: /command center/i })
-    .click();
+  const railPanel = page.locator('#anexo-rail-host .ax-rail__panel');
+  if (!(await railPanel.isVisible().catch(() => false))) {
+    await page.locator('#anexo-rail-host .ax-whisker-tab').first().click();
+  }
+  const railButton = page
+    .locator('#anexo-rail-host .ax-rail__footer')
+    .getByRole('button', { name: 'Open Command Center' });
+  if (await railButton.isVisible().catch(() => false)) {
+    await railButton.click();
+  } else {
+    await page
+      .locator('#anexo-sidebar-host .ax-sidebar')
+      .getByRole('button', { name: 'Open Command Center' })
+      .click();
+  }
   await expect(page.locator('#anexo-overlay-host .ax-command')).toBeVisible();
 }
 
@@ -197,7 +207,7 @@ test('renders the three surfaces without console errors', async () => {
 
   await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('#anexo-rail-host .ax-rail')).toBeVisible();
-  await expect(page.locator('#anexo-overlay-host .ax-power')).toBeVisible();
+  await expect(page.locator('#anexo-overlay-host')).toHaveCount(1);
   await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toContainText('Anexo');
 
   await page.screenshot({ path: resolve(process.cwd(), 'test-results/anexo-surfaces.png') });
@@ -221,7 +231,7 @@ test('persists a settings toggle through the Command Center', async () => {
   await expect(page.locator('#anexo-sidebar-host')).toBeHidden();
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.locator('#anexo-overlay-host .ax-power')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('#anexo-overlay-host')).toHaveCount(1);
   await expect(page.locator('#anexo-sidebar-host')).toBeHidden();
 
   await openCommandCenter(page);
@@ -373,6 +383,8 @@ test('renders popup, welcome and options without an account', async () => {
   await expect(popup.getByRole('heading', { name: 'Anexo' })).toBeVisible();
   await expect(popup.getByText('Open ChatGPT')).toBeVisible();
   await expect(popup.getByText('No account · Local data', { exact: true })).toBeVisible();
+  await expect(popup.getByRole('button', { name: 'Command Center' })).toBeVisible();
+  await expect(popup.getByRole('switch', { name: 'Minimap' })).toHaveCount(0);
   await popup.close();
 
   const welcome = await context.newPage();
@@ -613,6 +625,19 @@ test('builds the minimap and creates bookmarks and notes', async () => {
   await expect(page.locator('#anexo-rail-host .ax-outline-row')).toHaveCount(2);
 
   const first = page.locator('#anexo-rail-host .ax-minimap .ax-outline-row').first();
+  await first.locator('.ax-outline-row__main').click();
+  await expect(page.locator('[data-user-message-bubble="true"]').first()).toHaveCSS(
+    'outline-color',
+    'rgb(139, 157, 119)',
+  );
+
+  const second = page.locator('#anexo-rail-host .ax-minimap .ax-outline-row').nth(1);
+  await second.locator('.ax-outline-row__main').click();
+  await expect(page.locator('[data-chatgpt-selection-message-id="msg-assistant-1"]')).toHaveCSS(
+    'outline-color',
+    'rgb(139, 157, 119)',
+  );
+
   await first.getByRole('button', { name: 'Bookmark message' }).click();
 
   await page.locator('#anexo-rail-host .ax-whisker-tab').nth(1).click();
@@ -659,10 +684,9 @@ test('adds a prompt and inserts it from the palette', async () => {
   await page.keyboard.press('Escape');
   await expect(page.locator('#anexo-overlay-host .ax-command')).toBeHidden();
 
-  const chip = page.locator('#anexo-overlay-host .ax-prompt-chip');
-  await expect(chip).toBeVisible();
-  await chip.click();
+  await expect(page.locator('#anexo-overlay-host .ax-prompt-chip')).toHaveCount(0);
 
+  await page.locator('#prompt-textarea').fill('//');
   const palette = page.locator('#anexo-overlay-host .ax-prompt-palette');
   await expect(palette).toBeVisible();
   await palette

@@ -22,7 +22,7 @@ function applyHostPlacement(host: HTMLDivElement, name: SurfaceName): void {
       position: 'fixed',
       top: 'auto',
       right: '12px',
-      bottom: '64px',
+      bottom: '16px',
       width: '44px',
       maxWidth: 'calc(100vw - 24px)',
       maxHeight: '72vh',
@@ -37,7 +37,7 @@ function applyHostPlacement(host: HTMLDivElement, name: SurfaceName): void {
     Object.assign(host.style, {
       position: 'fixed',
       inset: '0',
-      zIndex: String(Z_INDEX.power),
+      zIndex: String(Z_INDEX.overlay),
       pointerEvents: 'none',
     });
     return;

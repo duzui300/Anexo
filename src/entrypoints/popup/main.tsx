@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Settings as SettingsIcon } from 'lucide-react';
+import { ArrowUpRight, Settings as SettingsIcon } from 'lucide-react';
 import { browser } from 'wxt/browser';
 import { dispatchDbCommand, fetchDbSnapshot, watchDb } from '@/data/repository';
 import type { AnexoDb, DeepPartial, Settings } from '@/data/schema';
@@ -108,8 +108,8 @@ function Popup() {
 
       {db && features ? (
         <>
-          <section className="ax-popup__section" aria-label={t('popup.quickToggles')}>
-            <div className="ax-popup__section-title">{t('popup.quickToggles')}</div>
+          <section className="ax-popup__section" aria-label={t('popup.quickAccess')}>
+            <div className="ax-popup__section-title">{t('popup.quickAccess')}</div>
             <div className="ax-popup__tiles">
               <div className="ax-popup__tile">
                 <span className="ax-popup__tile-label">{t('settings.sidebar')}</span>
@@ -135,14 +135,14 @@ function Popup() {
                   onChange={(value) => void patch({ features: { timestamps: value } })}
                 />
               </div>
-              <div className="ax-popup__tile">
-                <span className="ax-popup__tile-label">{t('settings.minimap')}</span>
-                <Toggle
-                  label={t('settings.minimap')}
-                  checked={features.minimap}
-                  onChange={(value) => void patch({ features: { minimap: value } })}
-                />
-              </div>
+              <button
+                type="button"
+                className="ax-popup__tile ax-popup__tile--action"
+                onClick={() => void openCommandCenter()}
+              >
+                <span className="ax-popup__tile-label">{t('popup.commandCenter')}</span>
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </button>
             </div>
           </section>
 
@@ -162,9 +162,6 @@ function Popup() {
               onClick={() => void openChat()}
             >
               {t('popup.openChat')}
-            </button>
-            <button type="button" className="ax-btn" onClick={() => void openCommandCenter()}>
-              {t('popup.commandCenter')}
             </button>
           </div>
         </>

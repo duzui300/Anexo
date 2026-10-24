@@ -40,23 +40,21 @@ dark mode too.
 | Sidebar row             | folder/conversation rows min-height 28 px, 4 px padding, organic radius; inline folder indent `4 + 14 × depth`; row actions hidden until hover                                                                                                                                                   |
 | Conversation head       | sticky at the top of the conversation pane; view name, count, select and new-chat actions; dashed bottom rule                                                                                                                                                                                    |
 | Conversation menu       | fixed paper popover 240 px wide, measured from the kebab; flips above near the viewport bottom, closes on scroll/outside/Escape                                                                                                                                                                  |
-| Right rail              | floating tray fixed right 12 px, bottom 64 px, width 44 px closed / `railWidth` open (default 320 px), max-height 72vh; open panel height auto up to `calc(72vh - 48px)` with internal body scroll                                                                                               |
+| Right rail              | floating tray fixed right 12 px, bottom 16 px, width 44 px closed / `railWidth` open (default 320 px), max-height 72vh; open panel height auto up to `calc(72vh - 48px)` with internal body scroll                                                                                               |
 | Rail tabs               | five `.ax-whisker-tab` buttons in fixed order (minimap, bookmarks, notes, side chat, follow-ups); horizontal icon bar when open, vertical dock when closed; tab bar is right-aligned and only as wide as its buttons                                                                             |
-| Power button            | 32×32 px, fixed right 18 px, bottom 16 px                                                                                                                                                                                                                                                        |
-| Power popover           | 268 px wide, opens to the left of the power button (`right: 58px; bottom: 16px`), scrolls if tall; above the button below 720 px                                                                                                                                                                 |
 | Command Center          | 1180 px wide / 92vw, 820 px high / 90vh; horizontal General/Library/About pills in the header; General is a two-column settings ledger (Workspace, Conversation tools, Appearance & language, Privacy & data) with one scroll pane; Library/About full width                                     |
 | Settings row            | 13 px vertical padding in the ledger; serif label, muted description, switch/segmented/select control                                                                                                                                                                                            |
 | Options page            | max-width 1180 px; masthead + sticky side index (anchors, version, BYOK, local-only note) + existing cards; one column below 860 px                                                                                                                                                              |
 | Welcome                 | split field-guide spread: sage guide panel (brand, headline, clickable three-step index, progress, local-only badge) and paper step panel; stacks below 860 px                                                                                                                                   |
-| Popup                   | 340 px; 2×2 quick-toggle tiles; AI status row; Open ChatGPT + Command Center action row; settings gear in the header                                                                                                                                                                             |
-| Prompt palette          | docked bottom-center above the composer (`padding-bottom: clamp(96px, 15vh, 156px)`), max-height 62vh                                                                                                                                                                                            |
+| Popup                   | 340 px full-bleed sheet; 2×2 quick-access grid (three toggles plus a Command Center button); AI status row; full-width Open ChatGPT action; settings gear in the header                                                                                                                          |
+| Prompt palette          | opened only by `//`; docked bottom-center above the composer (`padding-bottom: clamp(96px, 15vh, 156px)`), max-height 62vh                                                                                                                                                                       |
 | Theme segmented control | 3 equal segments, 44 px high; active segment uses the brand color                                                                                                                                                                                                                                |
 | Follow-up chips         | below assistant message; 8 px gap; wrap; 12 px label                                                                                                                                                                                                                                             |
 
 Anexo uses its own warm cream/stone/sage palette, serif headings, organic radii, and paper grain.
 The table above is the current implementation, not the legacy reference geometry.
 
-Z-index layers live in `src/ui/z-index.ts`: rail 2147483000, power 2147483001, toast 2147483002,
+Z-index layers live in `src/ui/z-index.ts`: rail 2147483000, overlay 2147483001, toast 2147483002,
 modal 2147483003, menu 2147483004.
 
 ## Interaction rules
@@ -86,6 +84,6 @@ are gitignored. Distilled specs only belong in this document.
 ## Capture checklist
 
 Sidebar, folder context menu, conversation context menu, multi-select bar, add-to-folder dialog,
-details dialog, delete confirm, right rail (minimap/bookmarks/notes), side chat, composer chips,
-power popover, Command Center (General/Library/AI/About), onboarding, popup, welcome, toasts,
-light/dark, 1280/1440/1920 widths.
+details dialog, delete confirm, right rail (minimap/bookmarks/notes), side chat, optimizer chip,
+Command Center (General/Library/AI/About), onboarding, popup, welcome, toasts, light/dark,
+1280/1440/1920 widths.

@@ -11,8 +11,10 @@ const PENDING_JUMP = 'anexo:pendingJump';
 
 interface PendingJump {
   conversationId: string;
+  messageId?: string | null;
   messageIndex: number;
   preview: string;
+  role?: string | null;
 }
 
 function dateLabel(value: number): string {
@@ -48,11 +50,13 @@ export function BookmarksPanel() {
       const pending = JSON.parse(raw) as PendingJump;
       if (pending.conversationId !== conversationId) return;
       sessionStorage.removeItem(PENDING_JUMP);
-      void jumpToMessage(
-        pending.messageIndex,
-        detail.data.messages.length,
-        pending.preview,
-      );
+      void jumpToMessage({
+        messageId: pending.messageId ?? null,
+        index: pending.messageIndex,
+        total: detail.data.messages.length,
+        preview: pending.preview,
+        role: pending.role ?? null,
+      });
     } catch {
       sessionStorage.removeItem(PENDING_JUMP);
     }
@@ -62,19 +66,23 @@ export function BookmarksPanel() {
     const bookmark = db.bookmarks[bookmarkId];
     if (!bookmark) return;
     if (bookmark.conversationId === conversationId) {
-      await jumpToMessage(
-        bookmark.messageIndex,
-        detail.data?.messages.length ?? bookmark.messageIndex + 1,
-        bookmark.preview,
-      );
+      await jumpToMessage({
+        messageId: bookmark.messageId,
+        index: bookmark.messageIndex,
+        total: detail.data?.messages.length ?? bookmark.messageIndex + 1,
+        preview: bookmark.preview,
+        role: bookmark.role,
+      });
       return;
     }
     sessionStorage.setItem(
       PENDING_JUMP,
       JSON.stringify({
         conversationId: bookmark.conversationId,
+        messageId: bookmark.messageId,
         messageIndex: bookmark.messageIndex,
         preview: bookmark.preview,
+        role: bookmark.role,
       } satisfies PendingJump),
     );
     window.location.assign(`/c/${bookmark.conversationId}`);

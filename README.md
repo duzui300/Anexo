@@ -24,8 +24,8 @@ Working now:
 - History and Side Chat use the ChatGPT backend with the session bearer token. The token is kept in
   content-script memory only; it is never written to storage or exposed to the page.
 - The right rail provides a working minimap, bookmarks, notes, Side Chat, and AI follow-ups.
-- The prompt library stores local prompts, supports the `//` palette and
-  `Ctrl/Cmd+Shift+P`, JSON import/export, and click-to-insert.
+- The prompt library stores local prompts, supports the `//` palette, JSON import/export, and
+  click-to-insert.
 - BYOK AI runs entirely through the background worker: the prompt optimizer, Side Chat, and
   follow-up suggestions work with any OpenAI-compatible endpoint, including reasoning-effort and
   thinking-budget controls. API keys stay in extension-only storage.
@@ -39,7 +39,7 @@ CSS-highlight note anchoring, and native ChatGPT tool grouping. See [docs/parity
   drag-to-nest and reorder, bulk actions, and a collapsible layout.
 - **Right rail** — minimap with search and jump-to-message, bookmarks, notes with anchors, Side Chat
   grounded in the current conversation, and follow-up suggestions (AI or local heuristic).
-- **Prompt library** — local prompts, `//` and keyboard palette, JSON import/export, and insert into
+- **Prompt library** — local prompts, a `//` composer trigger, JSON import/export, and insert into
   the composer.
 - **Exports** — Markdown and self-contained HTML for any conversation, plus a bulk ZIP with both
   formats for selected conversations.

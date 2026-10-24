@@ -8,15 +8,15 @@ UI. All user data is local; AI is optional and proxied through the background wo
 
 ## Entrypoints
 
-| Entrypoint | Purpose |
-| --- | --- |
-| `background.ts` | Database single writer, AI transport, commands, first-install welcome tab |
-| `chatgpt.content/index.tsx` | Content bootstrap: lifecycle, observers, surface mounting |
-| `chatgpt-auth.content.ts` | Optional MAIN-world auth bridge (memory only), enabled only if needed |
-| `popup` | Quick toggles and status |
-| `welcome` | Onboarding |
-| `options` | Settings and the only AI API-key input |
-| `lab` | Internal UI gallery, not linked from production UI |
+| Entrypoint                  | Purpose                                                                   |
+| --------------------------- | ------------------------------------------------------------------------- |
+| `background.ts`             | Database single writer, AI transport, commands, first-install welcome tab |
+| `chatgpt.content/index.tsx` | Content bootstrap: lifecycle, observers, surface mounting                 |
+| `chatgpt-auth.content.ts`   | Optional MAIN-world auth bridge (memory only), enabled only if needed     |
+| `popup`                     | Quick access toggles, Command Center and status                           |
+| `welcome`                   | Onboarding                                                                |
+| `options`                   | Settings and the only AI API-key input                                    |
+| `lab`                       | Internal UI gallery, not linked from production UI                        |
 
 ## Module boundaries
 
@@ -39,9 +39,9 @@ ChatGPT selectors or endpoints. `src/domain` is pure and must not import Chrome 
 
 1. **Sidebar** — inserted into `#history`; native rows are hidden only after the surface is ready.
 2. **Right rail** — fixed/docked panel with a whisker tab strip.
-3. **Overlay** — power button, toasts, context menus, dialogs, Command Center, onboarding.
-4. **Micro custom elements** — `<anexo-turn-tools>`, `<anexo-followups>`,
-   `<anexo-composer-chips>`, each with its own open shadow root.
+3. **Overlay** — toasts, context menus, dialogs, Command Center, onboarding.
+4. **Micro custom elements** — `<anexo-turn-tools>` and `<anexo-followups>`, each with its own open
+   shadow root.
 
 Each surface host gets an `--ax-*` token set and `data-ax-theme`. Dialogs and menus always render
 in the overlay root; React portals never cross shadow boundaries.

@@ -13,8 +13,10 @@ const PENDING_JUMP = 'anexo:pendingJump';
 
 interface PendingJump {
   conversationId: string;
+  messageId?: string | null;
   messageIndex: number;
   preview: string;
+  role?: string | null;
 }
 
 function preview(text: string, length = 160): string {
@@ -133,19 +135,23 @@ export function NotesPanel() {
     const note = db.notes[noteId];
     if (!note) return;
     if (note.conversationId === conversationId) {
-      await jumpToMessage(
-        note.messageIndex,
-        detail.data?.messages.length ?? note.messageIndex + 1,
-        note.anchorText ?? '',
-      );
+      await jumpToMessage({
+        messageId: note.messageId,
+        index: note.messageIndex,
+        total: detail.data?.messages.length ?? note.messageIndex + 1,
+        preview: note.anchorText ?? '',
+        role: note.role,
+      });
       return;
     }
     sessionStorage.setItem(
       PENDING_JUMP,
       JSON.stringify({
         conversationId: note.conversationId,
+        messageId: note.messageId,
         messageIndex: note.messageIndex,
         preview: note.anchorText ?? '',
+        role: note.role,
       } satisfies PendingJump),
     );
     window.location.assign(`/c/${note.conversationId}`);

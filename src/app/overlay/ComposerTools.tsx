@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { getComposerText } from '@/chatgpt/composer';
 import { getComposer } from '@/chatgpt/selectors';
 import { t } from '@/i18n';
@@ -18,10 +18,9 @@ export function ComposerTools() {
   const [position, setPosition] = useState<ChipPosition | null>(null);
   const optimizerEnabled = settings.features.promptOptimizer && settings.ai.enabled;
   const promptsEnabled = settings.features.promptLibrary;
-  const enabled = optimizerEnabled || promptsEnabled;
 
   useEffect(() => {
-    if (!enabled) {
+    if (!optimizerEnabled) {
       setPosition(null);
       return;
     }
@@ -52,26 +51,21 @@ export function ComposerTools() {
       window.removeEventListener('resize', update);
       window.removeEventListener('scroll', update, true);
     };
-  }, [enabled]);
+  }, [optimizerEnabled]);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!optimizerEnabled) return;
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || !event.shiftKey) return;
-      const key = event.key.toLowerCase();
-      if (optimizerEnabled && key === 'e') {
-        event.preventDefault();
-        openOptimizer(getComposerText());
-      } else if (promptsEnabled && key === 'p') {
-        event.preventDefault();
-        openPromptPalette();
-      }
+      if (event.key.toLowerCase() !== 'e') return;
+      event.preventDefault();
+      openOptimizer(getComposerText());
     };
 
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [enabled, optimizerEnabled, promptsEnabled, openOptimizer, openPromptPalette]);
+  }, [optimizerEnabled, openOptimizer]);
 
   useEffect(() => {
     if (!promptsEnabled) return;
@@ -85,35 +79,19 @@ export function ComposerTools() {
     return () => window.removeEventListener('input', onInput, true);
   }, [promptsEnabled, openPromptPalette]);
 
-  if (!enabled || !position) return null;
+  if (!optimizerEnabled || !position) return null;
 
   return (
-    <div
-      className="ax-composer-tools"
-      style={{ left: position.left, top: position.top }}
-    >
-      {optimizerEnabled ? (
-        <button
-          type="button"
-          className="ax-optimize-chip"
-          title={t('optimizer.title')}
-          onClick={() => openOptimizer(getComposerText())}
-        >
-          <Sparkles size={13} />
-          {t('optimizer.button')}
-        </button>
-      ) : null}
-      {promptsEnabled ? (
-        <button
-          type="button"
-          className="ax-prompt-chip"
-          title={t('prompts.title')}
-          onClick={openPromptPalette}
-        >
-          <BookOpen size={13} />
-          {t('prompts.button')}
-        </button>
-      ) : null}
+    <div className="ax-composer-tools" style={{ left: position.left, top: position.top }}>
+      <button
+        type="button"
+        className="ax-optimize-chip"
+        title={t('optimizer.title')}
+        onClick={() => openOptimizer(getComposerText())}
+      >
+        <Sparkles size={13} />
+        {t('optimizer.button')}
+      </button>
     </div>
   );
 }

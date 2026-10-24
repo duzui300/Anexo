@@ -13,6 +13,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The minimap, bookmark, and note jumps now resolve messages by ChatGPT's message ids on the
+  rendered turn, progressively loading older history when needed. A backend message index no longer
+  maps onto a DOM turn index, so prompt/answer pairs and partially loaded conversations cannot
+  shift the target. When ChatGPT merges consecutive assistant messages into one rendered response,
+  a unique text match scrolls to the exact segment and outlines its block.
+
 - Redesigned the injected sidebar, right rail, overlay, Command Center, optimizer, prompt palette,
   side chat, and popup/welcome/options/lab pages in a restrained natural-organic style: warm cream
   paper, stone brown ink, sage interaction states, serif headings, organic radii, paper grain, and
@@ -23,8 +29,12 @@ All notable changes to this project are documented here. The format follows
   auto-height tool tray with a horizontal tab bar when open and a vertical dock when closed.
 - The Command Center now uses horizontal top-level pills and a two-column settings ledger instead
   of a 228 px left nav and Display/Features/Privacy tabs. Options gained a masthead and sticky side
-  index, welcome became a split field-guide spread, the popup uses 2×2 toggle tiles, the prompt
-  palette docks above the composer, and the power popover opens to the left of the power button.
+  index, welcome became a split field-guide spread, the popup uses a 2×2 quick-access grid, and the
+  prompt palette docks above the composer.
+- Removed the composer prompt chip; the palette now opens only from `//`. The bottom-right Anexo
+  power button and its popover are gone, the right rail sits at the bottom edge, and the popup's
+  minimap switch became a Command Center button. The popup is a full-bleed sheet without the outer
+  frame. Removed the minimap and sidebar footer hints.
 - Redrew the Anexo mark, logo, and extension icons as a two-tone leaf seal. Folder colors now use a
   warm palette with a display-time mapping for legacy values; jump highlights and stars are warm.
 

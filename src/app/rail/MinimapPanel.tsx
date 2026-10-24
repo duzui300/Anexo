@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bookmark, BookmarkCheck, Code2, MessageSquare, Search, StickyNote } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Code2, StickyNote } from 'lucide-react';
 import type { ConversationMessage } from '@/types/chatgpt';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { useConversationDetail } from '@/features/conversations/hooks';
@@ -95,9 +95,7 @@ export function MinimapPanel() {
         },
       });
     } catch (bookmarkError) {
-      setError(
-        bookmarkError instanceof Error ? bookmarkError.message : String(bookmarkError),
-      );
+      setError(bookmarkError instanceof Error ? bookmarkError.message : String(bookmarkError));
     }
   };
 
@@ -182,7 +180,15 @@ export function MinimapPanel() {
                 type="button"
                 className="ax-outline-row__main"
                 title={preview(message.text, 300)}
-                onClick={() => void jumpToMessage(index, messages.length, message.text)}
+                onClick={() =>
+                  void jumpToMessage({
+                    messageId: message.id,
+                    index,
+                    total: messages.length,
+                    preview: message.text,
+                    role,
+                  })
+                }
               >
                 <span className="ax-outline-row__index">{index + 1}</span>
                 <span className="ax-outline-row__text">{preview(message.text)}</span>
@@ -210,15 +216,6 @@ export function MinimapPanel() {
             </div>
           );
         })}
-      </div>
-
-      <div className="ax-rail__hint">
-        <MessageSquare size={12} />
-        {t('rail.minimapJumpHint')}
-      </div>
-      <div className="ax-rail__hint">
-        <Search size={12} />
-        {t('rail.minimapSearchHint')}
       </div>
     </div>
   );
