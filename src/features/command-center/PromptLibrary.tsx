@@ -1,5 +1,8 @@
-import { useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { Download, Pencil, Plus, Trash2, Upload } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { Download, Pencil, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
+import { browser } from 'wxt/browser';
+import { extractEnhanced } from '@/ai/prompts/optimizer';
+import { useAiStream } from '@/ai/use-ai-stream';
 import { setComposerText } from '@/chatgpt/composer';
 import { downloadText } from '@/data/import-export';
 import type { Prompt } from '@/data/schema';
@@ -17,7 +20,9 @@ function readImport(text: string): ImportedPrompt[] {
   const parsed = JSON.parse(text) as unknown;
   const list = Array.isArray(parsed)
     ? parsed
-    : parsed && typeof parsed === 'object' && Array.isArray((parsed as { prompts?: unknown }).prompts)
+    : parsed &&
+        typeof parsed === 'object' &&
+        Array.isArray((parsed as { prompts?: unknown }).prompts)
       ? (parsed as { prompts: unknown[] }).prompts
       : [];
   return list.filter((item): item is ImportedPrompt => item !== null && typeof item === 'object');
@@ -25,6 +30,10 @@ function readImport(text: string): ImportedPrompt[] {
 
 function preview(text: string, length = 180): string {
   return text.replace(/\s+/g, ' ').trim().slice(0, length);
+}
+
+function needsAiSettings(code: string | undefined): boolean {
+  return code === 'not_configured' || code === 'host_permission_required';
 }
 
 export function PromptLibrary() {
@@ -37,7 +46,41 @@ export function PromptLibrary() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [insertedId, setInsertedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
+  const {
+    text: aiText,
+    status: aiStatus,
+    error: aiError,
+    start: startAi,
+    cancel: cancelAi,
+    reset: resetAi,
+  } = useAiStream();
+  const optimizing = aiStatus === 'streaming';
+
+  useEffect(() => {
+    if (aiStatus !== 'done') return;
+    const next = extractEnhanced(aiText);
+    if (next) {
+      setContent(next);
+      setAiNotice(t('prompts.aiOptimized'));
+    } else {
+      setError(t('prompts.aiEmpty'));
+    }
+    resetAi();
+  }, [aiStatus, aiText, resetAi]);
+
+  const optimize = () => {
+    const draft = content.trim();
+    if (!draft || optimizing) return;
+    setError(null);
+    setAiNotice(null);
+    if (!settings.ai.enabled) {
+      setAiNotice(t('prompts.aiNeedsSetup'));
+      return;
+    }
+    startAi({ kind: 'optimizer', input: draft, context: [] });
+  };
 
   const prompts = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -52,6 +95,8 @@ export function PromptLibrary() {
   }, [db.prompts, query]);
 
   const resetForm = () => {
+    cancelAi();
+    setAiNotice(null);
     setLabel('');
     setContent('');
     setEditingId(null);
@@ -91,6 +136,8 @@ export function PromptLibrary() {
   };
 
   const edit = (prompt: Prompt) => {
+    cancelAi();
+    setAiNotice(null);
     setEditingId(prompt.id);
     setLabel(prompt.label);
     setContent(prompt.content);
@@ -169,6 +216,34 @@ export function PromptLibrary() {
       ) : null}
 
       {error ? <div className="ax-error">{error}</div> : null}
+      {aiError ? (
+        <div className="ax-error">
+          <span>{aiError.message}</span>
+          {needsAiSettings(aiError.code) ? (
+            <button
+              type="button"
+              className="ax-btn"
+              onClick={() => void browser.runtime.openOptionsPage()}
+            >
+              {t('optimizer.openSettings')}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {aiNotice ? (
+        <div className="ax-note ax-inline">
+          <span>{aiNotice}</span>
+          {!settings.ai.enabled ? (
+            <button
+              type="button"
+              className="ax-btn"
+              onClick={() => void browser.runtime.openOptionsPage()}
+            >
+              {t('optimizer.openSettings')}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="ax-card">
         <h3 className="ax-inline">
@@ -193,7 +268,11 @@ export function PromptLibrary() {
               rows={4}
               value={content}
               maxLength={20_000}
-              onChange={(event) => setContent(event.target.value)}
+              readOnly={optimizing}
+              onChange={(event) => {
+                setContent(event.target.value);
+                setAiNotice(null);
+              }}
               placeholder={t('prompts.contentPlaceholder')}
             />
           </label>
@@ -201,11 +280,22 @@ export function PromptLibrary() {
             <button
               type="button"
               className="ax-btn ax-btn--primary"
-              disabled={!label.trim() || !content.trim()}
+              disabled={!label.trim() || !content.trim() || optimizing}
               onClick={() => void save()}
             >
               {editingId ? t('common.save') : t('prompts.add')}
             </button>
+            {settings.features.promptOptimizer ? (
+              <button
+                type="button"
+                className="ax-btn"
+                disabled={!content.trim() || optimizing}
+                onClick={optimize}
+              >
+                <Sparkles size={13} />
+                {optimizing ? t('prompts.aiOptimizing') : t('prompts.aiOptimize')}
+              </button>
+            ) : null}
             {editingId ? (
               <button type="button" className="ax-btn" onClick={resetForm}>
                 {t('common.cancel')}
@@ -252,7 +342,11 @@ export function PromptLibrary() {
               <span>{preview(prompt.content)}</span>
             </div>
             <div className="ax-inline ax-prompt-row__actions">
-              <button type="button" className="ax-btn ax-btn--primary" onClick={() => insert(prompt)}>
+              <button
+                type="button"
+                className="ax-btn ax-btn--primary"
+                onClick={() => insert(prompt)}
+              >
                 {insertedId === prompt.id ? t('prompts.inserted') : t('prompts.insert')}
               </button>
               <button

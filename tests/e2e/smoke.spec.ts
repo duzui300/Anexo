@@ -29,6 +29,7 @@ const conversations = [
 let context: BrowserContext;
 let fixtureHtml = '';
 let conversationAuth: string | null = null;
+const deletedConversationIds = new Set<string>();
 
 async function installRoutes(target: BrowserContext): Promise<void> {
   fixtureHtml = await readFile(resolve(process.cwd(), 'tests/fixtures/chatgpt/page.html'), 'utf8');
@@ -50,10 +51,27 @@ async function installRoutes(target: BrowserContext): Promise<void> {
 
     if (url.pathname === '/backend-api/conversations') {
       conversationAuth = route.request().headers()['authorization'] ?? null;
+      const items = conversations.filter((item) => !deletedConversationIds.has(item.id));
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ items: conversations, total: conversations.length }),
+        body: JSON.stringify({ items, total: items.length }),
+      });
+      return;
+    }
+    if (
+      route.request().method() === 'DELETE' &&
+      url.pathname.startsWith('/backend-api/conversation/id/')
+    ) {
+      deletedConversationIds.add(decodeURIComponent(url.pathname.split('/').pop() ?? ''));
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+      return;
+    }
+    if (route.request().method() === 'DELETE' && url.pathname.startsWith('/backend-api/')) {
+      await route.fulfill({
+        status: 405,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: 'Method Not Allowed' }),
       });
       return;
     }
@@ -133,11 +151,20 @@ async function installRoutes(target: BrowserContext): Promise<void> {
   });
 }
 
-async function newChatGptPage(): Promise<Page> {
+async function openSidebar(page: Page): Promise<void> {
+  const panel = page.locator('#anexo-sidebar-host .ax-sidebar');
+  if (!(await panel.isVisible().catch(() => false))) {
+    await page.locator('#anexo-sidebar-host .ax-sidebar-launcher').click();
+  }
+  await expect(panel).toBeVisible({ timeout: 20_000 });
+}
+
+async function newChatGptPage(options: { openSidebar?: boolean } = {}): Promise<Page> {
   const page = await context.newPage();
   await page.goto('https://chatgpt.com/c/conv-anexo-1?theme=dark&clean=1', {
     waitUntil: 'domcontentloaded',
   });
+  if (options.openSidebar !== false) await openSidebar(page);
   return page;
 }
 
@@ -221,9 +248,10 @@ test('persists a settings toggle through the Command Center', async () => {
   await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
 
   await openCommandCenter(page);
-  const sidebarRow = page.locator('#anexo-overlay-host .ax-setting-row').filter({
-    hasText: 'Sidebar',
-  }).first();
+  const sidebarRow = page
+    .locator('#anexo-overlay-host .ax-setting-row')
+    .filter({ hasText: 'Conversation organizer' })
+    .first();
   const toggle = sidebarRow.getByRole('switch');
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
   await toggle.click();
@@ -237,32 +265,44 @@ test('persists a settings toggle through the Command Center', async () => {
   await openCommandCenter(page);
   const restored = page
     .locator('#anexo-overlay-host .ax-setting-row')
-    .filter({ hasText: 'Sidebar' })
+    .filter({ hasText: 'Conversation organizer' })
     .first()
     .getByRole('switch');
   await expect(restored).toHaveAttribute('aria-checked', 'false');
   await restored.click();
+
+  const launcher = page.locator('#anexo-sidebar-host .ax-sidebar-launcher');
+  await expect(launcher).toBeVisible();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#anexo-overlay-host .ax-command')).toBeHidden();
+  await launcher.click();
   await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible();
 
   await page.close();
 });
 
-test('collapses the sidebar and persists the state', async () => {
-  const page = await newChatGptPage();
-  const sidebar = page.locator('#anexo-sidebar-host .ax-sidebar');
-  await expect(sidebar).toBeVisible({ timeout: 20_000 });
-  await expect(sidebar).toHaveAttribute('data-collapsed', 'false');
+test('opens the organizer from the leaf launcher and closes it on an outside click', async () => {
+  const page = await newChatGptPage({ openSidebar: false });
+  const launcher = page.locator('#anexo-sidebar-host .ax-sidebar-launcher');
+  const panel = page.locator('#anexo-sidebar-host .ax-sidebar');
 
-  await page.locator('#anexo-sidebar-host .ax-sidebar__collapse').click();
-  await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
-  await expect(page.locator('#anexo-sidebar-host .ax-sidebar__search')).toHaveCount(0);
+  await expect(launcher).toBeVisible({ timeout: 20_000 });
+  await expect(panel).toBeHidden();
+  await expect(launcher).toHaveAttribute('aria-expanded', 'false');
 
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  const restored = page.locator('#anexo-sidebar-host .ax-sidebar');
-  await expect(restored).toHaveAttribute('data-collapsed', 'true', { timeout: 20_000 });
-  await page.locator('#anexo-sidebar-host .ax-sidebar__collapse').click();
-  await expect(restored).toHaveAttribute('data-collapsed', 'false');
-  await expect(page.locator('#anexo-sidebar-host .ax-sidebar__search')).toBeVisible();
+  await launcher.click();
+  await expect(panel).toBeVisible();
+  await expect(launcher).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel.locator('.ax-sidebar__search')).toBeVisible();
+
+  await page.locator('.main__header').click();
+  await expect(panel).toBeHidden();
+
+  await launcher.click();
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
 
   await page.close();
 });
@@ -319,10 +359,12 @@ test('opens the right rail and reports capabilities', async () => {
   const rail = await page.evaluate(() => {
     const hostEl = document.querySelector('#anexo-rail-host');
     const host = hostEl?.getBoundingClientRect();
-    const root =
-      hostEl?.shadowRoot?.querySelector<HTMLElement>('.ax-root')?.getBoundingClientRect();
-    const panel =
-      hostEl?.shadowRoot?.querySelector<HTMLElement>('.ax-rail__panel')?.getBoundingClientRect();
+    const root = hostEl?.shadowRoot
+      ?.querySelector<HTMLElement>('.ax-root')
+      ?.getBoundingClientRect();
+    const panel = hostEl?.shadowRoot
+      ?.querySelector<HTMLElement>('.ax-rail__panel')
+      ?.getBoundingClientRect();
     return {
       hostHeight: host?.height ?? 0,
       hostTop: host?.top ?? 0,
@@ -436,11 +478,13 @@ test('configures BYOK and streams the optimizer and side chat', async () => {
   const page = await newChatGptPage();
   await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
 
+  const chip = page.locator('#anexo-overlay-host .ax-optimize-chip');
+  await expect(chip).toHaveCount(0);
+
   const composer = page.locator('#prompt-textarea');
   await composer.click();
   await page.keyboard.type('write about cats');
 
-  const chip = page.locator('#anexo-overlay-host .ax-optimize-chip');
   await expect(chip).toBeVisible({ timeout: 20_000 });
 
   const pageLeak = await page.evaluate(
@@ -458,9 +502,10 @@ test('configures BYOK and streams the optimizer and side chat', async () => {
     { timeout: 20_000 },
   );
 
-  const lastRequest = (await (
-    await fetch('http://127.0.0.1:11435/v1/_last')
-  ).json()) as Record<string, unknown>;
+  const lastRequest = (await (await fetch('http://127.0.0.1:11435/v1/_last')).json()) as Record<
+    string,
+    unknown
+  >;
   expect(lastRequest).toMatchObject({
     model: 'mock-optimizer',
     stream: true,
@@ -481,12 +526,43 @@ test('configures BYOK and streams the optimizer and side chat', async () => {
   await sideInput.fill('What is this chat about?');
   await sideInput.press('Enter');
 
+  await expect(page.locator('#anexo-rail-host .ax-sidechat__msg--user').last()).toContainText(
+    'What is this chat about?',
+  );
+  await expect(page.locator('#anexo-rail-host .ax-sidechat__msg--assistant').last()).toContainText(
+    'Rewrite this as a clear',
+    { timeout: 20_000 },
+  );
+
+  await page.close();
+});
+
+test('optimizes a new prompt with AI in the library', async () => {
+  const page = await newChatGptPage();
+  await openCommandCenter(page);
+  await page.locator('#anexo-overlay-host .ax-nav-item').filter({ hasText: 'Library' }).click();
+
+  const card = page.locator('#anexo-overlay-host .ax-prompt-library .ax-card');
+  const content = card.getByPlaceholder(/Write the prompt/);
+  await card.getByPlaceholder('e.g. Code review').fill('AI optimized prompt');
+  await content.fill('write about cats');
+
+  const optimize = card.getByRole('button', { name: 'AI optimize' });
+  await expect(optimize).toBeEnabled();
+  await optimize.click();
+  await expect(content).toHaveValue(/Rewrite this as a clear, detailed prompt/, {
+    timeout: 20_000,
+  });
   await expect(
-    page.locator('#anexo-rail-host .ax-sidechat__msg--user').last(),
-  ).toContainText('What is this chat about?');
+    page
+      .locator('#anexo-overlay-host .ax-prompt-library')
+      .getByText('AI optimized the draft. Review it before saving.'),
+  ).toBeVisible();
+
+  await card.getByRole('button', { name: 'Add prompt' }).click();
   await expect(
-    page.locator('#anexo-rail-host .ax-sidechat__msg--assistant').last(),
-  ).toContainText('Rewrite this as a clear', { timeout: 20_000 });
+    page.locator('#anexo-overlay-host .ax-prompt-row').filter({ hasText: 'AI optimized prompt' }),
+  ).toBeVisible();
 
   await page.close();
 });
@@ -528,9 +604,10 @@ test('suggests follow-ups with the configured provider', async () => {
   await panel.locator('.ax-followups__item').nth(1).click();
   await expect(page.locator('#prompt-textarea')).toContainText('Show me an example');
 
-  const lastRequest = (await (
-    await fetch('http://127.0.0.1:11435/v1/_last')
-  ).json()) as Record<string, unknown>;
+  const lastRequest = (await (await fetch('http://127.0.0.1:11435/v1/_last')).json()) as Record<
+    string,
+    unknown
+  >;
   expect(lastRequest).toMatchObject({
     model: 'mock-followups',
     firstRole: 'system',
@@ -665,10 +742,7 @@ test('adds a prompt and inserts it from the palette', async () => {
   await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
 
   await openCommandCenter(page);
-  await page
-    .locator('#anexo-overlay-host .ax-nav-item')
-    .filter({ hasText: 'Library' })
-    .click();
+  await page.locator('#anexo-overlay-host .ax-nav-item').filter({ hasText: 'Library' }).click();
 
   const library = page.locator('#anexo-overlay-host .ax-prompt-library');
   await expect(library).toBeVisible();
@@ -689,10 +763,7 @@ test('adds a prompt and inserts it from the palette', async () => {
   await page.locator('#prompt-textarea').fill('//');
   const palette = page.locator('#anexo-overlay-host .ax-prompt-palette');
   await expect(palette).toBeVisible();
-  await palette
-    .locator('.ax-prompt-palette__item')
-    .filter({ hasText: 'Review prompt' })
-    .click();
+  await palette.locator('.ax-prompt-palette__item').filter({ hasText: 'Review prompt' }).click();
   await expect(page.locator('#prompt-textarea')).toContainText(
     'Review this code for bugs and edge cases.',
   );
@@ -773,9 +844,7 @@ test('drags a folder to nest it and to reorder siblings', async () => {
   const rowC = sidebar.locator('.ax-folder-row').filter({ hasText: 'Drag C' });
 
   await rowA.dragTo(rowB);
-  await expect
-    .poll(async () => rowA.evaluate((element) => element.style.paddingLeft))
-    .toBe('18px');
+  await expect.poll(async () => rowA.evaluate((element) => element.style.paddingLeft)).toBe('18px');
 
   await rowC.dragTo(rowB, { targetPosition: { x: 20, y: 2 } });
   const cBox = await rowC.boundingBox();
@@ -783,6 +852,40 @@ test('drags a folder to nest it and to reorder siblings', async () => {
   expect(cBox).toBeTruthy();
   expect(bBox).toBeTruthy();
   expect(cBox!.y).toBeLessThan(bBox!.y);
+
+  await page.close();
+});
+
+test('deletes conversations on ChatGPT as well as locally', async () => {
+  deletedConversationIds.clear();
+  const page = await newChatGptPage();
+  const sidebar = page.locator('#anexo-sidebar-host');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(2, { timeout: 20_000 });
+
+  const firstRow = sidebar
+    .locator('.ax-conv-row')
+    .filter({ hasText: 'Designing a local-first bookmark system' });
+  await firstRow.hover();
+  await firstRow.locator('.ax-conv-row__menu-btn').click();
+  const menu = sidebar.locator('.ax-conv-menu');
+  await menu.getByRole('button', { name: 'Delete chat' }).click();
+  await menu
+    .locator('.ax-conv-menu__confirm')
+    .getByRole('button', { name: 'Delete', exact: true })
+    .click();
+
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(1);
+  await expect.poll(() => deletedConversationIds.has('conv-anexo-1')).toBe(true);
+
+  await sidebar.locator('button[title="Select"]').click();
+  await sidebar.locator('.ax-conv-check input').check();
+  const bulk = sidebar.locator('.ax-bulk-bar');
+  await bulk.getByRole('button', { name: 'Delete', exact: true }).click();
+  await bulk.getByRole('button', { name: 'Confirm', exact: true }).click();
+
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(0);
+  await expect.poll(() => deletedConversationIds.has('conv-anexo-2')).toBe(true);
+  await expect(sidebar.getByText('No conversations yet.')).toBeVisible();
 
   await page.close();
 });

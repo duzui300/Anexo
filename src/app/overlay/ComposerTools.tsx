@@ -27,7 +27,7 @@ export function ComposerTools() {
 
     const update = () => {
       const composer = getComposer();
-      if (!composer) {
+      if (!composer || getComposerText().trim().length === 0) {
         setPosition(null);
         return;
       }
@@ -44,10 +44,14 @@ export function ComposerTools() {
 
     update();
     const interval = window.setInterval(update, 1000);
+    window.addEventListener('input', update, true);
+    window.addEventListener('compositionend', update, true);
     window.addEventListener('resize', update);
     window.addEventListener('scroll', update, true);
     return () => {
       window.clearInterval(interval);
+      window.removeEventListener('input', update, true);
+      window.removeEventListener('compositionend', update, true);
       window.removeEventListener('resize', update);
       window.removeEventListener('scroll', update, true);
     };

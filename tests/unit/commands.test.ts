@@ -19,6 +19,47 @@ describe('folder commands', () => {
     expect(db.conversationFolders.conv).toBe('b');
   });
 
+  it('removes local metadata for a deleted conversation', () => {
+    let db = createDefaultDb(1000);
+    db = applyCommand(db, { kind: 'folder/create', folder: folder('a') });
+    db = applyCommand(db, { kind: 'conversation/move', conversationId: 'conv', folderId: 'a' });
+    db = applyCommand(db, {
+      kind: 'bookmark/add',
+      bookmark: {
+        id: 'bm',
+        conversationId: 'conv',
+        messageId: 'msg',
+        messageIndex: 0,
+        role: 'assistant',
+        preview: 'preview',
+        conversationTitle: 'Title',
+        createdAt: 1,
+      },
+    });
+    db = applyCommand(db, {
+      kind: 'note/add',
+      note: {
+        id: 'note',
+        conversationId: 'conv',
+        messageId: 'msg',
+        messageIndex: 0,
+        role: 'assistant',
+        anchorText: 'anchor',
+        text: 'note text',
+        conversationTitle: 'Title',
+        createdAt: 1,
+        updatedAt: 1,
+        orphaned: false,
+      },
+    });
+
+    const next = applyCommand(db, { kind: 'conversation/delete', conversationId: 'conv' });
+    expect(next.conversationFolders.conv).toBeUndefined();
+    expect(next.bookmarks.bm).toBeUndefined();
+    expect(next.notes.note).toBeUndefined();
+    expect(db.bookmarks.bm).toBeDefined();
+  });
+
   it('rejects moving a folder into a descendant', () => {
     let db = createDefaultDb(1000);
     db = applyCommand(db, { kind: 'folder/create', folder: folder('a') });

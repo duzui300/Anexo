@@ -37,8 +37,10 @@ ChatGPT selectors or endpoints. `src/domain` is pure and must not import Chrome 
 
 ## Surfaces
 
-1. **Sidebar** — inserted into `#history`; native rows are hidden only after the surface is ready.
-2. **Right rail** — fixed/docked panel with a whisker tab strip.
+1. **Sidebar** — a fixed right-hand conversation-organizer drawer with a leaf launcher; it never
+   mounts inside ChatGPT's sidebar, so the native history stays visible. The panel is hidden with
+   `display:none` when closed but stays mounted for pending folder work.
+2. **Right rail** — floating fixed tray with a whisker tab strip.
 3. **Overlay** — toasts, context menus, dialogs, Command Center, onboarding.
 4. **Micro custom elements** — `<anexo-turn-tools>` and `<anexo-followups>`, each with its own open
    shadow root.

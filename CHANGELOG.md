@@ -19,6 +19,16 @@ All notable changes to this project are documented here. The format follows
   shift the target. When ChatGPT merges consecutive assistant messages into one rendered response,
   a unique text match scrolls to the exact segment and outlines its block.
 
+- The conversation organizer now lives in a floating right-hand drawer. A leaf button sits below
+  ChatGPT's Share control; it opens the full organizer, which closes on an outside click or Escape.
+  The drawer stays below the right rail's z-index and shifts left while the rail is open. ChatGPT's
+  native sidebar and history stay visible. The right rail and its animation are unchanged.
+- The composer's Polish prompt chip now appears only while the composer contains text.
+- New prompts in the Command Center can be polished with the configured AI provider before saving;
+  the rewritten draft lands back in the editor for review. Setup errors link to the AI options.
+- Removed the now-obsolete "Replace native history list" setting row; the native list is always
+  kept.
+
 - Redesigned the injected sidebar, right rail, overlay, Command Center, optimizer, prompt palette,
   side chat, and popup/welcome/options/lab pages in a restrained natural-organic style: warm cream
   paper, stone brown ink, sage interaction states, serif headings, organic radii, paper grain, and
@@ -44,6 +54,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Starting a new chat from inside a folder now files that chat in the folder. ChatGPT briefly uses
+  a temporary `local-chatgpt:<uuid>` URL before the first message; that id is no longer treated as
+  a real conversation, so the pending folder survives until the actual conversation id appears.
+  Pending assignments also survive DB updates and stale route state on the page they started from.
+- Deleting a conversation now calls ChatGPT's real
+  `DELETE /backend-api/conversation/id/:id` endpoint instead of a non-existent shorter path, so the
+  chat disappears from ChatGPT itself, not only from Anexo. Folder assignments, bookmarks, and
+  notes for that chat are removed locally as well.
+- Delete no longer immediately refetches the conversation list, which could briefly re-add a chat
+  while ChatGPT's list endpoint caught up.
 - Dark-mode shadow surfaces were missing the base token block (radii, fonts, texture), which made
   panels and buttons render with square corners and fallback fonts. Base tokens now apply to
   `:root`, `:host`, and `.ax-root`, so dark mode matches the light layout.

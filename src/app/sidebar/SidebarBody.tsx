@@ -12,7 +12,7 @@ import { useDebouncedValue } from '@/features/conversations/use-debounced-value'
 import { ConversationSection } from './ConversationSection';
 import { FolderSection, type FolderSelection } from './FolderSection';
 
-export function SidebarBody({ host }: { host: HTMLElement }) {
+export function SidebarBody({ open }: { open: boolean }) {
   const db = useDbStore((state) => state.db);
   const settings = useSettings();
   const [search, setSearch] = useState('');
@@ -35,6 +35,12 @@ export function SidebarBody({ host }: { host: HTMLElement }) {
 
   useEffect(() => onLocationChange(() => void refetch()), [refetch]);
 
+  // The panel stays mounted while closed so pending folder assignments keep
+  // working; refresh the list whenever it is opened again.
+  useEffect(() => {
+    if (open) void refetch();
+  }, [open, refetch]);
+
   const selectedSet = useMemo(() => {
     if (selected === 'all' || selected === 'unfiled') return null;
     return folderDescendantIds(db.folders, selected);
@@ -56,17 +62,6 @@ export function SidebarBody({ host }: { host: HTMLElement }) {
     () => items.filter((item) => !db.conversationFolders[item.id]).length,
     [items, db.conversationFolders],
   );
-
-  useEffect(() => {
-    const nav = host.parentElement;
-    if (!nav) return;
-    if (settings.features.replaceNativeHistory && items.length > 0) {
-      nav.setAttribute('data-anexo-history', 'on');
-    } else {
-      nav.removeAttribute('data-anexo-history');
-    }
-    return () => nav.removeAttribute('data-anexo-history');
-  }, [host, settings.features.replaceNativeHistory, items.length]);
 
   const openFolderForm = (parentId: string | null) => {
     setFolderForm({ parentId });
@@ -218,6 +213,7 @@ export function SidebarBody({ host }: { host: HTMLElement }) {
           onRetry={() => void index.refetch()}
           searchQuery={query}
           selected={selected}
+          knownConversationIds={items.map((item) => item.id)}
           folders={db.folders}
           assignments={db.conversationFolders}
           bulkEnabled={settings.features.bulk}

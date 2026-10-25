@@ -8,6 +8,7 @@ import {
 import { CheckSquare, Download, Plus, Square, Star, MoreHorizontal } from 'lucide-react';
 import { ChatGptApiError } from '@/chatgpt/client';
 import { getConversation } from '@/chatgpt/conversations';
+import { getConversationId } from '@/chatgpt/selectors';
 import type { Folder } from '@/data/schema';
 import { downloadBlob, downloadText } from '@/data/import-export';
 import { folderColor } from '@/domain/folder-colors';
@@ -22,8 +23,9 @@ import { groupByTimeBucket, type TimeBucket } from '@/domain/time-buckets';
 import type { ConversationDetail, ConversationSummary } from '@/types/chatgpt';
 import { t, type MessageKey } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
-import { useConversationPatch } from '@/features/conversations/hooks';
+import { useConversationDelete, useConversationPatch } from '@/features/conversations/hooks';
 import type { FolderSelection } from './FolderSection';
+import { clearPendingFolderForNewChat, rememberFolderForNewChat } from './pending-folder';
 
 const TIME_KEYS: Record<TimeBucket, MessageKey> = {
   today: 'time.today',
@@ -80,6 +82,14 @@ function errorMessage(error: unknown): string {
   return t('sidebar.loadFailed');
 }
 
+function deleteErrorMessage(error: unknown): string {
+  if (error instanceof ChatGptApiError) {
+    if (error.status === 401) return t('sidebar.signIn');
+    if (error.status === 429) return t('sidebar.rateLimited');
+  }
+  return t('sidebar.deleteFailed');
+}
+
 interface ConversationSectionProps {
   items: ConversationSummary[];
   total: number | null;
@@ -91,6 +101,7 @@ interface ConversationSectionProps {
   onRetry: () => void;
   searchQuery: string;
   selected: FolderSelection;
+  knownConversationIds: string[];
   folders: Record<string, Folder>;
   assignments: Record<string, string>;
   bulkEnabled: boolean;
@@ -107,11 +118,13 @@ export function ConversationSection({
   onRetry,
   searchQuery,
   selected,
+  knownConversationIds,
   folders,
   assignments,
   bulkEnabled,
 }: ConversationSectionProps) {
   const patch = useConversationPatch();
+  const deleteChat = useConversationDelete();
   const [menuId, setMenuId] = useState<string | null>(null);
   const [menuPlacement, setMenuPlacement] = useState({
     top: 0,
@@ -122,6 +135,10 @@ export function ConversationSection({
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkDeleteNotice, setBulkDeleteNotice] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
@@ -213,6 +230,7 @@ export function ConversationSection({
     menuButtonRef.current = button;
     setMenuId(conversationId);
     setConfirmDeleteId(null);
+    setDeleteError(null);
   };
 
   const title =
@@ -284,14 +302,45 @@ export function ConversationSection({
     setBulkConfirm(false);
   };
 
-  const bulkDelete = () => {
+  const bulkDelete = async () => {
     if (!bulkConfirm) {
       setBulkConfirm(true);
+      setBulkDeleteNotice(null);
       return;
     }
-    for (const id of selectedIds) patch.mutate({ id, patch: { isVisible: false } });
-    setSelectedIds(new Set());
+    if (selectedIds.size === 0 || bulkDeleting) return;
+
+    setBulkDeleting(true);
+    setBulkDeleteNotice(null);
+    const failed: string[] = [];
+    for (const id of selectedIds) {
+      try {
+        await deleteChat.mutateAsync(id);
+      } catch {
+        failed.push(id);
+      }
+    }
+    setBulkDeleting(false);
     setBulkConfirm(false);
+    setSelectedIds(new Set(failed));
+    if (failed.length > 0) {
+      setBulkDeleteNotice(t('sidebar.bulkDeleteFailed', { count: String(failed.length) }));
+    }
+  };
+
+  const removeConversation = async (id: string) => {
+    if (deletingId) return;
+    setDeletingId(id);
+    setDeleteError(null);
+    try {
+      await deleteChat.mutateAsync(id);
+      setConfirmDeleteId(null);
+      setMenuId(null);
+    } catch (error) {
+      setDeleteError(deleteErrorMessage(error));
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const bulkMove = () => {
@@ -355,6 +404,13 @@ export function ConversationSection({
             href="/"
             title={t('sidebar.newChat')}
             aria-label={t('sidebar.newChat')}
+            onClick={() => {
+              if (selected === 'all' || selected === 'unfiled') {
+                clearPendingFolderForNewChat();
+                return;
+              }
+              rememberFolderForNewChat(selected, knownConversationIds, getConversationId());
+            }}
           >
             <Plus size={14} />
           </a>
@@ -551,31 +607,32 @@ export function ConversationSection({
                           <button
                             type="button"
                             className="ax-btn ax-btn--danger"
-                            onClick={() => {
-                              patch.mutate({
-                                id: conversation.id,
-                                patch: { isVisible: false },
-                              });
-                              setConfirmDeleteId(null);
-                              setMenuId(null);
-                            }}
+                            disabled={deletingId === conversation.id}
+                            onClick={() => void removeConversation(conversation.id)}
                           >
-                            {t('common.delete')}
+                            {deletingId === conversation.id
+                              ? t('sidebar.deleting')
+                              : t('common.delete')}
                           </button>
                           <button
                             type="button"
                             className="ax-btn"
+                            disabled={deletingId === conversation.id}
                             onClick={() => setConfirmDeleteId(null)}
                           >
                             {t('common.cancel')}
                           </button>
                         </div>
+                        {deleteError ? <div className="ax-error">{deleteError}</div> : null}
                       </div>
                     ) : (
                       <button
                         type="button"
                         className="ax-conv-menu__danger"
-                        onClick={() => setConfirmDeleteId(conversation.id)}
+                        onClick={() => {
+                          setDeleteError(null);
+                          setConfirmDeleteId(conversation.id);
+                        }}
                       >
                         {t('sidebar.deleteChat')}
                       </button>
@@ -661,13 +718,18 @@ export function ConversationSection({
             <button
               type="button"
               className={`ax-btn${bulkConfirm ? ' ax-btn--danger' : ''}`}
-              disabled={selectedIds.size === 0}
-              onClick={bulkDelete}
+              disabled={selectedIds.size === 0 || bulkDeleting}
+              onClick={() => void bulkDelete()}
             >
-              {bulkConfirm ? t('common.confirm') : t('sidebar.bulkDelete')}
+              {bulkDeleting
+                ? t('sidebar.bulkDeleting')
+                : bulkConfirm
+                  ? t('common.confirm')
+                  : t('sidebar.bulkDelete')}
             </button>
           </div>
           {bulkExportNotice ? <div className="ax-bulk-bar__notice">{bulkExportNotice}</div> : null}
+          {bulkDeleteNotice ? <div className="ax-bulk-bar__notice">{bulkDeleteNotice}</div> : null}
         </div>
       ) : null}
 

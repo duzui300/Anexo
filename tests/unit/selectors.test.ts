@@ -23,6 +23,19 @@ describe('getConversationId', () => {
   it('returns null for a new chat', () => {
     expect(getConversationId('https://chatgpt.com/')).toBeNull();
   });
+
+  it('ignores the temporary local chat id used before the first message', () => {
+    expect(
+      getConversationId(
+        'https://chatgpt.com/c/local-chatgpt%3Ae74d477d-0c25-49d6-9809-4907a11171a4',
+      ),
+    ).toBeNull();
+    expect(getConversationId('https://chatgpt.com/c/local-chatgpt')).toBeNull();
+  });
+
+  it('decodes ids with escaped characters', () => {
+    expect(getConversationId('https://chatgpt.com/c/a%3Ab')).toBe('a:b');
+  });
 });
 
 describe('getSidebarMount', () => {
@@ -77,7 +90,8 @@ describe('message helpers', () => {
   });
 
   it('supports data-message-uuid', () => {
-    document.body.innerHTML = '<div data-message-author-role="user" data-message-uuid="uuid-1"></div>';
+    document.body.innerHTML =
+      '<div data-message-author-role="user" data-message-uuid="uuid-1"></div>';
     const node = document.querySelector('[data-message-uuid]')!;
     expect(getMessageId(node)).toBe('uuid-1');
   });

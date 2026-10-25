@@ -43,12 +43,15 @@ function applyHostPlacement(host: HTMLDivElement, name: SurfaceName): void {
     return;
   }
 
-  Object.assign(host.style, {
-    display: 'block',
-    width: '100%',
-    boxSizing: 'border-box',
-    flex: '0 0 auto',
-  });
+  if (name === 'sidebar') {
+    Object.assign(host.style, {
+      position: 'fixed',
+      inset: '0',
+      zIndex: String(Z_INDEX.sidebar),
+      pointerEvents: 'none',
+    });
+    return;
+  }
 }
 
 export function createSurface(name: SurfaceName): Surface {

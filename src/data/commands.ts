@@ -21,6 +21,7 @@ export type DbCommand =
     }
   | { kind: 'folder/delete'; id: string; reassignTo: string | null }
   | { kind: 'conversation/move'; conversationId: string; folderId: string | null }
+  | { kind: 'conversation/delete'; conversationId: string }
   | { kind: 'bookmark/add'; bookmark: Bookmark }
   | { kind: 'bookmark/remove'; id: string }
   | { kind: 'note/add'; note: Note }
@@ -130,6 +131,17 @@ export function applyCommand(current: AnexoDb, command: DbCommand): AnexoDb {
       } else {
         assertFolder(db, command.folderId);
         db.conversationFolders[command.conversationId] = command.folderId;
+      }
+      return db;
+    }
+
+    case 'conversation/delete': {
+      delete db.conversationFolders[command.conversationId];
+      for (const [id, bookmark] of Object.entries(db.bookmarks)) {
+        if (bookmark.conversationId === command.conversationId) delete db.bookmarks[id];
+      }
+      for (const [id, note] of Object.entries(db.notes)) {
+        if (note.conversationId === command.conversationId) delete db.notes[id];
       }
       return db;
     }

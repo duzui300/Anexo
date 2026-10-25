@@ -5,19 +5,19 @@ without notice.
 
 ## DOM selectors
 
-| Purpose | Primary selectors |
-| --- | --- |
-| Visible root | first visible `<main>`, else `document` |
-| Conversation ID | `/c/:id` pathname, hash/query fallbacks |
-| Turn container | `[data-testid^="conversation-turn-"]` |
-| Message ID | `data-message-id`, `data-message-uuid`, stable `id` |
-| Role | `data-message-author-role`, `data-author-role`, `data-turn` |
-| New UI fallbacks | `[data-chatgpt-search-unit-key]`, `[data-turn-key]`, `[data-turn-id-container]` |
-| Composer | `#prompt-textarea`, `[data-testid="composer-text-input"]` |
-| Send / stop | `[data-testid="send-button"]`, `[data-testid="stop-button"]` |
-| Assistant content | `.markdown`, `.prose`, `[data-message-content]` |
-| Sidebar host | `#history` |
-| Toolbar | `[data-testid*="copy-turn"]`, `.turn-actions` |
+| Purpose                | Primary selectors                                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Visible root           | first visible `<main>`, else `document`                                                                                        |
+| Conversation ID        | `/c/:id` pathname, hash/query fallbacks. Temporary `local-chatgpt:<uuid>` ids used before the first message resolve to `null`. |
+| Turn container         | `[data-testid^="conversation-turn-"]`                                                                                          |
+| Message ID             | `data-message-id`, `data-message-uuid`, stable `id`                                                                            |
+| Role                   | `data-message-author-role`, `data-author-role`, `data-turn`                                                                    |
+| New UI fallbacks       | `[data-chatgpt-search-unit-key]`, `[data-turn-key]`, `[data-turn-id-container]`                                                |
+| Composer               | `#prompt-textarea`, `[data-testid="composer-text-input"]`                                                                      |
+| Send / stop            | `[data-testid="send-button"]`, `[data-testid="stop-button"]`                                                                   |
+| Assistant content      | `.markdown`, `.prose`, `[data-message-content]`                                                                                |
+| Chat history / sidebar | `#history`, `#ds-sidebar` — read for capabilities, not used as an Anexo mount                                                  |
+| Toolbar                | `[data-testid*="copy-turn"]`, `.turn-actions`                                                                                  |
 
 The selector module exposes a capabilities object (`sidebar`, `composer`, `messageIds`,
 `timestamps`, `toolbar`, `streaming`, `historyApi`). A surface whose capability is missing hides
@@ -43,15 +43,16 @@ Observers pause when `document.hidden`, ignore Anexo-caused mutations, and recon
 
 Same-origin requests with the user's ChatGPT session:
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| GET | `/backend-api/conversations` | List conversations |
-| GET | `/backend-api/conversation/:id` | Full conversation JSON |
-| PATCH | `/backend-api/conversation/:id` | Rename, archive, soft-delete, star, move to project |
-| GET | `/backend-api/conversations/search` | Search |
-| GET | `/backend-api/gizmos/snorlax/sidebar` | Projects |
-| GET | `/backend-api/models` | Model list |
-| GET | `/backend-api/accounts/check/v4-2023-04-27` | Plan capture |
+| Method | Path                                        | Purpose                                                              |
+| ------ | ------------------------------------------- | -------------------------------------------------------------------- |
+| GET    | `/backend-api/conversations`                | List conversations                                                   |
+| GET    | `/backend-api/conversation/:id`             | Full conversation JSON                                               |
+| PATCH  | `/backend-api/conversation/:id`             | Rename, archive, soft-delete, star, move to project                  |
+| DELETE | `/backend-api/conversation/id/:id`          | Permanently delete; the shorter `/conversation/:id` path answers 405 |
+| GET    | `/backend-api/conversations/search`         | Search                                                               |
+| GET    | `/backend-api/gizmos/snorlax/sidebar`       | Projects                                                             |
+| GET    | `/backend-api/models`                       | Model list                                                           |
+| GET    | `/backend-api/accounts/check/v4-2023-04-27` | Plan capture                                                         |
 
 Mutation bodies: `{ "title": "..." }`, `{ "is_archived": true }`, `{ "is_visible": false }`,
 `{ "is_starred": true }`, `{ "gizmo_id": "..." }`.

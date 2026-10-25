@@ -274,14 +274,6 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                       onChange={(value) => void patch({ features: { sidebar: value } })}
                     />
                     <ToggleRow
-                      labelKey="settings.replaceNativeHistory"
-                      descriptionKey="settings.replaceNativeHistoryDesc"
-                      checked={settings.features.replaceNativeHistory}
-                      onChange={(value) =>
-                        void patch({ features: { replaceNativeHistory: value } })
-                      }
-                    />
-                    <ToggleRow
                       labelKey="settings.timestamps"
                       descriptionKey="settings.timestampsDesc"
                       checked={settings.features.timestamps}

@@ -6,6 +6,7 @@ import {
   type InfiniteData,
 } from '@tanstack/react-query';
 import {
+  deleteConversation,
   getConversation,
   listConversationPage,
   patchConversation,
@@ -13,6 +14,7 @@ import {
   type ConversationPage,
   type ConversationPatch,
 } from '@/chatgpt/conversations';
+import { dispatchAndCommit } from '@/stores/actions';
 import type { ConversationSummary } from '@/types/chatgpt';
 import { conversationKeys } from './query-keys';
 
@@ -97,6 +99,49 @@ function patchPages(
           ),
     })),
   };
+}
+
+function removeFromPages(
+  data: InfiniteData<ConversationPage> | undefined,
+  id: string,
+): InfiniteData<ConversationPage> | undefined {
+  if (!data) return data;
+  return {
+    ...data,
+    pages: data.pages.map((page) => {
+      const found = page.items.some((item) => item.id === id);
+      return {
+        ...page,
+        items: page.items.filter((item) => item.id !== id),
+        total: found && page.total !== null ? Math.max(0, page.total - 1) : page.total,
+      };
+    }),
+  };
+}
+
+export function useConversationDelete() {
+  const client = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await deleteConversation(id);
+      await dispatchAndCommit({ kind: 'conversation/delete', conversationId: id });
+      return id;
+    },
+    onSuccess: (id) => {
+      client.setQueriesData<InfiniteData<ConversationPage>>(
+        { queryKey: conversationKeys.index },
+        (data) => removeFromPages(data, id),
+      );
+      client.setQueriesData<InfiniteData<ConversationPage>>(
+        { queryKey: ['conversations', 'search'] },
+        (data) => removeFromPages(data, id),
+      );
+      client.removeQueries({ queryKey: conversationKeys.detail(id) });
+      // ChatGPT's list endpoint can lag behind a successful delete. Refetching
+      // right away makes the row reappear, so let the next natural fetch reconcile.
+    },
+  });
 }
 
 export function useConversationPatch() {

@@ -121,20 +121,33 @@ export function getHistoryRoot(): HTMLElement | null {
   return getSidebarMount()?.parent ?? null;
 }
 
+function realConversationId(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  let id = raw;
+  try {
+    id = decodeURIComponent(raw);
+  } catch {
+    // Keep the raw value when it is not valid percent-encoding.
+  }
+  // A brand-new chat gets a temporary local id (local-chatgpt:<uuid>). It is
+  // replaced by the real conversation id after the first message.
+  return /^local-chatgpt(?::|$)/i.test(id) ? null : id;
+}
+
 export function getConversationId(url: string = location.href): string | null {
   try {
     const parsed = new URL(url);
-    const pathMatch = parsed.pathname.match(/\/c\/([a-z0-9-]+)/i);
-    if (pathMatch?.[1]) return pathMatch[1];
+    const pathMatch = parsed.pathname.match(/\/c\/([^/]+)/i);
+    if (pathMatch?.[1]) return realConversationId(pathMatch[1]);
 
     const queryId =
       parsed.searchParams.get('conversation') ??
       parsed.searchParams.get('conversationId') ??
       parsed.searchParams.get('c');
-    if (queryId) return queryId;
+    if (queryId) return realConversationId(queryId);
 
-    const hashMatch = parsed.hash.match(/(?:conversation|conversationId|c)=([a-z0-9-]+)/i);
-    return hashMatch?.[1] ?? null;
+    const hashMatch = parsed.hash.match(/(?:conversation|conversationId|c)=([^&]+)/i);
+    return realConversationId(hashMatch?.[1]);
   } catch {
     return null;
   }
@@ -177,7 +190,9 @@ export function getAssistantContent(node: Element): HTMLElement | null {
 export function getMessageId(element: Element): string | null {
   const dataset = (element as HTMLElement).dataset;
   const candidate =
-    dataset.messageId ?? dataset.messageUuid ?? (element.id && /^[a-z0-9_-]{16,}$/i.test(element.id) ? element.id : null);
+    dataset.messageId ??
+    dataset.messageUuid ??
+    (element.id && /^[a-z0-9_-]{16,}$/i.test(element.id) ? element.id : null);
   return candidate ?? null;
 }
 
@@ -224,10 +239,13 @@ export function probeCapabilities(): Capabilities {
     sidebar: getHistoryRoot() !== null,
     composer: getComposer() !== null,
     messageIds: messageNodes.some((node) => getMessageId(node) !== null),
-    toolbar: document.querySelector('[data-testid*="copy-turn"], .turn-actions, [class*="turn-actions"]') !== null,
+    toolbar:
+      document.querySelector(
+        '[data-testid*="copy-turn"], .turn-actions, [class*="turn-actions"]',
+      ) !== null,
     streaming:
-      document.querySelector('.result-streaming, [data-message-streaming], .cursor-blink') !== null ||
-      getStopButton() !== null,
+      document.querySelector('.result-streaming, [data-message-streaming], .cursor-blink') !==
+        null || getStopButton() !== null,
     historyApi: getConversationId() !== null,
     assistantContent: messageNodes.some((node) => getAssistantContent(node) !== null),
   };

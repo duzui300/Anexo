@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatGptApiError } from '../../src/chatgpt/client';
 import {
   checkBackend,
+  deleteConversation,
   listConversations,
   normalizeConversationDetail,
   normalizeConversationSummary,
@@ -104,11 +105,7 @@ describe('normalizeConversationDetail', () => {
       },
     });
 
-    expect(detail?.messages.map((message) => message.text)).toEqual([
-      'first',
-      'second',
-      'third',
-    ]);
+    expect(detail?.messages.map((message) => message.text)).toEqual(['first', 'second', 'third']);
     expect(detail?.messages.map((message) => message.role)).toEqual(['user', 'assistant', 'user']);
   });
 
@@ -185,8 +182,34 @@ describe('backend calls', () => {
     expect(headers.get('Authorization')).toBe('Bearer session-token');
   });
 
+  it('deletes through the id endpoint and tolerates an already-deleted chat', async () => {
+    const calls: { path: string; method: string | undefined }[] = [];
+    let status = 204;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/auth/session') {
+        return jsonResponse({
+          accessToken: 'session-token',
+          expires: new Date(Date.now() + 3_600_000).toISOString(),
+        });
+      }
+      calls.push({ path: url.pathname, method: init?.method });
+      return new Response(null, { status });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await deleteConversation('conv-1');
+    expect(calls).toEqual([{ path: '/backend-api/conversation/id/conv-1', method: 'DELETE' }]);
+
+    status = 404;
+    await expect(deleteConversation('conv-1')).resolves.toBeUndefined();
+  });
+
   it('maps an unauthorized response to ChatGptApiError', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ detail: 'unauthorized' }, 401)));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ detail: 'unauthorized' }, 401)),
+    );
     await expect(checkBackend()).rejects.toBeInstanceOf(ChatGptApiError);
   });
 

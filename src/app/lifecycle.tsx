@@ -1,8 +1,7 @@
 import { StrictMode } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { browser } from 'wxt/browser';
-import { getConversationId, getSidebarMount, type SidebarDock } from '@/chatgpt/selectors';
-import { onLocationChange } from '@/chatgpt/navigation';
+import { getConversationId } from '@/chatgpt/selectors';
 import { fetchDbSnapshot, watchDb } from '@/data/repository';
 import { conversationQueryClient } from '@/features/conversations/query-client';
 import type { Theme } from '@/data/schema';
@@ -11,10 +10,9 @@ import { log } from '@/platform/logger';
 import { useDbStore } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 import { OverlayApp } from './overlay/App';
-import { ensurePageStyles, removePageStyles } from './page-styles';
 import { RailApp } from './rail/App';
 import { SidebarApp } from './sidebar/App';
-import { applyTheme, createSurface, type Surface } from './surface-host';
+import { applyTheme, createSurface } from './surface-host';
 import { observeTheme, resolveTheme } from './theme';
 
 let booted = false;
@@ -31,57 +29,21 @@ async function waitForBody(): Promise<void> {
   });
 }
 
-function dockPadding(dock: SidebarDock): string {
-  return dock === 'nav' ? '6px 8px' : '6px 8px 4px';
-}
-
-function mountSidebar(surface: Surface): boolean {
-  const mount = getSidebarMount();
-  if (!mount) return false;
-
-  const { parent, after, dock } = mount;
-  const host = surface.host;
-  const desired = after ? after.nextElementSibling : parent.firstElementChild;
-  if (after !== host && (host.parentElement !== parent || host !== desired)) {
-    if (after && after.parentNode === parent) after.after(host);
-    else parent.prepend(host);
-  }
-
-  host.dataset.axDock = dock;
-  host.style.padding = dockPadding(dock);
-  return true;
-}
-
-async function waitForSidebar(surface: Surface, timeoutMs = 30_000): Promise<boolean> {
-  // Injecting into ChatGPT's React-managed sidebar before hydration finishes
-  // triggers hydration warnings. Wait for load plus a short settle window.
-  if (document.readyState !== 'complete') {
-    await new Promise<void>((resolve) => {
-      window.addEventListener('load', () => resolve(), { once: true });
-    });
-  }
-  await new Promise((resolve) => setTimeout(resolve, 750));
-
-  const started = performance.now();
-  while (performance.now() - started < timeoutMs) {
-    if (mountSidebar(surface)) return true;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  return mountSidebar(surface);
-}
-
 export async function boot(): Promise<void> {
   if (booted) return;
   booted = true;
 
   try {
     await waitForBody();
-    ensurePageStyles();
 
-    const surfaces = [createSurface('sidebar'), createSurface('rail'), createSurface('overlay')] as const;
+    const surfaces = [
+      createSurface('sidebar'),
+      createSurface('rail'),
+      createSurface('overlay'),
+    ] as const;
     const [sidebar, rail, overlay] = surfaces;
 
-    document.documentElement.append(overlay.host, rail.host);
+    document.documentElement.append(sidebar.host, rail.host, overlay.host);
 
     sidebar.reactRoot.render(
       <StrictMode>
@@ -102,11 +64,6 @@ export async function boot(): Promise<void> {
         <OverlayApp />
       </StrictMode>,
     );
-
-    const mounted = await waitForSidebar(sidebar);
-    if (!mounted) {
-      log.warn('ChatGPT sidebar was not found; Anexo sidebar stays detached');
-    }
 
     try {
       const db = await fetchDbSnapshot();
@@ -148,10 +105,6 @@ export async function boot(): Promise<void> {
       setLocale(db.settings.locale);
     });
 
-    const unsubscribeNav = onLocationChange(() => {
-      mountSidebar(sidebar);
-    });
-
     const onRuntimeMessage = (message: unknown) => {
       if (
         message !== null &&
@@ -163,19 +116,11 @@ export async function boot(): Promise<void> {
     };
     browser.runtime.onMessage.addListener(onRuntimeMessage);
 
-    const reattach = window.setInterval(() => {
-      if (document.hidden) return;
-      mountSidebar(sidebar);
-    }, 1000);
-
     const cleanup = () => {
-      window.clearInterval(reattach);
-      unsubscribeNav();
       unsubscribeDb();
       unsubscribeStore();
       disposeTheme();
       browser.runtime.onMessage.removeListener(onRuntimeMessage);
-      removePageStyles();
       for (const surface of surfaces) surface.destroy();
     };
 

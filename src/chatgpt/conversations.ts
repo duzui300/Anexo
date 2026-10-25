@@ -6,7 +6,7 @@ import type {
   ConversationSummary,
   ProjectSummary,
 } from '@/types/chatgpt';
-import { chatGptJson } from './client';
+import { ChatGptApiError, chatGptFetch, chatGptJson } from './client';
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {};
@@ -217,6 +217,18 @@ export async function searchConversations(
 export async function getConversation(id: string): Promise<ConversationDetail | null> {
   const data = await chatGptJson<unknown>(`/conversation/${encodeURIComponent(id)}`);
   return normalizeConversationDetail(data);
+}
+
+/** Permanently delete a conversation from the user's ChatGPT account. */
+export async function deleteConversation(id: string): Promise<void> {
+  try {
+    // ChatGPT's web client uses /conversation/id/{id}; the shorter path answers 405.
+    await chatGptFetch(`/conversation/id/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  } catch (error) {
+    // A 404 means the conversation is already gone, which is the desired state.
+    if (error instanceof ChatGptApiError && error.status === 404) return;
+    throw error;
+  }
 }
 
 export interface ConversationPatch {
