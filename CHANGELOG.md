@@ -4,12 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.1] - 2026-10-25
 
 ### Added
 
 - The right rail now closes when you click anywhere outside it with the primary button; clicks
   inside the rail (including its tabs, panel, and footer) keep it open.
+- Folder drag-and-drop now supports sibling reordering with before/after insertion indicators,
+  in addition to nesting and dropping to the top level.
+- Bulk export selected conversations to a ZIP containing Markdown and self-contained HTML files
+  plus a README. Individual Markdown/HTML export remains available from each row.
 
 ### Changed
 
@@ -28,6 +32,8 @@ All notable changes to this project are documented here. The format follows
   the rewritten draft lands back in the editor for review. Setup errors link to the AI options.
 - Removed the now-obsolete "Replace native history list" setting row; the native list is always
   kept.
+- Shortened the popup's quick-access labels and the minimap's prompt-view label so they fit at the
+  default widths without wrapping or truncating.
 
 - Redesigned the injected sidebar, right rail, overlay, Command Center, optimizer, prompt palette,
   side chat, and popup/welcome/options/lab pages in a restrained natural-organic style: warm cream
@@ -69,18 +75,6 @@ All notable changes to this project are documented here. The format follows
   `:root`, `:host`, and `.ax-root`, so dark mode matches the light layout.
 - Primary and danger button labels inside shadow roots inherited the body text color instead of
   their variant color; text now stays readable on filled buttons.
-
-## [0.3.1] - 2026-10-24
-
-### Added
-
-- Folder drag-and-drop now supports sibling reordering with before/after insertion indicators,
-  in addition to nesting and dropping to the top level.
-- Bulk export selected conversations to a ZIP containing Markdown and self-contained HTML files
-  plus a README. Individual Markdown/HTML export remains available from each row.
-
-### Fixed
-
 - The ChatGPT sidebar can overflow the viewport when the Anexo panel and the native tool rows are
   both tall. The native nav is now scrollable and the Anexo panel body has a visible scrollbar, so
   the mouse wheel reaches everything below the panel.

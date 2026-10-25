@@ -112,7 +112,7 @@ function Popup() {
             <div className="ax-popup__section-title">{t('popup.quickAccess')}</div>
             <div className="ax-popup__tiles">
               <div className="ax-popup__tile">
-                <span className="ax-popup__tile-label">{t('settings.sidebar')}</span>
+                <span className="ax-popup__tile-label">{t('popup.organizer')}</span>
                 <Toggle
                   label={t('settings.sidebar')}
                   checked={features.sidebar}
@@ -128,7 +128,7 @@ function Popup() {
                 />
               </div>
               <div className="ax-popup__tile">
-                <span className="ax-popup__tile-label">{t('settings.timestamps')}</span>
+                <span className="ax-popup__tile-label">{t('popup.timestamps')}</span>
                 <Toggle
                   label={t('settings.timestamps')}
                   checked={features.timestamps}

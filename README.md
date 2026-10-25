@@ -1,62 +1,92 @@
 # Anexo
 
-A local-first, open-source companion for ChatGPT: folders, bookmarks, notes, a minimap, exports,
-and optional BYOK AI. No account, no subscription, no usage limits, no telemetry.
+A local-first, open-source ChatGPT companion for Chrome. Organize conversations into folders, keep
+bookmarks and notes, navigate long threads with a minimap, export your work, and bring your own AI —
+without an account, subscription, or telemetry.
 
 > Anexo is an independent project. It is not affiliated with OpenAI or any other provider.
 
-## Status
+## Screenshots
 
-**0.3.1 fixes ChatGPT history sync and ships the organizer, export, prompt library, and BYOK AI
-features.**
+### Conversation organizer
 
-Working now:
+A leaf button sits below ChatGPT's Share control and opens the organizer as a floating drawer. The
+drawer closes on an outside click or Escape, and ChatGPT's own sidebar stays untouched.
 
-- The interface uses a warm natural-organic paper theme in light and dark, with serif headings,
-  sage interaction states, organic shapes, and a local paper texture.
-- The extension loads unpacked, injects the sidebar, right rail and overlay, persists settings
-  through a background single-writer database, and ships the Control Center, popup, welcome flow and
-  options page.
-- The sidebar organizer supports nested folders and colors, rename/delete/subfolders, drag-to-nest
-  and sibling reordering, Unfiled and All chats views, local search, star filters, time buckets,
-  infinite scroll, row actions, a collapsible layout, bulk selection, and Markdown/HTML/ZIP export.
-- The native sidebar scrolls when the Anexo panel and ChatGPT's own rows exceed the viewport.
-- History and Side Chat use the ChatGPT backend with the session bearer token. The token is kept in
-  content-script memory only; it is never written to storage or exposed to the page.
-- The right rail provides a working minimap, bookmarks, notes, Side Chat, and AI follow-ups.
-- The prompt library stores local prompts, supports the `//` palette, JSON import/export, and
-  click-to-insert.
-- BYOK AI runs entirely through the background worker: the prompt optimizer, Side Chat, and
-  follow-up suggestions work with any OpenAI-compatible endpoint, including reasoning-effort and
-  thinking-budget controls. API keys stay in extension-only storage.
+![Anexo conversation organizer in light mode](docs/images/organizer-light.png)
 
-Still missing: PDF export, inline message decorations (timestamps/bookmark buttons on each turn),
-CSS-highlight note anchoring, and native ChatGPT tool grouping. See [docs/parity.md](docs/parity.md).
+### Right rail
+
+A floating tool tray keeps the minimap, bookmarks, notes, Side Chat, and follow-ups within reach. It
+keeps its vertical dock when closed and expands into a horizontal tab bar when open.
+
+![Anexo minimap in the floating right rail, dark mode](docs/images/right-rail-dark.png)
+
+### Control Center
+
+Workspace, conversation tools, appearance, privacy, and AI settings live in one two-column ledger.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/command-center-light.png" alt="Anexo Control Center in light mode"></td>
+    <td width="50%"><img src="docs/images/command-center-dark.png" alt="Anexo Control Center in dark mode"></td>
+  </tr>
+  <tr>
+    <td align="center">Light</td>
+    <td align="center">Dark</td>
+  </tr>
+</table>
+
+### Popup
+
+Quick access to the organizer, right panel, timestamps, and the Control Center.
+
+<p align="center">
+  <img src="docs/images/popup-light.png" width="340" alt="Anexo popup">
+</p>
 
 ## Features
 
-- **Sidebar organizer** — nested folders, colors, stars, time buckets, local search, row actions,
-  drag-to-nest and reorder, bulk actions, and a collapsible layout.
-- **Right rail** — minimap with search and jump-to-message, bookmarks, notes with anchors, Side Chat
-  grounded in the current conversation, and follow-up suggestions (AI or local heuristic).
-- **Prompt library** — local prompts, a `//` composer trigger, JSON import/export, and insert into
-  the composer.
+- **Conversation organizer** — nested folders with colors, drag-to-nest and sibling reordering,
+  local search, star filters, time buckets, infinite scroll, bulk selection, and
+  Markdown/HTML/ZIP export.
+- **Real ChatGPT actions** — deleting a conversation in Anexo deletes it from ChatGPT, then clears
+  its local folder assignment, bookmarks, and notes. A new chat started from a folder is filed there
+  as soon as ChatGPT assigns the real conversation id.
+- **Right rail** — minimap with search and jump-to-message, bookmarks, anchored notes, Side Chat
+  grounded in the current conversation, and follow-up suggestions (local heuristic or BYOK AI).
+- **Prompt library** — local prompts, a `//` composer trigger, JSON import/export, and click-to-insert.
+  New prompts can be polished by the configured AI provider before saving, and the composer's polish
+  chip appears only while you are writing.
 - **Exports** — Markdown and self-contained HTML for any conversation, plus a bulk ZIP with both
   formats for selected conversations.
-- **ChatGPT history** — live list, search and actions using the user's own ChatGPT session, with the
-  short-lived bearer token kept in memory.
-- **BYOK AI** — OpenAI-compatible base URL/model presets, utility model, reasoning effort
-  (`none`/`low`/`medium`/`high`/`max`), thinking budget, temperature, output limit, streaming, and
-  connection testing. The API key never reaches the ChatGPT page.
-- **Planned** — PDF export, inline message decorations, and CSS-highlight note anchoring.
+- **BYOK AI** — any OpenAI-compatible endpoint, with presets for OpenAI, Anthropic, OpenRouter,
+  Groq, Ollama, and LM Studio. Reasoning effort, thinking budget, temperature, output limit,
+  streaming, and connection testing are available. The API key stays in extension-only storage.
+- **ChatGPT history** — uses your existing ChatGPT session. The short-lived bearer token is kept in
+  content-script memory and never written to storage or exposed to the page.
+
+Still missing: PDF export, inline timestamp/bookmark decorations on each turn, CSS-highlight note
+anchoring, and native ChatGPT tool grouping. See [docs/parity.md](docs/parity.md).
 
 ## Privacy
 
 Everything Anexo stores lives in `chrome.storage.local` on your device. Anexo has no server and
 sends no analytics. Requests to ChatGPT use your existing ChatGPT session. AI requests go directly
-from the extension background to the provider you configure. See [PRIVACY.md](PRIVACY.md).
+from the extension background to the provider you configure. Content scripts never see API keys.
+See [PRIVACY.md](PRIVACY.md).
 
-## Install (development)
+## Install
+
+### From a release
+
+1. Download the latest `anexo-<version>-chrome.zip` from
+   [Releases](https://github.com/duzui300/Anexo/releases/latest).
+2. Unzip it.
+3. Open `chrome://extensions`, enable **Developer mode**, and choose **Load unpacked** for the unzipped
+   folder.
+
+### From source
 
 ```bash
 npm install
