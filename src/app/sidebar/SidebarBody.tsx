@@ -1,16 +1,27 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { FolderPlus, Search, Star, X } from 'lucide-react';
 import { onLocationChange } from '@/chatgpt/navigation';
 import { newId } from '@/domain/id';
-import { FOLDER_COLORS } from '@/domain/folder-colors';
+import { FOLDER_COLORS, folderColor } from '@/domain/folder-colors';
 import { folderDescendantIds, nextFolderOrder } from '@/domain/folder-tree';
-import { t } from '@/i18n';
+import { t, type MessageKey } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { conversationItems, useConversationIndex } from '@/features/conversations/hooks';
 import { useDebouncedValue } from '@/features/conversations/use-debounced-value';
 import { ConversationSection } from './ConversationSection';
 import { FolderSection, type FolderSelection } from './FolderSection';
+
+const COLOR_NAME_KEYS: Record<(typeof FOLDER_COLORS)[number], MessageKey> = {
+  '#6b4f3a': 'sidebar.colorBark',
+  '#8b9d77': 'sidebar.colorSage',
+  '#b08968': 'sidebar.colorClay',
+  '#a65b45': 'sidebar.colorTerracotta',
+  '#667a55': 'sidebar.colorMoss',
+  '#c9a26b': 'sidebar.colorSand',
+  '#7a6a58': 'sidebar.colorStone',
+  '#9e8c6a': 'sidebar.colorWheat',
+};
 
 export function SidebarBody({ open }: { open: boolean }) {
   const db = useDbStore((state) => state.db);
@@ -21,6 +32,7 @@ export function SidebarBody({ open }: { open: boolean }) {
   const [starredOnly, setStarredOnly] = useState(false);
   const [folderForm, setFolderForm] = useState<{ parentId: string | null } | null>(null);
   const [folderName, setFolderName] = useState('');
+  const [folderColorDraft, setFolderColorDraft] = useState<string>(FOLDER_COLORS[0]);
   const [creating, setCreating] = useState(false);
 
   const index = useConversationIndex(true);
@@ -66,6 +78,11 @@ export function SidebarBody({ open }: { open: boolean }) {
   const openFolderForm = (parentId: string | null) => {
     setFolderForm({ parentId });
     setFolderName('');
+    const inherited =
+      parentId && db.folders[parentId] ? folderColor(db.folders[parentId].color) : FOLDER_COLORS[0];
+    setFolderColorDraft(
+      (FOLDER_COLORS as readonly string[]).includes(inherited) ? inherited : FOLDER_COLORS[0],
+    );
   };
 
   const createFolder = async () => {
@@ -78,7 +95,7 @@ export function SidebarBody({ open }: { open: boolean }) {
     const folder = {
       id: newId('folder'),
       name,
-      color: FOLDER_COLORS[0],
+      color: folderColorDraft,
       parentId,
       order: nextFolderOrder(db.folders, parentId),
       createdAt: now,
@@ -171,6 +188,24 @@ export function SidebarBody({ open }: { open: boolean }) {
               }
             }}
           />
+          <div className="ax-folder-form__colors">
+            <span className="ax-folder-form__label">{t('sidebar.folderColor')}</span>
+            <div className="ax-folder-swatches" role="group" aria-label={t('sidebar.folderColor')}>
+              {FOLDER_COLORS.map((color) => (
+                <button
+                  key={color}
+                  type="button"
+                  className="ax-folder-swatch"
+                  style={{ '--swatch': color } as CSSProperties}
+                  data-selected={folderColorDraft === color}
+                  aria-pressed={folderColorDraft === color}
+                  aria-label={t(COLOR_NAME_KEYS[color])}
+                  title={t(COLOR_NAME_KEYS[color])}
+                  onClick={() => setFolderColorDraft(color)}
+                />
+              ))}
+            </div>
+          </div>
           <div className="ax-inline">
             <button
               type="submit"

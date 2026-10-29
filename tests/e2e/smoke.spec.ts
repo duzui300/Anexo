@@ -315,9 +315,18 @@ test('lists conversations and assigns them to a folder', async () => {
 
   await sidebar.locator('.ax-sidebar__new').click();
   await sidebar.locator('.ax-folder-form input').fill('QA Folder');
+  await expect(sidebar.locator('.ax-folder-form .ax-folder-swatch')).toHaveCount(8);
+  await sidebar.locator('.ax-folder-form').getByRole('button', { name: 'Clay' }).click();
+  await expect(
+    sidebar.locator('.ax-folder-form').getByRole('button', { name: 'Clay' }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await sidebar.locator('.ax-folder-form button[type="submit"]').click();
   const folderRow = sidebar.locator('.ax-folder-row').filter({ hasText: 'QA Folder' });
   await expect(folderRow).toBeVisible();
+  await expect(folderRow.locator('.ax-folder-dot')).toHaveCSS(
+    'background-color',
+    'rgb(176, 137, 104)',
+  );
 
   await sidebar.locator('.ax-folder-row').filter({ hasText: 'All chats' }).click();
   const firstRow = sidebar.locator('.ax-conv-row').first();

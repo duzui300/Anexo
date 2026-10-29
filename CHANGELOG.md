@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] - 2026-10-29
+
+### Added
+
+- The new-folder form now includes an eight-color palette, so a folder's icon color can be chosen
+  when it is created instead of always starting with the default bark tone. Subfolders start with
+  their parent's color.
+
 ## [0.3.1] - 2026-10-25
 
 ### Added

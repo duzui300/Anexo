@@ -47,9 +47,9 @@ Quick access to the organizer, right panel, timestamps, and the Control Center.
 
 ## Features
 
-- **Conversation organizer** — nested folders with colors, drag-to-nest and sibling reordering,
-  local search, star filters, time buckets, infinite scroll, bulk selection, and
-  Markdown/HTML/ZIP export.
+- **Conversation organizer** — nested folders with an eight-color palette chosen at creation,
+  drag-to-nest and sibling reordering, local search, star filters, time buckets, infinite scroll,
+  bulk selection, and Markdown/HTML/ZIP export.
 - **Real ChatGPT actions** — deleting a conversation in Anexo deletes it from ChatGPT, then clears
   its local folder assignment, bookmarks, and notes. A new chat started from a folder is filed there
   as soon as ChatGPT assigns the real conversation id.
