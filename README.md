@@ -48,16 +48,24 @@ Quick access to the organizer, right panel, timestamps, and the Control Center.
 ## Features
 
 - **Conversation organizer** — nested folders with an eight-color palette chosen at creation,
-  drag-to-nest and sibling reordering, local search, star filters, time buckets, infinite scroll,
-  bulk selection, and Markdown/HTML/ZIP export.
+  drag-to-nest and sibling reordering, search across all ChatGPT conversations with a local
+  fallback, star filters, time buckets, infinite scroll, bulk selection, and Markdown/HTML/ZIP
+  export.
+- **Quick switch** — `Ctrl/Cmd+Shift+K` opens a keyboard palette for chats, folders, prompts,
+  and commands. It searches the full ChatGPT history, not only the rows already on screen.
 - **Real ChatGPT actions** — deleting a conversation in Anexo deletes it from ChatGPT, then clears
   its local folder assignment, bookmarks, and notes. A new chat started from a folder is filed there
   as soon as ChatGPT assigns the real conversation id.
 - **Right rail** — minimap with search and jump-to-message, bookmarks, anchored notes, Side Chat
   grounded in the current conversation, and follow-up suggestions (local heuristic or BYOK AI).
-- **Prompt library** — local prompts, a `//` composer trigger, JSON import/export, and click-to-insert.
-  New prompts can be polished by the configured AI provider before saving, and the composer's polish
-  chip appears only while you are writing.
+  Each tool hides when its setting is off.
+- **Inline timestamps** — a muted time label on every rendered turn, with the full date in its
+  tooltip. The timestamps setting in the popup and Control Center turns them off.
+- **Selection actions** — selecting text in a reply offers Note, Save prompt, and Copy. Notes keep
+  the selected passage as the anchor; prompts open in the library with the passage prefilled.
+- **Prompt library** — local prompts, a `//` composer trigger, JSON import/export, and
+  click-to-insert. New prompts can be polished by the configured AI provider before saving, and the
+  composer's polish chip appears only while you are writing.
 - **Exports** — Markdown and self-contained HTML for any conversation, plus a bulk ZIP with both
   formats for selected conversations.
 - **BYOK AI** — any OpenAI-compatible endpoint, with presets for OpenAI, Anthropic, OpenRouter,
@@ -66,8 +74,8 @@ Quick access to the organizer, right panel, timestamps, and the Control Center.
 - **ChatGPT history** — uses your existing ChatGPT session. The short-lived bearer token is kept in
   content-script memory and never written to storage or exposed to the page.
 
-Still missing: PDF export, inline timestamp/bookmark decorations on each turn, CSS-highlight note
-anchoring, and native ChatGPT tool grouping. See [docs/parity.md](docs/parity.md).
+Still missing: PDF export, inline bookmark decorations on each turn, CSS-highlight note anchoring,
+and native ChatGPT tool grouping. See [docs/parity.md](docs/parity.md).
 
 ## Privacy
 

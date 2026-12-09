@@ -105,6 +105,7 @@ interface ConversationSectionProps {
   folders: Record<string, Folder>;
   assignments: Record<string, string>;
   bulkEnabled: boolean;
+  exportEnabled: boolean;
 }
 
 export function ConversationSection({
@@ -122,6 +123,7 @@ export function ConversationSection({
   folders,
   assignments,
   bulkEnabled,
+  exportEnabled,
 }: ConversationSectionProps) {
   const patch = useConversationPatch();
   const deleteChat = useConversationDelete();
@@ -193,20 +195,24 @@ export function ConversationSection({
       if (!inside) close();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close();
+      if (event.key !== 'Escape') return;
+      // The organizer also listens for Escape on the document. Consume the
+      // event so closing the row menu does not also close the drawer.
+      event.preventDefault();
+      close();
     };
     const scroller = menuButtonRef.current?.closest('.ax-conv-section');
     scroller?.addEventListener('scroll', close, { passive: true });
     window.addEventListener('scroll', close, { passive: true });
     window.addEventListener('resize', close);
     document.addEventListener('pointerdown', onPointerDown, true);
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     return () => {
       scroller?.removeEventListener('scroll', close);
       window.removeEventListener('scroll', close);
       window.removeEventListener('resize', close);
       document.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
     };
   }, [menuId]);
 
@@ -570,26 +576,30 @@ export function ConversationSection({
                     <button type="button" onClick={() => void copyLink(conversation.id)}>
                       {copiedId === conversation.id ? t('sidebar.copied') : t('sidebar.copyLink')}
                     </button>
-                    <button
-                      type="button"
-                      disabled={exportingId === conversation.id}
-                      onClick={() => void exportConversation(conversation.id, 'md')}
-                    >
-                      <Download size={12} style={{ verticalAlign: 'middle' }} />
-                      {exportingId === conversation.id
-                        ? t('sidebar.exporting')
-                        : t('sidebar.exportMarkdown')}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={exportingId === conversation.id}
-                      onClick={() => void exportConversation(conversation.id, 'html')}
-                    >
-                      <Download size={12} style={{ verticalAlign: 'middle' }} />
-                      {exportingId === conversation.id
-                        ? t('sidebar.exporting')
-                        : t('sidebar.exportHtml')}
-                    </button>
+                    {exportEnabled ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={exportingId === conversation.id}
+                          onClick={() => void exportConversation(conversation.id, 'md')}
+                        >
+                          <Download size={12} style={{ verticalAlign: 'middle' }} />
+                          {exportingId === conversation.id
+                            ? t('sidebar.exporting')
+                            : t('sidebar.exportMarkdown')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={exportingId === conversation.id}
+                          onClick={() => void exportConversation(conversation.id, 'html')}
+                        >
+                          <Download size={12} style={{ verticalAlign: 'middle' }} />
+                          {exportingId === conversation.id
+                            ? t('sidebar.exporting')
+                            : t('sidebar.exportHtml')}
+                        </button>
+                      </>
+                    ) : null}
                     <button
                       type="button"
                       onClick={() => {
@@ -660,14 +670,16 @@ export function ConversationSection({
             </button>
           </div>
           <div className="ax-bulk-bar__actions">
-            <button
-              type="button"
-              className="ax-btn ax-btn--primary"
-              disabled={selectedIds.size === 0 || bulkExporting}
-              onClick={() => void bulkExport()}
-            >
-              {bulkExporting ? t('sidebar.bulkExporting') : t('sidebar.bulkExport')}
-            </button>
+            {exportEnabled ? (
+              <button
+                type="button"
+                className="ax-btn ax-btn--primary"
+                disabled={selectedIds.size === 0 || bulkExporting}
+                onClick={() => void bulkExport()}
+              >
+                {bulkExporting ? t('sidebar.bulkExporting') : t('sidebar.bulkExport')}
+              </button>
+            ) : null}
             <button
               type="button"
               className="ax-btn"

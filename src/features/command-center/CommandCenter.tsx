@@ -78,6 +78,10 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
   const initialSection = useUiStore((state) => state.commandCenterSection);
   const [section, setSection] = useState<Section>(initialSection);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSection(initialSection);
+  }, [initialSection]);
   const [confirmReset, setConfirmReset] = useState(false);
   const [bytes, setBytes] = useState<number | null>(null);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
@@ -87,7 +91,11 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
   const importRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
     closeRef.current?.focus();
+    return () => {
+      if (previous?.isConnected && typeof previous.focus === 'function') previous.focus();
+    };
   }, []);
 
   useEffect(() => {
@@ -390,12 +398,6 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                       checked={settings.features.bulk}
                       onChange={(value) => void patch({ features: { bulk: value } })}
                     />
-                    <ToggleRow
-                      labelKey="settings.nativeTools"
-                      descriptionKey="settings.nativeToolsDesc"
-                      checked={settings.features.nativeTools}
-                      onChange={(value) => void patch({ features: { nativeTools: value } })}
-                    />
                     <SettingRow
                       label={t('settings.followUps')}
                       description={t('settings.followUpsDesc')}
@@ -449,6 +451,7 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                         ref={importRef}
                         type="file"
                         accept="application/json"
+                        tabIndex={-1}
                         className="ax-visually-hidden"
                         onChange={(event) => void onImport(event)}
                       />
@@ -508,6 +511,10 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                 <div className="ax-card">
                   <h3>{t('settings.shortcuts')}</h3>
                   <dl className="ax-kv">
+                    <dt>{t('settings.shortcutQuickSwitch')}</dt>
+                    <dd>
+                      <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd>
+                    </dd>
                     <dt>{t('settings.shortcutCommandCenter')}</dt>
                     <dd>
                       <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>,</kbd>

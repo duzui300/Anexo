@@ -14,7 +14,7 @@ export const en = {
   'common.localOnly': 'Stored on this device only.',
 
   'sidebar.title': 'Anexo',
-  'sidebar.search': 'Search conversations',
+  'sidebar.search': 'Search all conversations',
   'sidebar.newFolder': 'New folder',
   'sidebar.unfiled': 'Unfiled',
   'sidebar.folders': 'Folders',
@@ -199,11 +199,9 @@ export const en = {
   'settings.promptLibrary': 'Prompt library',
   'settings.promptLibraryDesc': 'Enable local prompts and the // palette.',
   'settings.export': 'Export',
-  'settings.exportDesc': 'Enable Markdown, HTML and PDF export.',
+  'settings.exportDesc': 'Enable Markdown and HTML export.',
   'settings.bulk': 'Bulk actions',
   'settings.bulkDesc': 'Enable multi-select archive, delete, move and star.',
-  'settings.nativeTools': 'Group ChatGPT tools',
-  'settings.nativeToolsDesc': 'Collapse native sidebar tools into a ChatGPT Tools section.',
   'settings.followUps': 'Follow-up suggestions',
   'settings.followUpsDesc': 'Heuristic suggestions are local. AI suggestions require BYOK.',
   'settings.followUpsOff': 'Off',
@@ -262,6 +260,7 @@ export const en = {
   'settings.shortcuts': 'Keyboard shortcuts',
   'settings.shortcutCommandCenter': 'Open Command Center',
   'settings.shortcutPalette': 'Open the prompt palette from the composer',
+  'settings.shortcutQuickSwitch': 'Open quick switch',
   'settings.shortcutOptimizer': 'Optimize the current prompt',
 
   'popup.status': 'No account · Local data',
@@ -368,6 +367,27 @@ export const en = {
   'settings.unknown': 'Unknown',
   'settings.unauthorized': 'Sign in to ChatGPT',
   'settings.connectionError': 'Connection failed',
+
+  'palette.title': 'Quick switch',
+  'palette.placeholder': 'Search chats, folders, prompts, or run a command',
+  'palette.actions': 'Actions',
+  'palette.chats': 'Chats',
+  'palette.folders': 'Folders',
+  'palette.prompts': 'Prompts',
+  'palette.empty': 'Nothing matches your search.',
+  'palette.hint': '↑↓ navigate · Enter select · Esc close',
+  'palette.openOrganizer': 'Open conversation organizer',
+  'palette.openSettings': 'Open AI settings',
+  'palette.copyLink': 'Copy current conversation link',
+  'palette.newChat': 'Start a new chat',
+  'palette.noComposer': 'Open a chat before inserting a prompt.',
+  'palette.searching': 'Searching…',
+
+  'selection.title': 'Selection actions',
+  'selection.note': 'Note',
+  'selection.prompt': 'Save prompt',
+  'selection.copy': 'Copy',
+  'selection.promptLabel': 'Saved passage',
 } as const;
 
 export type MessageKey = keyof typeof en;

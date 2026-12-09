@@ -4,6 +4,44 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Quick switch palette on `Ctrl/Cmd+Shift+K` for chats, folders, prompts, and commands.
+- Organizer search now queries ChatGPT across all conversations, with a local title fallback.
+- Inline per-turn timestamps, controlled by the existing timestamps setting in the popup and
+  Control Center.
+- Text selection toolbar with Note, Save prompt, and Copy actions.
+- Feature settings now gate their surfaces: the minimap, bookmarks, notes, and follow-up tabs hide
+  when disabled, and export actions disappear when export is off.
+
+### Changed
+
+- The organizer search placeholder now says "Search all conversations".
+- The extension updates the document language when the locale changes.
+- The right rail falls back to the first enabled tool when the saved tab is disabled.
+
+### Removed
+
+- The native tools grouping and replace-native-history settings. Neither had an implementation.
+
+### Fixed
+
+- Import rejects arbitrary JSON instead of replacing the database with defaults, and the previous
+  database is copied to a backup key before an import or reset.
+- A database write during boot can no longer be overwritten by an older snapshot.
+- Closing a conversation row menu with Escape no longer also closes the organizer.
+- Side Chat clears its thread when the conversation changes, so history no longer crosses chats.
+- The options page watches the database, so Export cannot capture a stale snapshot.
+- A closed organizer no longer refetches the full conversation index on every navigation or open.
+- Inline timestamp decoration no longer uses the custom element registry, which can be null in the
+  content-script context.
+- Folder drag-over only updates state when the drop position changes.
+- Message jump candidates are deduplicated in linear time.
+- The background reads the database once during initialization.
+- The three extension shadow roots share one parsed stylesheet.
+
 ## [0.3.2] - 2026-10-29
 
 ### Added

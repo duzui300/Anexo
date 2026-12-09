@@ -43,12 +43,21 @@ export function RailApp({ host }: { host: HTMLElement }) {
   const settings = useSettings();
   const openCommandCenter = useUiStore((state) => state.openCommandCenter);
   const { railOpen, railTab, railWidth } = settings.ui;
+  const availableTabs = TABS.filter((tab) => {
+    if (tab.id === 'minimap') return settings.features.minimap;
+    if (tab.id === 'bookmarks') return settings.features.bookmarks;
+    if (tab.id === 'notes') return settings.features.notes;
+    if (tab.id === 'followups') return settings.features.followUps !== 'off';
+    return true;
+  });
+  const active = availableTabs.find((tab) => tab.id === railTab) ?? availableTabs[0] ?? null;
+  const hasTools = active !== null;
 
   useEffect(() => {
     host.style.width = railOpen ? `${railWidth}px` : '44px';
     host.dataset.open = String(railOpen);
-    host.style.display = settings.features.rightRail ? '' : 'none';
-  }, [host, railOpen, railWidth, settings.features.rightRail]);
+    host.style.display = settings.features.rightRail && hasTools ? '' : 'none';
+  }, [host, railOpen, railWidth, settings.features.rightRail, hasTools]);
 
   useEffect(() => {
     if (!railOpen) return;
@@ -61,7 +70,7 @@ export function RailApp({ host }: { host: HTMLElement }) {
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [host, railOpen]);
 
-  if (!settings.features.rightRail) return null;
+  if (!settings.features.rightRail || !active) return null;
 
   const selectTab = (tab: RailTab) => {
     const nextOpen = railTab === tab ? !railOpen : true;
@@ -72,8 +81,6 @@ export function RailApp({ host }: { host: HTMLElement }) {
     void updateSettings({ ui: { railOpen: false } }).catch(() => {});
   };
 
-  const active = TABS.find((tab) => tab.id === railTab) ?? TABS[0]!;
-
   return (
     <div className={`ax-rail${railOpen ? ' ax-rail--open' : ''}`}>
       <div
@@ -82,18 +89,18 @@ export function RailApp({ host }: { host: HTMLElement }) {
         aria-orientation={railOpen ? 'horizontal' : 'vertical'}
         aria-label="Anexo tools"
       >
-        {TABS.map((tab) => {
+        {availableTabs.map((tab) => {
           const Icon = tab.icon;
           return (
             <button
               key={tab.id}
               type="button"
               role="tab"
-              aria-selected={railOpen && railTab === tab.id}
+              aria-selected={railOpen && active.id === tab.id}
               aria-label={t(tab.label)}
               title={t(tab.label)}
               className="ax-whisker-tab"
-              data-active={railOpen && railTab === tab.id}
+              data-active={railOpen && active.id === tab.id}
               onClick={() => selectTab(tab.id)}
             >
               <Icon size={15} />
@@ -103,7 +110,7 @@ export function RailApp({ host }: { host: HTMLElement }) {
       </div>
 
       {railOpen ? (
-        <section className="ax-rail__panel" data-tab={railTab} aria-label={t(active.label)}>
+        <section className="ax-rail__panel" data-tab={active.id} aria-label={t(active.label)}>
           <div className="ax-rail__header">
             <span className="ax-rail__title">{t(active.label)}</span>
             <button
@@ -117,7 +124,7 @@ export function RailApp({ host }: { host: HTMLElement }) {
             </button>
           </div>
           <div className="ax-rail__body">
-            <RailBody tab={railTab} />
+            <RailBody tab={active.id} />
           </div>
           <div className="ax-rail__footer">
             <span className="ax-rail__footer-brand">

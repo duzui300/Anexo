@@ -227,6 +227,7 @@ export interface Capabilities {
   sidebar: boolean;
   composer: boolean;
   messageIds: boolean;
+  timestamps: boolean;
   toolbar: boolean;
   streaming: boolean;
   historyApi: boolean;
@@ -235,10 +236,12 @@ export interface Capabilities {
 
 export function probeCapabilities(): Capabilities {
   const messageNodes = getMessageNodes();
+  const hasMessageIds = messageNodes.some((node) => getMessageId(node) !== null);
   return {
     sidebar: getHistoryRoot() !== null,
     composer: getComposer() !== null,
-    messageIds: messageNodes.some((node) => getMessageId(node) !== null),
+    messageIds: hasMessageIds,
+    timestamps: hasMessageIds,
     toolbar:
       document.querySelector(
         '[data-testid*="copy-turn"], .turn-actions, [class*="turn-actions"]',

@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { FolderPlus, Search, Star, X } from 'lucide-react';
-import { onLocationChange } from '@/chatgpt/navigation';
+import { mergeConversationSummaries } from '@/domain/conversation-list';
 import { newId } from '@/domain/id';
 import { FOLDER_COLORS, folderColor } from '@/domain/folder-colors';
 import { folderDescendantIds, nextFolderOrder } from '@/domain/folder-tree';
 import { t, type MessageKey } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
-import { conversationItems, useConversationIndex } from '@/features/conversations/hooks';
+import { useUiStore } from '@/stores/ui-store';
+import {
+  conversationItems,
+  useConversationIndex,
+  useConversationSearch,
+} from '@/features/conversations/hooks';
 import { useDebouncedValue } from '@/features/conversations/use-debounced-value';
 import { ConversationSection } from './ConversationSection';
 import { FolderSection, type FolderSelection } from './FolderSection';
@@ -26,6 +31,7 @@ const COLOR_NAME_KEYS: Record<(typeof FOLDER_COLORS)[number], MessageKey> = {
 export function SidebarBody({ open }: { open: boolean }) {
   const db = useDbStore((state) => state.db);
   const settings = useSettings();
+  const organizerRequest = useUiStore((state) => state.organizerRequest);
   const [search, setSearch] = useState('');
   const query = useDebouncedValue(search.trim(), 220);
   const [selected, setSelected] = useState<FolderSelection>('all');
@@ -35,23 +41,30 @@ export function SidebarBody({ open }: { open: boolean }) {
   const [folderColorDraft, setFolderColorDraft] = useState<string>(FOLDER_COLORS[0]);
   const [creating, setCreating] = useState(false);
 
-  const index = useConversationIndex(true);
-  const items = conversationItems(index.data);
+  const index = useConversationIndex(open);
+  const items = useMemo(() => conversationItems(index.data), [index.data]);
   const total = index.data?.pages[0]?.total ?? null;
-  const { refetch } = index;
+  const serverSearch = useConversationSearch(open ? query : '');
+  const searchItems = useMemo(() => conversationItems(serverSearch.data), [serverSearch.data]);
+  const localMatches = useMemo(() => {
+    const needle = query.toLowerCase();
+    if (!needle) return items;
+    return items.filter((conversation) => conversation.title.toLowerCase().includes(needle));
+  }, [items, query]);
+  const sourceItems = useMemo(
+    () => (query ? mergeConversationSummaries(searchItems, localMatches) : items),
+    [items, localMatches, query, searchItems],
+  );
+  const knownConversationIds = useMemo(() => items.map((item) => item.id), [items]);
 
   useEffect(() => {
     if (selected === 'all' || selected === 'unfiled') return;
     if (!db.folders[selected]) setSelected('all');
   }, [db.folders, selected]);
 
-  useEffect(() => onLocationChange(() => void refetch()), [refetch]);
-
-  // The panel stays mounted while closed so pending folder assignments keep
-  // working; refresh the list whenever it is opened again.
   useEffect(() => {
-    if (open) void refetch();
-  }, [open, refetch]);
+    if (organizerRequest) setSelected(organizerRequest.folderId);
+  }, [organizerRequest]);
 
   const selectedSet = useMemo(() => {
     if (selected === 'all' || selected === 'unfiled') return null;
@@ -59,16 +72,14 @@ export function SidebarBody({ open }: { open: boolean }) {
   }, [db.folders, selected]);
 
   const filtered = useMemo(() => {
-    const needle = query.toLowerCase();
-    return items.filter((conversation) => {
+    return sourceItems.filter((conversation) => {
       if (starredOnly && !conversation.isStarred) return false;
-      if (needle && !conversation.title.toLowerCase().includes(needle)) return false;
       if (selected === 'all') return true;
       const assigned = db.conversationFolders[conversation.id] ?? null;
       if (selected === 'unfiled') return assigned === null;
       return assigned !== null && selectedSet?.has(assigned) === true;
     });
-  }, [items, query, starredOnly, selected, selectedSet, db.conversationFolders]);
+  }, [sourceItems, starredOnly, selected, selectedSet, db.conversationFolders]);
 
   const unfiledCount = useMemo(
     () => items.filter((item) => !db.conversationFolders[item.id]).length,
@@ -114,8 +125,25 @@ export function SidebarBody({ open }: { open: boolean }) {
   };
 
   const parentName = folderForm?.parentId ? db.folders[folderForm.parentId]?.name : null;
+  const searchTotal = serverSearch.data?.pages[0]?.total ?? null;
   const viewTotal =
-    query || starredOnly || selected !== 'all' ? filtered.length : (total ?? filtered.length);
+    starredOnly || selected !== 'all'
+      ? filtered.length
+      : query
+        ? Math.max(searchTotal ?? 0, filtered.length)
+        : (total ?? filtered.length);
+  const loading = query ? serverSearch.isPending : index.isPending;
+  const error = query ? serverSearch.error : index.error;
+  const hasNextPage = query ? serverSearch.hasNextPage : index.hasNextPage;
+  const isFetchingNextPage = query ? serverSearch.isFetchingNextPage : index.isFetchingNextPage;
+  const loadMore = () => {
+    if (query) void serverSearch.fetchNextPage();
+    else void index.fetchNextPage();
+  };
+  const retry = () => {
+    if (query) void serverSearch.refetch();
+    else void index.refetch();
+  };
 
   return (
     <>
@@ -177,6 +205,7 @@ export function SidebarBody({ open }: { open: boolean }) {
             className="ax-input"
             value={folderName}
             autoFocus
+            maxLength={120}
             aria-label={t('sidebar.folderName')}
             placeholder={t('sidebar.folderName')}
             onChange={(event) => setFolderName(event.target.value)}
@@ -240,18 +269,19 @@ export function SidebarBody({ open }: { open: boolean }) {
         <ConversationSection
           items={filtered}
           total={viewTotal}
-          loading={index.isPending}
-          error={index.error}
-          hasNextPage={index.hasNextPage}
-          isFetchingNextPage={index.isFetchingNextPage}
-          onLoadMore={() => void index.fetchNextPage()}
-          onRetry={() => void index.refetch()}
+          loading={loading}
+          error={error}
+          hasNextPage={hasNextPage}
+          isFetchingNextPage={isFetchingNextPage}
+          onLoadMore={loadMore}
+          onRetry={retry}
           searchQuery={query}
           selected={selected}
-          knownConversationIds={items.map((item) => item.id)}
+          knownConversationIds={knownConversationIds}
           folders={db.folders}
           assignments={db.conversationFolders}
           bulkEnabled={settings.features.bulk}
+          exportEnabled={settings.features.export}
         />
       </div>
     </>

@@ -18,15 +18,15 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
-async function readStored(): Promise<AnexoDb> {
+async function readStored(): Promise<{ db: AnexoDb; existed: boolean }> {
   const stored = await browser.storage.local.get(DB_KEY);
   const raw = stored[DB_KEY];
   try {
-    return normalizeDb(raw) ?? createDefaultDb();
+    return { db: normalizeDb(raw) ?? createDefaultDb(), existed: raw !== undefined };
   } catch (error) {
     log.error('Stored Anexo data could not be read; preserving a backup and starting clean', error);
     await backupRaw(raw);
-    return createDefaultDb();
+    return { db: createDefaultDb(), existed: raw !== undefined };
   }
 }
 
@@ -51,9 +51,8 @@ async function pruneBackups(): Promise<void> {
 
 export async function initDb(): Promise<AnexoDb> {
   return enqueue(async () => {
-    const db = await readStored();
-    const stored = await browser.storage.local.get(DB_KEY);
-    if (stored[DB_KEY] === undefined) {
+    const { db, existed } = await readStored();
+    if (!existed) {
       await browser.storage.local.set({ [DB_KEY]: db });
     }
     cached = db;
@@ -68,7 +67,10 @@ export async function getDb(): Promise<AnexoDb> {
 
 export async function dispatchCommand(command: DbCommand): Promise<AnexoDb> {
   return enqueue(async () => {
-    const current = cached ?? (await readStored());
+    const current = cached ?? (await readStored()).db;
+    if (command.kind === 'db/replace' || command.kind === 'db/reset') {
+      await backupRaw(current);
+    }
     const next = applyCommand(current, command);
     next.revision = current.revision + 1;
     next.updatedAt = Date.now();

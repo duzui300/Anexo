@@ -10,6 +10,7 @@ import { newId } from '@/domain/id';
 import { t } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
+import { useUiStore } from '@/stores/ui-store';
 
 interface ImportedPrompt {
   label?: unknown;
@@ -48,6 +49,8 @@ export function PromptLibrary() {
   const [error, setError] = useState<string | null>(null);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
+  const promptDraft = useUiStore((state) => state.promptDraft);
+  const closePromptDraft = useUiStore((state) => state.closePromptDraft);
   const {
     text: aiText,
     status: aiStatus,
@@ -69,6 +72,15 @@ export function PromptLibrary() {
     }
     resetAi();
   }, [aiStatus, aiText, resetAi]);
+
+  useEffect(() => {
+    if (!promptDraft) return;
+    setLabel(promptDraft.label);
+    setContent(promptDraft.content);
+    setEditingId(null);
+    setError(null);
+    closePromptDraft();
+  }, [closePromptDraft, promptDraft]);
 
   const optimize = () => {
     const draft = content.trim();
@@ -103,8 +115,8 @@ export function PromptLibrary() {
   };
 
   const save = async () => {
-    const nextLabel = label.trim();
-    const nextContent = content.trim();
+    const nextLabel = label.trim().slice(0, 128);
+    const nextContent = content.trim().slice(0, 20_000);
     if (!nextLabel || !nextContent) return;
 
     try {

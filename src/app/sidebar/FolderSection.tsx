@@ -60,6 +60,7 @@ function RenameInput({
       className="ax-input ax-folder-rename"
       value={draft}
       autoFocus
+      maxLength={120}
       aria-label={t('sidebar.rename')}
       onChange={(event) => setDraft(event.target.value)}
       onKeyDown={onKeyDown}
@@ -429,7 +430,12 @@ export function FolderSection({
               onNewSubfolder={() => onNewSubfolder(folder.id)}
               onDragStart={() => setDragId(folder.id)}
               onDragOver={(position) => {
-                if (dragId && dragId !== folder.id) setOver({ id: folder.id, position });
+                if (!dragId || dragId === folder.id) return;
+                setOver((current) =>
+                  current?.id === folder.id && current.position === position
+                    ? current
+                    : { id: folder.id, position },
+                );
               }}
               onDrop={(position) => void dropInto(dragId, folder, position)}
               onDragEnd={endDrag}
@@ -448,10 +454,9 @@ export function FolderSection({
             className="ax-folder-dropzone"
             data-active={dragId !== null && over === null}
             onDragOver={(event) => {
-              if (dragId) {
-                event.preventDefault();
-                setOver(null);
-              }
+              if (!dragId) return;
+              event.preventDefault();
+              setOver((current) => (current === null ? current : null));
             }}
             onDrop={(event) => {
               event.preventDefault();

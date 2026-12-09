@@ -2,11 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, RotateCcw, Square } from 'lucide-react';
 import { browser } from 'wxt/browser';
 import { useAiStream } from '@/ai/use-ai-stream';
-import {
-  contextToText,
-  getConversationContextForChat,
-  getSelectedText,
-} from '@/chatgpt/context';
+import { contextToText, getConversationContextForChat, getSelectedText } from '@/chatgpt/context';
+import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { t } from '@/i18n';
 import { useSettings } from '@/stores/db-store';
 import { useSideChatStore } from '@/stores/sidechat-store';
@@ -34,9 +31,22 @@ export function SideChatPanel() {
   const clearMessages = useSideChatStore((state) => state.clear);
   const [question, setQuestion] = useState('');
   const [preparing, setPreparing] = useState(false);
+  const conversationId = useCurrentConversationId();
+  const previousConversationId = useRef(conversationId);
   const pendingRef = useRef(false);
   const lastRequestRef = useRef<LastRequest | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const cancel = stream.cancel;
+
+  useEffect(() => {
+    if (previousConversationId.current === conversationId) return;
+    previousConversationId.current = conversationId;
+    clearMessages();
+    lastRequestRef.current = null;
+    pendingRef.current = false;
+    cancel();
+    setQuestion('');
+  }, [cancel, clearMessages, conversationId]);
 
   useEffect(() => {
     if (stream.status === 'done' && pendingRef.current) {

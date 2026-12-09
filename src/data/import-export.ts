@@ -22,10 +22,25 @@ export function parseDbFile(text: string): AnexoDb {
     throw new Error('The selected file is not valid JSON');
   }
 
-  const candidate =
-    parsed !== null && typeof parsed === 'object' && 'db' in parsed
-      ? (parsed as { db: unknown }).db
-      : parsed;
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('The selected file is not an Anexo backup');
+  }
+
+  const record = parsed as Record<string, unknown>;
+  const wrapped = record.app === 'anexo';
+  const candidate = wrapped ? record.db : parsed;
+  const candidateRecord =
+    candidate !== null && typeof candidate === 'object' && !Array.isArray(candidate)
+      ? (candidate as Record<string, unknown>)
+      : null;
+  const looksLikeDb =
+    candidateRecord !== null &&
+    typeof candidateRecord.schemaVersion === 'number' &&
+    ['folders', 'conversationFolders', 'bookmarks', 'notes', 'prompts', 'settings', 'flags'].some(
+      (key) => key in candidateRecord,
+    );
+
+  if (!looksLikeDb) throw new Error('The selected file is not an Anexo backup');
 
   const db = normalizeDb(candidate);
   if (!db) throw new Error('The selected file contains no Anexo data');

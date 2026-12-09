@@ -5,7 +5,7 @@ import { getConversationId } from '@/chatgpt/selectors';
 import { fetchDbSnapshot, watchDb } from '@/data/repository';
 import { conversationQueryClient } from '@/features/conversations/query-client';
 import type { Theme } from '@/data/schema';
-import { setLocale } from '@/i18n';
+import { getLocale, setLocale } from '@/i18n';
 import { log } from '@/platform/logger';
 import { useDbStore } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
@@ -60,15 +60,29 @@ export async function boot(): Promise<void> {
       </StrictMode>,
     );
     overlay.reactRoot.render(
-      <StrictMode>
+      <QueryClientProvider client={conversationQueryClient}>
         <OverlayApp />
-      </StrictMode>,
+      </QueryClientProvider>,
     );
+
+    const applyLocale = () => {
+      for (const surface of surfaces) surface.root.lang = getLocale();
+    };
+
+    const unsubscribeDb = watchDb((db) => {
+      if (db.revision < useDbStore.getState().db.revision) return;
+      useDbStore.getState().setDb(db);
+      setLocale(db.settings.locale);
+      applyLocale();
+    });
 
     try {
       const db = await fetchDbSnapshot();
-      useDbStore.getState().setDb(db);
-      setLocale(db.settings.locale);
+      if (db.revision >= useDbStore.getState().db.revision) {
+        useDbStore.getState().setDb(db);
+        setLocale(db.settings.locale);
+        applyLocale();
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       useDbStore.getState().setError(message);
@@ -100,19 +114,11 @@ export async function boot(): Promise<void> {
       applyVisibility();
     });
 
-    const unsubscribeDb = watchDb((db) => {
-      useDbStore.getState().setDb(db);
-      setLocale(db.settings.locale);
-    });
-
     const onRuntimeMessage = (message: unknown) => {
-      if (
-        message !== null &&
-        typeof message === 'object' &&
-        (message as { type?: unknown }).type === 'ui:openCommandCenter'
-      ) {
-        useUiStore.getState().openCommandCenter();
-      }
+      if (message === null || typeof message !== 'object') return;
+      const type = (message as { type?: unknown }).type;
+      if (type === 'ui:openCommandCenter') useUiStore.getState().openCommandCenter();
+      else if (type === 'ui:openPalette') useUiStore.getState().openPalette();
     };
     browser.runtime.onMessage.addListener(onRuntimeMessage);
 

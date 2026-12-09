@@ -2,15 +2,12 @@
 
 ## Storage keys
 
-| Key | Contents |
-| --- | --- |
-| `anexo:db` | Single user database document |
-| `anexo:cache:index` | Conversation index cache envelope |
-| `anexo:cache:snapshots` | Bounded conversation snapshot metadata |
-| `anexo:cache:minimap` | Bounded outline cache |
-| `anexo:cache:followups` | Bounded suggestion cache |
-| `anexo:bulkJob` | Resumable bulk job state |
-| `anexo:secrets` | AI secrets in extension-origin IndexedDB (not chrome.storage) |
+| Key                         | Contents                                                          |
+| --------------------------- | ----------------------------------------------------------------- |
+| `anexo:db`                  | Single user database document                                     |
+| `anexo:backup:<timestamp>`  | Raw documents preserved before recovery, import, or reset (max 3) |
+| `anexo:sessionKey`          | Session-only AI key when the user chooses that storage mode       |
+| `anexo-secrets` (IndexedDB) | AI keys stored by the extension origin, not chrome.storage        |
 
 No user data or secrets in `chrome.storage.sync`.
 
@@ -37,7 +34,6 @@ type AnexoDb = {
 - `Note`: `{ id, conversationId, messageId?, messageIndex, role, anchorText?, text, conversationTitle?, createdAt, updatedAt, orphaned? }`
 - `Prompt`: `{ id, label, content, source, sourceMessageId?, createdAt, updatedAt }`
 - `InstalledPack`: `{ id, name, slug, version, installedAt }`
-- `BulkJob`: `{ id, action, conversationIds, status, processed, failed[], startedAt, updatedAt }`
 
 There are no tier, plan, quota, or usage-counter fields anywhere.
 
@@ -63,12 +59,13 @@ There are no tier, plan, quota, or usage-counter fields anywhere.
 - Pure migration map keyed by `schemaVersion`.
 - Strict validation for our own DB; tolerant parsing for external ChatGPT responses.
 - Unreadable payloads are preserved in `anexo:backup:<timestamp>` (max 3) before defaults are used.
-- Import validates `schemaVersion` and supports replace or merge with duplicate handling.
+- Import requires an Anexo export marker or a database-shaped document with a numeric schema version. It replaces the whole document, and the previous document is copied to a backup key first. Merge import is not implemented.
 
 ## Caches
 
-- Envelopes `{ version, savedAt, data }`.
-- Snapshot cache stores conversation metadata, not full bodies.
-- LRU by count and approximate bytes; prune automatically under quota pressure.
-- When storage is full: prune caches, warn with a specific message, offer export/cleanup. The
-  extension does not request `unlimitedStorage`.
+Conversation details and minimap rows load through React Query, which keeps an in-memory cache
+with a five-minute garbage-collection window. There are no separate chrome.storage cache keys.
+Snapshot and outline caches described in earlier drafts were never implemented.
+
+When storage is full: prune caches, warn with a specific message, offer export/cleanup. The
+extension does not request `unlimitedStorage`.

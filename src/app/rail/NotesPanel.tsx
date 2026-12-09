@@ -52,13 +52,19 @@ export function NotesPanel() {
   );
 
   const target: NoteTarget | null = useMemo(() => {
-    if (noteTarget && noteTarget.conversationId === conversationId) return noteTarget;
+    if (noteTarget && noteTarget.conversationId === conversationId) {
+      return {
+        ...noteTarget,
+        conversationTitle: noteTarget.conversationTitle?.slice(0, 300) ?? null,
+        anchorText: noteTarget.anchorText?.slice(0, 2_000) ?? null,
+      };
+    }
     if (!conversationId || messages.length === 0) return null;
     const index = messages.length - 1;
     const message = messages[index]!;
     return {
       conversationId,
-      conversationTitle: detail.data?.title ?? null,
+      conversationTitle: detail.data?.title ? detail.data.title.slice(0, 300) : null,
       messageId: message.id || null,
       messageIndex: index,
       role: message.role === 'user' ? 'user' : 'assistant',
@@ -82,7 +88,7 @@ export function NotesPanel() {
   );
 
   const save = async () => {
-    const text = draft.trim();
+    const text = draft.trim().slice(0, 20_000);
     if (!text || !target) return;
     try {
       setError(null);
@@ -110,7 +116,7 @@ export function NotesPanel() {
   };
 
   const saveEdit = async (id: string) => {
-    const text = editText.trim();
+    const text = editText.trim().slice(0, 20_000);
     if (!text) return;
     try {
       setError(null);
@@ -229,6 +235,7 @@ export function NotesPanel() {
                 <textarea
                   className="ax-input ax-note-editor__input"
                   rows={3}
+                  maxLength={20_000}
                   value={editText}
                   onChange={(event) => setEditText(event.target.value)}
                   aria-label={t('rail.notesPlaceholder')}

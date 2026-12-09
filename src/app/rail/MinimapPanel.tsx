@@ -45,6 +45,14 @@ export function MinimapPanel() {
       ),
     [detail.data],
   );
+  const previews = useMemo(
+    () =>
+      messages.map((message) => ({
+        short: preview(message.text),
+        title: preview(message.text, 300),
+      })),
+    [messages],
+  );
   const title = detail.data?.title ?? null;
 
   const bookmarksByKey = useMemo(() => {
@@ -90,7 +98,7 @@ export function MinimapPanel() {
           messageIndex: index,
           role: roleOf(message),
           preview: message.text.slice(0, 500),
-          conversationTitle: title,
+          conversationTitle: title ? title.slice(0, 300) : null,
           createdAt: Date.now(),
         },
       });
@@ -179,7 +187,7 @@ export function MinimapPanel() {
               <button
                 type="button"
                 className="ax-outline-row__main"
-                title={preview(message.text, 300)}
+                title={previews[index]?.title ?? ''}
                 onClick={() =>
                   void jumpToMessage({
                     messageId: message.id,
@@ -191,7 +199,7 @@ export function MinimapPanel() {
                 }
               >
                 <span className="ax-outline-row__index">{index + 1}</span>
-                <span className="ax-outline-row__text">{preview(message.text)}</span>
+                <span className="ax-outline-row__text">{previews[index]?.short ?? ''}</span>
               </button>
               <div className="ax-outline-row__actions">
                 <button

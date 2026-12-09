@@ -30,6 +30,9 @@ Pure logic only:
 - provider URL normalization and error mapping
 - export builders and ZIP filenames
 - schema validation, migrations, corrupt-payload salvage
+- import parsing: wrapper marker, raw database documents, rejected arbitrary JSON
+- palette ranking and conversation-list merging
+- inline timestamp formatting, idempotent decoration, stale cleanup
 
 ## Component tests
 
@@ -48,9 +51,11 @@ Fixtures:
 - `scripts/mock-openai-server.mjs` — SSE provider with `mock-ok`, `mock-optimizer`,
   `mock-followups`, `mock-401`, `mock-429`, `mock-slow`, `mock-abort`
 
-Scenarios: sidebar CRUD and drag-drop, search/star/buckets, timestamps, bookmarks/notes/highlights,
-minimap, bulk 429 pause/stop/retry, prompt palette, exports, settings persistence, onboarding,
-BYOK configuration and streaming, network allowlist, and secret non-exposure.
+Scenarios: sidebar CRUD and drag-drop, search across chats outside the loaded page, quick switch
+commands and navigation, inline timestamps and their toggle, selection actions, feature-gated rail
+tabs and export, bookmarks/notes/highlights, minimap, bulk 429 pause/stop/retry, prompt palette,
+exports, settings persistence, onboarding, BYOK configuration and streaming, network allowlist,
+and secret non-exposure.
 
 ## Mock provider
 

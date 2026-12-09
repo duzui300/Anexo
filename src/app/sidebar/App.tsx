@@ -93,14 +93,18 @@ function useDrawerAnchor(): DrawerAnchor {
 
 export function SidebarApp({ host }: { host: HTMLElement }) {
   const settings = useSettings();
-  const db = useDbStore((state) => state.db);
   const hydrated = useDbStore((state) => state.hydrated);
   const features = settings.features;
   const openCommandCenter = useUiStore((state) => state.openCommandCenter);
+  const organizerRequest = useUiStore((state) => state.organizerRequest);
   const anchor = useDrawerAnchor();
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (organizerRequest) setOpen(true);
+  }, [organizerRequest]);
 
   useEffect(() => {
     host.style.display = features.sidebar ? '' : 'none';
@@ -110,12 +114,13 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
     if (!hydrated) return;
 
     const assignPendingFolder = () => {
-      // Read the URL directly instead of a state snapshot: a pending folder
-      // record can outlive a stale render while ChatGPT navigates.
+      // Read the URL and the folder table at event time instead of from a
+      // render snapshot. A pending record can outlive a stale render, and
+      // reading them here keeps this subscription stable across DB writes.
       const conversationId = getConversationId();
       if (!conversationId) return;
       const folderId = takePendingFolderAssignment(conversationId);
-      if (!folderId || !db.folders[folderId]) return;
+      if (!folderId || !useDbStore.getState().db.folders[folderId]) return;
       void dispatchAndCommit({ kind: 'conversation/move', conversationId, folderId }).catch(
         () => {},
       );
@@ -123,7 +128,7 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
 
     assignPendingFolder();
     return onLocationChange(assignPendingFolder);
-  }, [db.folders, hydrated]);
+  }, [hydrated]);
 
   useEffect(() => {
     if (!open) return;
@@ -137,6 +142,10 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const ui = useUiStore.getState();
+      if (ui.commandCenterOpen || ui.paletteOpen || ui.optimizerOpen || ui.promptPaletteOpen) {
+        return;
+      }
       setOpen(false);
     };
 

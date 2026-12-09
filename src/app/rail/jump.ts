@@ -41,6 +41,18 @@ function escapeAttribute(value: string): string {
     : value.replace(/["\\]/g, '\\$&');
 }
 
+function outermost(elements: HTMLElement[]): HTMLElement[] {
+  const present = new Set(elements);
+  return elements.filter((element) => {
+    let parent = element.parentElement;
+    while (parent) {
+      if (present.has(parent as HTMLElement)) return false;
+      parent = parent.parentElement;
+    }
+    return true;
+  });
+}
+
 function turnElements(): HTMLElement[] {
   const primary = Array.from(
     document.querySelectorAll<HTMLElement>('[data-content-search-turn-key]'),
@@ -49,10 +61,7 @@ function turnElements(): HTMLElement[] {
     primary.length > 0
       ? primary
       : Array.from(document.querySelectorAll<HTMLElement>('[data-turn-key]'));
-  return candidates.filter(
-    (element, index) =>
-      !candidates.some((other, otherIndex) => otherIndex !== index && other.contains(element)),
-  );
+  return outermost(candidates);
 }
 
 /**
@@ -110,10 +119,7 @@ function textCandidates(): TextCandidate[] {
     assistantNodes.length > 0 ? [...userNodes, ...assistantNodes] : turnElements();
   if (elements.length === 0) elements = turnElements();
 
-  const unique = elements.filter(
-    (element, index) =>
-      !elements.some((other, otherIndex) => otherIndex !== index && other.contains(element)),
-  );
+  const unique = outermost(elements);
   unique.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
 
   return unique.map((element) => ({

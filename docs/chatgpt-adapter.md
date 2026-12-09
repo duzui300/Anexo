@@ -30,14 +30,11 @@ reset conversation-scoped services, abort in-flight requests, re-root surfaces, 
 
 ## Observers
 
-One debounced observer per concern:
-
-- sidebar 300 ms
-- rail/current conversation 500 ms
-- turn tools/timestamps 250 ms
-- follow-ups 100 ms
-
-Observers pause when `document.hidden`, ignore Anexo-caused mutations, and reconcile idempotently.
+- Inline timestamps use one debounced `MutationObserver` (250 ms). It pauses scheduling while the
+  document is hidden, and decoration is idempotent.
+- Theme uses a filtered observer on the document element class.
+- The sidebar, rail, and overlay render from React Query and URL events. They do not run their own
+  DOM observers.
 
 ## Backend endpoints
 

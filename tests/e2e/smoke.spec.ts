@@ -59,6 +59,28 @@ async function installRoutes(target: BrowserContext): Promise<void> {
       });
       return;
     }
+    if (url.pathname === '/backend-api/conversations/search') {
+      const query = (url.searchParams.get('query') ?? '').toLowerCase();
+      // The title deliberately does not contain the query. ChatGPT's search
+      // endpoint can match message content, so both Anexo surfaces must keep
+      // server results without re-filtering them by title.
+      const hidden = {
+        id: 'conv-anexo-search-only',
+        title: 'Hidden note-taking chat',
+        create_time: '2026-08-01T09:00:00.000Z',
+        update_time: '2026-08-02T10:30:00.000Z',
+        is_archived: false,
+        is_starred: false,
+        gizmo_id: null,
+      };
+      const items = query === 'quantum' ? [hidden] : [];
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items, total: items.length }),
+      });
+      return;
+    }
     if (
       route.request().method() === 'DELETE' &&
       url.pathname.startsWith('/backend-api/conversation/id/')
@@ -93,6 +115,7 @@ async function installRoutes(target: BrowserContext): Promise<void> {
               message: {
                 id: 'msg-user-1',
                 author: { role: 'user' },
+                create_time: '2026-10-01T09:12:00.000Z',
                 content: { parts: ['How should I design bookmarks that survive DOM changes?'] },
               },
             },
@@ -103,6 +126,7 @@ async function installRoutes(target: BrowserContext): Promise<void> {
               message: {
                 id: 'msg-assistant-1',
                 author: { role: 'assistant' },
+                create_time: '2026-10-01T09:13:00.000Z',
                 content: {
                   parts: [
                     'Anchor to stable identifiers.\n\nStore a conversation ID plus a stable message ID.',
@@ -185,6 +209,14 @@ async function openCommandCenter(page: Page): Promise<void> {
       .click();
   }
   await expect(page.locator('#anexo-overlay-host .ax-command')).toBeVisible();
+}
+
+async function closeCommandCenter(page: Page): Promise<void> {
+  await page
+    .locator('#anexo-overlay-host .ax-command__header')
+    .getByRole('button', { name: 'Close' })
+    .click();
+  await expect(page.locator('#anexo-overlay-host .ax-command')).toBeHidden();
 }
 
 async function setProviderModel(extensionId: string, model: string): Promise<void> {
@@ -307,6 +339,31 @@ test('opens the organizer from the leaf launcher and closes it on an outside cli
   await page.close();
 });
 
+test('does not fetch the conversation index while the organizer is closed', async () => {
+  const page = await context.newPage();
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/backend-api/conversations') requests.push(request.url());
+  });
+
+  await page.goto('https://chatgpt.com/c/conv-anexo-1?theme=dark&clean=1', {
+    waitUntil: 'domcontentloaded',
+  });
+  const launcher = page.locator('#anexo-sidebar-host .ax-sidebar-launcher');
+  await expect(launcher).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(1_000);
+  expect(requests).toHaveLength(0);
+
+  await launcher.click();
+  await expect(page.locator('#anexo-sidebar-host .ax-conv-row__link')).toHaveCount(2, {
+    timeout: 20_000,
+  });
+  expect(requests.length).toBeGreaterThan(0);
+
+  await page.close();
+});
+
 test('lists conversations and assigns them to a folder', async () => {
   const page = await newChatGptPage();
   const sidebar = page.locator('#anexo-sidebar-host');
@@ -342,6 +399,29 @@ test('lists conversations and assigns them to a folder', async () => {
 
   await sidebar.locator('.ax-sidebar__search').fill('zzzz');
   await expect(sidebar.getByText('No conversations match your filters.')).toBeVisible();
+
+  await page.close();
+});
+
+test('searches chats that are outside the loaded page', async () => {
+  const page = await newChatGptPage();
+  const sidebar = page.locator('#anexo-sidebar-host');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(2, { timeout: 20_000 });
+
+  const search = sidebar.locator('.ax-sidebar__search');
+  await search.fill('quantum');
+  await expect(
+    sidebar.locator('.ax-conv-row__link').filter({ hasText: 'Hidden note-taking chat' }),
+  ).toBeVisible();
+
+  // A local title match still appears while the server result is deduplicated by id.
+  await search.fill('Chrome MV3');
+  await expect(
+    sidebar.locator('.ax-conv-row__link').filter({ hasText: 'Chrome MV3 service worker notes' }),
+  ).toBeVisible();
+
+  await search.fill('');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(2);
 
   await page.close();
 });
@@ -407,6 +487,172 @@ test('closes the right rail when clicking elsewhere', async () => {
   await page.locator('.main__header').click();
   await expect(panel).toHaveCount(0, { timeout: 5_000 });
 
+  await page.close();
+});
+
+test('settings toggles remove their tools from the surface', async () => {
+  const page = await newChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('#anexo-rail-host .ax-whisker-tab')).toHaveCount(5);
+
+  await openCommandCenter(page);
+  const settingToggle = (label: string) =>
+    page
+      .locator('#anexo-overlay-host .ax-setting-row')
+      .filter({
+        has: page.locator('.ax-setting-label', { hasText: new RegExp(`^${label}$`) }),
+      })
+      .first()
+      .getByRole('switch');
+
+  await settingToggle('Minimap').click();
+  await expect(page.locator('#anexo-rail-host .ax-whisker-tab')).toHaveCount(4);
+  await expect(page.locator('#anexo-rail-host .ax-whisker-tab[title="Minimap"]')).toHaveCount(0);
+
+  await settingToggle('Bookmarks').click();
+  await expect(page.locator('#anexo-rail-host .ax-whisker-tab')).toHaveCount(3);
+  await settingToggle('Notes').click();
+  await expect(page.locator('#anexo-rail-host .ax-whisker-tab')).toHaveCount(2);
+
+  await settingToggle('Export').click();
+  await closeCommandCenter(page);
+  await openSidebar(page);
+
+  const firstRow = page.locator('#anexo-sidebar-host .ax-conv-row').first();
+  await firstRow.hover();
+  await firstRow.locator('.ax-conv-row__menu-btn').click();
+  const menu = page.locator('#anexo-sidebar-host .ax-conv-menu');
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('button', { name: /Export Markdown/ })).toHaveCount(0);
+  await firstRow.locator('.ax-conv-row__menu-btn').click();
+
+  await openCommandCenter(page);
+  await settingToggle('Export').click();
+  await settingToggle('Notes').click();
+  await settingToggle('Bookmarks').click();
+  await settingToggle('Minimap').click();
+  await expect(page.locator('#anexo-rail-host .ax-whisker-tab')).toHaveCount(5);
+  await closeCommandCenter(page);
+  await openSidebar(page);
+
+  await firstRow.hover();
+  await firstRow.locator('.ax-conv-row__menu-btn').click();
+  await expect(menu.getByRole('button', { name: /Export Markdown/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.close();
+});
+
+test('shows inline timestamps and honors the timestamps toggle', async () => {
+  const page = await newChatGptPage();
+  await expect(page.locator('[data-ax-turn-time]')).toHaveCount(2, { timeout: 20_000 });
+  await expect(page.locator('[data-ax-turn-time] time').first()).toHaveAttribute('datetime');
+
+  await openCommandCenter(page);
+  const row = page
+    .locator('#anexo-overlay-host .ax-setting-row')
+    .filter({ hasText: 'Message timestamps' })
+    .first();
+  const toggle = row.getByRole('switch');
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('[data-ax-turn-time]')).toHaveCount(0);
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('[data-ax-turn-time]')).toHaveCount(2);
+
+  await page.keyboard.press('Escape');
+  await page.close();
+});
+
+test('offers note and prompt actions for a text selection', async () => {
+  const page = await newChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+
+  const paragraph = page.locator('[data-message-id="msg-assistant-1"] .markdown p').first();
+  await paragraph.selectText();
+  const toolbar = page.locator('#anexo-overlay-host .ax-selection-actions');
+  await expect(toolbar).toBeVisible();
+
+  await toolbar.getByRole('button', { name: 'Note' }).click();
+  const notes = page.locator('#anexo-rail-host .ax-notes');
+  await expect(notes).toBeVisible();
+  await expect(notes.locator('.ax-note-editor')).toContainText('Store a conversation ID');
+  await notes.getByRole('button', { name: 'Cancel' }).click();
+
+  await paragraph.selectText();
+  await expect(toolbar).toBeVisible();
+  await toolbar.getByRole('button', { name: 'Save prompt' }).click();
+
+  const library = page.locator('#anexo-overlay-host .ax-prompt-library');
+  await expect(library).toBeVisible();
+  await expect(library.getByPlaceholder(/Write the prompt/)).toHaveValue(/Store a conversation ID/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#anexo-overlay-host .ax-command')).toBeHidden();
+
+  await page.close();
+});
+
+test('opens quick switch from the keyboard and runs a command', async () => {
+  const page = await newChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+
+  await page.keyboard.press('Control+Shift+K');
+  const palette = page.locator('#anexo-overlay-host .ax-palette');
+  await expect(palette).toBeVisible();
+  const input = palette.locator('input');
+  await expect(input).toBeFocused();
+
+  await input.fill('control center');
+  const first = palette.getByRole('option').first();
+  await expect(first).toContainText('Control Center');
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Enter');
+
+  await expect(page.locator('#anexo-overlay-host .ax-command')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#anexo-overlay-host .ax-command')).toBeHidden();
+
+  await page.close();
+});
+
+test('quick switch finds a chat outside the loaded page', async () => {
+  const page = await newChatGptPage();
+  await page.keyboard.press('Control+Shift+K');
+
+  const palette = page.locator('#anexo-overlay-host .ax-palette');
+  await expect(palette).toBeVisible();
+  await palette.locator('input').fill('quantum');
+  await expect(
+    palette.getByRole('option').filter({ hasText: 'Hidden note-taking chat' }),
+  ).toBeVisible();
+  await page.keyboard.press('Enter');
+
+  await expect(page).toHaveURL(/\/c\/conv-anexo-search-only/);
+  await page.close();
+});
+
+test('quick switch opens a folder in the organizer', async () => {
+  const page = await newChatGptPage();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeHidden();
+
+  await page.keyboard.press('Control+Shift+K');
+  const palette = page.locator('#anexo-overlay-host .ax-palette');
+  await expect(palette).toBeVisible();
+  await palette.locator('input').fill('all chats');
+  await expect(
+    palette.getByRole('option').filter({ hasText: 'All chats' }),
+  ).toBeVisible();
+  await page.keyboard.press('Enter');
+
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible();
+  await expect(page.locator('#anexo-sidebar-host .ax-conv-section__head')).toContainText(
+    'All chats',
+  );
   await page.close();
 });
 

@@ -89,7 +89,6 @@ export type AiPreset = z.infer<typeof AiPresetSchema>;
 
 export const FeatureSettingsSchema = z.object({
   sidebar: z.boolean(),
-  replaceNativeHistory: z.boolean(),
   timestamps: z.boolean(),
   rightRail: z.boolean(),
   minimap: z.boolean(),
@@ -99,7 +98,6 @@ export const FeatureSettingsSchema = z.object({
   promptLibrary: z.boolean(),
   export: z.boolean(),
   bulk: z.boolean(),
-  nativeTools: z.boolean(),
   followUps: FollowUpsModeSchema,
   promptOptimizer: z.boolean(),
 });
@@ -110,10 +108,7 @@ export const UiSettingsSchema = z.object({
   railWidth: z.number().int().min(240).max(720),
   railTab: z.enum(['minimap', 'bookmarks', 'notes', 'sideChat', 'followups']),
   minimapDepth: z.enum(['prompts', 'all']),
-  minimapAutoFollow: z.boolean(),
   minimapCodeOnly: z.boolean(),
-  sidebarCollapsed: z.boolean(),
-  sidebarCompact: z.boolean(),
   sidebarShowCounts: z.boolean(),
   collapsedFolderIds: z.array(z.string()),
 });

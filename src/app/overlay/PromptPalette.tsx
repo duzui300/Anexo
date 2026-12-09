@@ -32,6 +32,17 @@ export function PromptPalette() {
 
   useEffect(() => {
     if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      close();
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [close, open]);
+
+  useEffect(() => {
+    if (!open) return;
     const update = () => {
       const composer = getComposer();
       const top = composer?.getBoundingClientRect().top;
@@ -100,11 +111,6 @@ export function PromptPalette() {
             placeholder={t('prompts.palettePlaceholder')}
             aria-label={t('prompts.palettePlaceholder')}
             onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                close();
-                return;
-              }
               if (event.key === 'ArrowDown') {
                 event.preventDefault();
                 setActive((current) => Math.min(items.length - 1, current + 1));

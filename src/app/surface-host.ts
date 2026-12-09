@@ -16,6 +16,27 @@ export interface Surface {
   destroy: () => void;
 }
 
+const SHARED_CSS = `${tokensCss}\n${baseCss}\n${surfaceCss}`;
+let sharedStylesheet: CSSStyleSheet | null | undefined;
+
+/** Parse the Anexo styles once and adopt them in every injected shadow root. */
+function sharedSheet(): CSSStyleSheet | null {
+  if (sharedStylesheet !== undefined) return sharedStylesheet;
+  try {
+    if (typeof CSSStyleSheet === 'undefined' || !('replaceSync' in CSSStyleSheet.prototype)) {
+      sharedStylesheet = null;
+      return null;
+    }
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(SHARED_CSS);
+    sharedStylesheet = sheet;
+    return sheet;
+  } catch {
+    sharedStylesheet = null;
+    return null;
+  }
+}
+
 function applyHostPlacement(host: HTMLDivElement, name: SurfaceName): void {
   if (name === 'rail') {
     Object.assign(host.style, {
@@ -61,14 +82,20 @@ export function createSurface(name: SurfaceName): Surface {
   applyHostPlacement(host, name);
 
   const shadow = host.attachShadow({ mode: 'open' });
-  const style = document.createElement('style');
-  style.textContent = `${tokensCss}\n${baseCss}\n${surfaceCss}`;
+  const sheet = sharedSheet();
+  if (sheet) {
+    shadow.adoptedStyleSheets = [sheet];
+  } else {
+    const style = document.createElement('style');
+    style.textContent = SHARED_CSS;
+    shadow.append(style);
+  }
 
   const root = document.createElement('div');
   root.className = 'ax-root';
   root.dataset.axTheme = 'light';
 
-  shadow.append(style, root);
+  shadow.append(root);
   const reactRoot = createRoot(root);
 
   return {

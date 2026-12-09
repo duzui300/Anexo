@@ -5,7 +5,7 @@ import { browser } from 'wxt/browser';
 import type { ConnectionTestResult } from '@/ai/client';
 import { permissionPattern } from '@/ai/config';
 import { downloadText, exportFileName, parseDbFile, serializeDb } from '@/data/import-export';
-import { dispatchDbCommand, fetchDbSnapshot } from '@/data/repository';
+import { dispatchDbCommand, fetchDbSnapshot, watchDb } from '@/data/repository';
 import type { AnexoDb, AiPreset, AiSettings, ReasoningEffort } from '@/data/schema';
 import { setLocale, t, type MessageKey } from '@/i18n';
 import { request } from '@/platform/messaging';
@@ -73,6 +73,11 @@ function Options() {
   useEffect(() => {
     let live = true;
     let stopTheme = () => {};
+    const unsubscribe = watchDb((next) => {
+      setDb(next);
+      setLocale(next.settings.locale);
+      applyPageTheme(next.settings.theme);
+    });
     void fetchDbSnapshot()
       .then(async (value) => {
         if (!live) return;
@@ -99,6 +104,7 @@ function Options() {
       });
     return () => {
       live = false;
+      unsubscribe();
       stopTheme();
     };
   }, []);
@@ -448,7 +454,11 @@ function Options() {
                     max={2}
                     step={0.1}
                     value={form.temperature}
-                    onChange={(event) => update({ temperature: Number(event.target.value) })}
+                    onChange={(event) =>
+                      update({
+                        temperature: Math.max(0, Math.min(2, Number(event.target.value) || 0)),
+                      })
+                    }
                   />
                 </label>
 
@@ -460,7 +470,14 @@ function Options() {
                     min={1}
                     max={32768}
                     value={form.maxOutputTokens}
-                    onChange={(event) => update({ maxOutputTokens: Number(event.target.value) })}
+                    onChange={(event) =>
+                      update({
+                        maxOutputTokens: Math.max(
+                          1,
+                          Math.min(32_768, Math.floor(Number(event.target.value)) || 1),
+                        ),
+                      })
+                    }
                   />
                 </label>
 

@@ -21,6 +21,11 @@ export function resolveLocale(preference: string): Locale {
 
 export function setLocale(preference: string): Locale {
   activeLocale = resolveLocale(preference);
+  // Extension pages can declare their language. Content scripts must not
+  // overwrite the host page's lang attribute.
+  if (typeof document !== 'undefined' && typeof location !== 'undefined') {
+    if (!/^https?:$/.test(location.protocol)) document.documentElement.lang = activeLocale;
+  }
   return activeLocale;
 }
 
