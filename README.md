@@ -6,6 +6,8 @@ between chats with a full-screen Sessions board, export your work, and bring you
 No Anexo account, subscription, or telemetry.
 
 > Anexo is an independent project. It is not affiliated with OpenAI or any other provider.
+>
+> Looking for Gemini Web support? Check out [Anexo for Gemini](https://github.com/duzui300/Anexo-for-Gemini).
 
 ## Contents
 
@@ -34,9 +36,11 @@ drawer closes on an outside click or Escape, and ChatGPT's own sidebar stays unt
 The full-screen Sessions workspace opens from the organizer header or quick switch. A flat folder
 rail shows full paths and chat counts, cards are grouped by Today, Yesterday, Previous 7 days, and
 Previous 30 days, and every card carries a folder pill for a direct move. Filter by Starred,
-Unfiled, Has notes, or Has bookmarks, search every chat, and select cards for bulk actions.
+Unfiled, Has notes, or Has bookmarks, search every chat, select cards for bulk actions, or open the
+built-in **AI Organizer** drawer to let your BYOK model propose folder organization, title cleanups,
+and ChatGPT updates for your approval.
 
-![Anexo Sessions board with a folder rail, filters, and time-grouped conversation cards](docs/images/session-board-light.png)
+![Anexo Sessions board with folder rail, time-grouped cards, and AI Organizer drawer](docs/images/session-board-light.png)
 
 ### Right rail
 
@@ -75,10 +79,12 @@ Quick access to the organizer, right rail, and timestamps, plus AI status and th
   drag-to-nest and sibling reordering, search across all ChatGPT conversations with a local
   fallback, star filters, time buckets, infinite scroll, bulk selection, and Markdown/HTML/ZIP
   export.
-- **Session board** — open a full-screen workspace for long histories from the organizer header or
-  quick switch. Filter by flat folder full paths, starred chats, notes, or bookmarks; scan
-  time-grouped cards with folder color pills and accents; then file one chat from its folder pill
-  or move several by dragging them onto the folder rail or using the sticky bulk bar.
+- **Session board & AI Organizer** — open a full-screen workspace for long histories from the
+  organizer header or quick switch. Filter by flat folder full paths, starred chats, notes, or
+  bookmarks; scan time-grouped cards with folder color pills and accents; file chats via drag or
+  bulk selection; or open the collapsible **AI Organizer** drawer to have your BYOK model inspect
+  ambiguous chats, create/move folders atomically (with 1-click undo), and propose live ChatGPT
+  renames, stars, archives, or permanent deletes behind an explicit review card.
 - **Quick switch** — `Ctrl/Cmd+Shift+K` opens a keyboard palette for chats, folders, prompts,
   and commands. It searches the full ChatGPT history, not only the rows already on screen.
 - **Command Center** — workspace, conversation tools, appearance, privacy, AI provider, prompt

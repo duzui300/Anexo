@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
+### Added
+
+- **AI Organizer in Session Board**: collapsible right-hand AI drawer scoped to the active board
+  view, with persisted chat history, quick-intent starters, on-demand conversation inspection
+  (`inspect_conversations`, up to 5 chats), and a reviewable **Proposed plan** card.
+- **Local & remote AI session actions**: supports local folder creation, renaming, deletion, and
+  conversation moves (applied atomically via a new `batch` reducer command with 1-click Undo), plus
+  live ChatGPT `rename`, `star`/`unstar`, `archive`/`unarchive`, and permanent `delete` (unchecked
+  by default with two-step confirmation).
+- **Resilient `<session_actions>` parser**: Zod-validated action allowlist with truncated-JSON
+  object salvage so partial outputs never corrupt state.
+
+### Changed
+
+- Raised the default AI `maxOutputTokens` setting from `900` to `4096` and increased per-feature
+  prompt output budgets (`sessionAgent`: `4096`, `sideChat`: `2048`, `optimizer` / `followups`:
+  `1500`).
+- Updated the Session Board screenshot in `README.md` to showcase the AI Organizer drawer.
+
+### Fixed
+
+- Added an error boundary and safe `browser.storage.local` -> `sessionStorage` fallback inside
+  `SessionAiDrawer` so storage unavailability cannot unmount the overlay surfaces.
+- Returned an `invalid_request` error on unsupported AI port request kinds instead of hanging the
+  port indefinitely.
+
 ## [0.3.3] - 2026-12-10
 
 ### Added
