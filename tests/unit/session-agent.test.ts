@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import {
+  actionRisk,
+  buildSessionSnapshot,
+  compileLocalActionsToCommands,
+  extractSessionAgentOutput,
+} from '../../src/ai/session-agent';
+import { applyCommand } from '../../src/data/commands';
+import { createDefaultDb } from '../../src/data/defaults';
+
+describe('extractSessionAgentOutput', () => {
+  it('extracts valid actions and strips the XML block from display text', () => {
+    const raw = [
+      'I grouped your React chats into a new folder.',
+      '<session_actions>',
+      JSON.stringify([
+        { type: 'create_folder', name: 'Frontend', color: '#4f7c85' },
+        { type: 'move_conversations', conversationIds: ['c1', 'c2'], folderName: 'Frontend' },
+        { type: 'unknown_action', foo: 'bar' },
+      ]),
+      '</session_actions>',
+    ].join('\n');
+
+    const result = extractSessionAgentOutput(raw);
+    expect(result.displayText).toBe('I grouped your React chats into a new folder.');
+    expect(result.truncated).toBe(false);
+    expect(result.actions).toHaveLength(2);
+    expect(result.actions[0]?.type).toBe('create_folder');
+    expect(result.actions[1]?.type).toBe('move_conversations');
+  });
+
+  it('salvages complete JSON objects from a truncated <session_actions> block', () => {
+    const raw = [
+      'Cleaning up stale chats.',
+      '<session_actions>',
+      '[{"type":"archive_conversations","conversationIds":["c1"],"archived":true},{"type":"rename_conversation","conversationId":"c2","titl',
+    ].join('\n');
+
+    const result = extractSessionAgentOutput(raw);
+    expect(result.truncated).toBe(true);
+    expect(result.displayText).toBe('Cleaning up stale chats.');
+    expect(result.actions).toEqual([
+      { type: 'archive_conversations', conversationIds: ['c1'], archived: true },
+    ]);
+  });
+
+  it('clamps inspect_conversations to 5 IDs and classifies risk tiers', () => {
+    const raw =
+      '<session_actions>[{"type":"inspect_conversations","conversationIds":["1","2","3","4","5","6","7"]},{"type":"delete_conversations","conversationIds":["1"]}]</session_actions>';
+    const result = extractSessionAgentOutput(raw);
+    expect(result.actions).toHaveLength(2);
+    expect(result.actions[0]?.type).toBe('inspect_conversations');
+    if (result.actions[0]?.type === 'inspect_conversations') {
+      expect(result.actions[0].conversationIds).toHaveLength(5);
+    }
+    expect(actionRisk(result.actions[0]!)).toBe('read');
+    expect(actionRisk(result.actions[1]!)).toBe('destructive');
+  });
+});
+
+describe('compileLocalActionsToCommands', () => {
+  it('resolves newly created folders by name and applies cleanly via batch command', () => {
+    const db = createDefaultDb(1000);
+    const compiled = compileLocalActionsToCommands(
+      [
+        { type: 'create_folder', name: 'Systems' },
+        { type: 'create_folder', name: 'systems' }, // duplicate, should be skipped
+        { type: 'move_conversations', conversationIds: ['c1', 'c2', 'c1'], folderName: 'Systems' },
+      ],
+      db,
+      { now: 2000, createId: () => 'fld-sys' },
+    );
+
+    expect(compiled.createdFolders).toBe(1);
+    expect(compiled.movedConversations).toBe(2);
+
+    const next = applyCommand(db, { kind: 'batch', commands: compiled.commands });
+    expect(next.folders['fld-sys']?.name).toBe('Systems');
+    expect(next.conversationFolders.c1).toBe('fld-sys');
+    expect(next.conversationFolders.c2).toBe('fld-sys');
+  });
+});
+
+describe('buildSessionSnapshot', () => {
+  it('includes folder paths and conversation metadata', () => {
+    let db = createDefaultDb(1000);
+    db = applyCommand(db, {
+      kind: 'folder/create',
+      folder: {
+        id: 'f1',
+        name: 'Work',
+        color: '#6b4f3a',
+        parentId: null,
+        order: 0,
+        createdAt: 1000,
+        updatedAt: 1000,
+      },
+    });
+    db = applyCommand(db, { kind: 'conversation/move', conversationId: 'c1', folderId: 'f1' });
+
+    const snapshot = buildSessionSnapshot(
+      [
+        {
+          id: 'c1',
+          title: 'Q4 roadmap',
+          createTime: 1_700_000_000_000,
+          updateTime: 1_700_000_000_000,
+          isArchived: false,
+          isStarred: true,
+          gizmoId: null,
+        },
+      ],
+      db,
+      { scopeLabel: 'All chats' },
+    );
+
+    expect(snapshot).toContain('id="f1" path="Work" count=1');
+    expect(snapshot).toContain('id="c1" title="Q4 roadmap"');
+    expect(snapshot).toContain('[starred]');
+  });
+});

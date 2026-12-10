@@ -47,7 +47,12 @@ export async function testAiConnection(): Promise<ConnectionTestResult> {
 function isSemanticRequest(value: unknown): value is AiSemanticRequest {
   if (value === null || typeof value !== 'object') return false;
   const kind = (value as { kind?: unknown }).kind;
-  return kind === 'optimizer' || kind === 'sideChat' || kind === 'followups';
+  return (
+    kind === 'optimizer' ||
+    kind === 'sideChat' ||
+    kind === 'followups' ||
+    kind === 'sessionAgent'
+  );
 }
 
 async function runRequest(
@@ -69,9 +74,14 @@ async function runRequest(
     await ensureHostPermission(config);
     const prompt = buildPrompt(request);
 
+    const maxTokens =
+      request.kind === 'sessionAgent'
+        ? Math.min(32_768, Math.max(prompt.maxTokens, config.maxOutputTokens))
+        : Math.min(prompt.maxTokens, config.maxOutputTokens);
+
     await completeChat(config, {
       messages: prompt.messages,
-      maxTokens: Math.min(prompt.maxTokens, config.maxOutputTokens),
+      maxTokens,
       stream: config.stream,
       signal: controller.signal,
       timeoutMs: config.timeoutMs,
@@ -102,11 +112,21 @@ export function registerAiPort(): void {
         return;
       }
 
-      if (
-        value?.type !== 'start' ||
-        typeof value.requestId !== 'string' ||
-        !isSemanticRequest(value.request)
-      ) {
+      if (value?.type !== 'start' || typeof value.requestId !== 'string') {
+        return;
+      }
+
+      if (!isSemanticRequest(value.request)) {
+        try {
+          port.postMessage({
+            type: 'error',
+            requestId: value.requestId,
+            code: 'invalid_request',
+            message: 'Unsupported AI request type.',
+          } satisfies AiServerMessage);
+        } catch {
+          // Ignore disconnected port.
+        }
         return;
       }
 

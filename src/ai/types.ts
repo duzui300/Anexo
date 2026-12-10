@@ -33,7 +33,14 @@ export type AiSemanticRequest =
       context: string;
       history: { role: 'user' | 'assistant'; content: string }[];
     }
-  | { kind: 'followups'; context: string };
+  | { kind: 'followups'; context: string }
+  | {
+      kind: 'sessionAgent';
+      instruction: string;
+      snapshot: string;
+      inspected?: string;
+      history: { role: 'user' | 'assistant'; content: string }[];
+    };
 
 export interface AiStartMessage {
   type: 'start';

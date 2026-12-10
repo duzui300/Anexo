@@ -177,3 +177,39 @@ describe('settings commands', () => {
     expect(next.settings.ui.collapsedFolderIds).toEqual(['a', 'b']);
   });
 });
+
+describe('batch command', () => {
+  it('applies multiple folder and move commands atomically', () => {
+    const db = createDefaultDb(1000);
+    const next = applyCommand(db, {
+      kind: 'batch',
+      commands: [
+        {
+          kind: 'folder/create',
+          folder: {
+            id: 'f-ai',
+            name: 'AI Research',
+            color: '#6b4f3a',
+            parentId: null,
+            order: 0,
+            createdAt: 1000,
+            updatedAt: 1000,
+          },
+        },
+        { kind: 'conversation/move', conversationId: 'conv-1', folderId: 'f-ai' },
+        { kind: 'conversation/move', conversationId: 'conv-2', folderId: 'f-ai' },
+      ],
+    });
+    expect(next.folders['f-ai']?.name).toBe('AI Research');
+    expect(next.conversationFolders['conv-1']).toBe('f-ai');
+    expect(next.conversationFolders['conv-2']).toBe('f-ai');
+    expect(db.folders['f-ai']).toBeUndefined();
+  });
+
+  it('rejects nested batch or full-db reset commands', () => {
+    const db = createDefaultDb(1000);
+    expect(() =>
+      applyCommand(db, { kind: 'batch', commands: [{ kind: 'db/reset' }] }),
+    ).toThrow(/Unsupported command inside batch/);
+  });
+});

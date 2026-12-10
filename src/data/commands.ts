@@ -38,6 +38,7 @@ export type DbCommand =
   | { kind: 'pack/remove'; id: string }
   | { kind: 'settings/patch'; patch: DeepPartial<Settings> }
   | { kind: 'flags/patch'; patch: Partial<LocalFlags> }
+  | { kind: 'batch'; commands: DbCommand[] }
   | { kind: 'db/replace'; db: AnexoDb }
   | { kind: 'db/reset' };
 
@@ -215,6 +216,17 @@ export function applyCommand(current: AnexoDb, command: DbCommand): AnexoDb {
     case 'flags/patch': {
       db.flags = { ...db.flags, ...command.patch };
       return db;
+    }
+
+    case 'batch': {
+      let next = db;
+      for (const item of command.commands) {
+        if (item.kind === 'batch' || item.kind === 'db/replace' || item.kind === 'db/reset') {
+          throw new Error(`Unsupported command inside batch: ${item.kind}`);
+        }
+        next = applyCommand(next, item);
+      }
+      return next;
     }
 
     case 'db/replace': {

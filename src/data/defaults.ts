@@ -35,7 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
     reasoningEffort: 'default',
     thinkingBudget: 0,
     temperature: 0.7,
-    maxOutputTokens: 900,
+    maxOutputTokens: 4096,
     timeoutMs: 60_000,
     stream: true,
     keyStorage: 'device',
@@ -48,7 +48,7 @@ export const DEFAULT_FLAGS: LocalFlags = {
   welcomeSeen: false,
   onboardingSeenAt: null,
   disclosureAcceptedAt: null,
-  lastVersion: '0.3.3',
+  lastVersion: '0.4.0',
 };
 
 export function createDefaultDb(now = Date.now()): AnexoDb {

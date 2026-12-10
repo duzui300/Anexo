@@ -1,6 +1,7 @@
 import type { ChatMessage, AiSemanticRequest } from '../types';
 import { buildFollowupMessages } from './followups';
 import { buildOptimizerMessages } from './optimizer';
+import { buildSessionAgentMessages } from './session-agent';
 import { buildSideChatMessages } from './side-chat';
 
 export interface BuiltPrompt {
@@ -12,20 +13,27 @@ export function buildPrompt(request: AiSemanticRequest): BuiltPrompt {
   if (request.kind === 'optimizer') {
     return {
       messages: buildOptimizerMessages(request.input, request.context),
-      maxTokens: 700,
+      maxTokens: 1500,
     };
   }
 
   if (request.kind === 'sideChat') {
     return {
       messages: buildSideChatMessages(request),
-      maxTokens: 900,
+      maxTokens: 2048,
+    };
+  }
+
+  if (request.kind === 'sessionAgent') {
+    return {
+      messages: buildSessionAgentMessages(request),
+      maxTokens: 4096,
     };
   }
 
   return {
     messages: buildFollowupMessages(request.context),
-    maxTokens: 900,
+    maxTokens: 1500,
   };
 }
 

@@ -8,6 +8,7 @@ import {
   FolderInput,
   Inbox,
   Search,
+  Sparkles,
   Square,
   Star,
   StickyNote,
@@ -40,6 +41,7 @@ import { AnexoMark } from '@/ui/AnexoMark';
 import { useDialogFocus } from '@/ui/use-dialog-focus';
 import type { ConversationSummary } from '@/types/chatgpt';
 import { TIME_KEYS } from '../sidebar/ConversationSection';
+import { SessionAiDrawer } from './SessionAiDrawer';
 import { SessionMoveMenu } from './SessionMoveMenu';
 
 type BoardScope = 'all' | 'starred' | 'unfiled' | { folderId: string };
@@ -276,6 +278,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [moveMenu, setMoveMenu] = useState<MoveMenuState | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
   const selectionActive = settings.features.bulk && selecting;
 
   const closeMoveMenu = (restoreFocus: boolean) => {
@@ -669,6 +672,16 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
           <span className="ax-spacer" />
           <button
             type="button"
+            className="ax-board-chip ax-board-ai-toggle"
+            data-active={aiOpen}
+            aria-pressed={aiOpen}
+            onClick={() => setAiOpen((value) => !value)}
+          >
+            <Sparkles size={14} />
+            {t('boardAi.title')}
+          </button>
+          <button
+            type="button"
             className="ax-icon-btn"
             aria-label={t('common.close')}
             title={t('common.close')}
@@ -1002,6 +1015,20 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
               </div>
             ) : null}
           </main>
+
+          {aiOpen ? (
+            <SessionAiDrawer
+              conversations={filtered}
+              scopeLabel={scopeTitle}
+              onPatchConversation={(id, patchBody) =>
+                patch.mutateAsync({ id, patch: patchBody })
+              }
+              onDeleteConversation={async (id) => {
+                await deleteChat.mutateAsync(id);
+              }}
+              onClose={() => setAiOpen(false)}
+            />
+          ) : null}
         </div>
 
         {moveMenu ? (

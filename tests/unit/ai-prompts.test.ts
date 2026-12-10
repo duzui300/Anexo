@@ -12,7 +12,18 @@ describe('buildPrompt', () => {
   it('builds optimizer prompts without answering the request', () => {
     const prompt = buildPrompt({ kind: 'optimizer', input: 'write a haiku', context: [] });
     expect(prompt.messages[0]?.content).toContain('<enhanced>');
-    expect(prompt.maxTokens).toBe(700);
+    expect(prompt.maxTokens).toBe(1500);
+  });
+
+  it('builds sessionAgent prompts with 4096 token budget', () => {
+    const prompt = buildPrompt({
+      kind: 'sessionAgent',
+      instruction: 'organize chats',
+      snapshot: 'Folders:\n(none)',
+      history: [],
+    });
+    expect(prompt.messages[0]?.content).toContain('<session_actions>');
+    expect(prompt.maxTokens).toBe(4096);
   });
 });
 
