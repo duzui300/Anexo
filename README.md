@@ -47,10 +47,14 @@ Quick access to the organizer, right panel, timestamps, and the Control Center.
 
 ## Features
 
-- **Conversation organizer** — nested folders with an eight-color palette chosen at creation,
+- **Conversation organizer** — nested folders with a twelve-color palette chosen at creation,
   drag-to-nest and sibling reordering, search across all ChatGPT conversations with a local
   fallback, star filters, time buckets, infinite scroll, bulk selection, and Markdown/HTML/ZIP
   export.
+- **Session board** — open a full-screen workspace for long histories from the organizer header or
+  quick switch. Filter by flat folder full paths, starred chats, notes, or bookmarks; scan
+  time-grouped cards with folder color pills and accents; then file one chat from its folder pill
+  or move several by dragging them onto the folder rail or using the sticky bulk bar.
 - **Quick switch** — `Ctrl/Cmd+Shift+K` opens a keyboard palette for chats, folders, prompts,
   and commands. It searches the full ChatGPT history, not only the rows already on screen.
 - **Real ChatGPT actions** — deleting a conversation in Anexo deletes it from ChatGPT, then clears

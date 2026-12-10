@@ -7,15 +7,19 @@ export const FOLDER_COLORS = [
   '#c9a26b',
   '#7a6a58',
   '#9e8c6a',
+  '#4f7c85',
+  '#6a6f9e',
+  '#8a5f7d',
+  '#a45f72',
 ] as const;
 
 /** Older folders may still carry the original saturated palette. */
 const LEGACY_COLORS: Record<string, string> = {
-  '#14b8a6': '#8b9d77',
-  '#0ea5e9': '#6f845d',
-  '#6366f1': '#6b4f3a',
-  '#8b5cf6': '#7a6a58',
-  '#ec4899': '#a65b45',
+  '#14b8a6': '#4f7c85',
+  '#0ea5e9': '#6a6f9e',
+  '#6366f1': '#6a6f9e',
+  '#8b5cf6': '#8a5f7d',
+  '#ec4899': '#a45f72',
   '#f59e0b': '#c9a26b',
   '#ef4444': '#a65b45',
   '#84cc16': '#667a55',

@@ -26,6 +26,7 @@ import { Segmented } from '@/ui/primitives/Segmented';
 import { SettingRow } from '@/ui/primitives/SettingRow';
 import { Toggle } from '@/ui/primitives/Toggle';
 import { AnexoMark } from '@/ui/AnexoMark';
+import { useDialogFocus } from '@/ui/use-dialog-focus';
 import { PromptLibrary } from './PromptLibrary';
 
 type Section = 'general' | 'library' | 'about';
@@ -90,51 +91,7 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    closeRef.current?.focus();
-    return () => {
-      if (previous?.isConnected && typeof previous.focus === 'function') previous.focus();
-    };
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-
-      const dialog = dialogRef.current;
-      if (!dialog) return;
-      const focusable = Array.from(
-        dialog.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
-        ),
-      );
-      if (focusable.length === 0) return;
-
-      const root = dialog.getRootNode();
-      const active = (
-        root instanceof ShadowRoot ? root.activeElement : document.activeElement
-      ) as HTMLElement | null;
-      const first = focusable[0]!;
-      const last = focusable[focusable.length - 1]!;
-
-      if (event.shiftKey && active === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && active === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [onClose]);
+  useDialogFocus(dialogRef, onClose, closeRef);
 
   useEffect(() => {
     if (section === 'about') setCapabilities(probeCapabilities());

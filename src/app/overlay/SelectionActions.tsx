@@ -57,6 +57,7 @@ export function SelectionActions() {
   const modalOpen = useUiStore(
     (state) =>
       state.commandCenterOpen ||
+      state.boardOpen ||
       state.paletteOpen ||
       state.optimizerOpen ||
       state.promptPaletteOpen,

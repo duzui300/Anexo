@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Folder } from '../../src/data/schema';
 import {
   buildFolderTree,
+  countAssignedConversations,
   flattenFolderTree,
   folderDescendantIds,
   nextFolderOrder,
@@ -102,5 +103,31 @@ describe('folder helpers', () => {
     expect(siblingOrder(folders, 'c', 'after')).toBe(400);
     expect(siblingOrder(folders, 'child', 'after')).toBe(200);
     expect(siblingOrder(folders, 'missing', 'after')).toBeNull();
+  });
+});
+
+describe('countAssignedConversations', () => {
+  it('counts every assignment for the folder and all of its ancestors', () => {
+    const folders = {
+      a: makeFolder('a'),
+      b: makeFolder('b', { parentId: 'a' }),
+      c: makeFolder('c', { parentId: 'b' }),
+      other: makeFolder('other', { order: 200 }),
+    };
+
+    expect(
+      countAssignedConversations(folders, { 'conv-1': 'c', 'conv-2': 'b', 'conv-3': 'a' }),
+    ).toEqual({ c: 1, b: 2, a: 3 });
+  });
+
+  it('ignores assignments to missing folders and stops on cycles', () => {
+    const folders = {
+      a: makeFolder('a', { parentId: 'c' }),
+      b: makeFolder('b', { parentId: 'a' }),
+      c: makeFolder('c', { parentId: 'b' }),
+    };
+
+    expect(countAssignedConversations(folders, { 'conv-1': 'missing' })).toEqual({});
+    expect(countAssignedConversations(folders, { 'conv-2': 'a' })).toEqual({ a: 1, c: 1, b: 1 });
   });
 });

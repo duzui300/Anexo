@@ -6,10 +6,13 @@ import { ComposerTools } from './ComposerTools';
 import { OptimizerDialog } from './OptimizerDialog';
 import { PromptPalette } from './PromptPalette';
 import { SelectionActions } from './SelectionActions';
+import { SessionBoard } from './SessionBoard';
 
 export function OverlayApp() {
   const commandCenterOpen = useUiStore((state) => state.commandCenterOpen);
   const closeCommandCenter = useUiStore((state) => state.closeCommandCenter);
+  const boardOpen = useUiStore((state) => state.boardOpen);
+  const closeBoard = useUiStore((state) => state.closeBoard);
   const paletteOpen = useUiStore((state) => state.paletteOpen);
 
   return (
@@ -19,6 +22,7 @@ export function OverlayApp() {
       <SelectionActions />
       <ComposerTools />
       {commandCenterOpen ? <CommandCenter onClose={closeCommandCenter} /> : null}
+      {boardOpen ? <SessionBoard onClose={closeBoard} /> : null}
       <OptimizerDialog />
       <PromptPalette />
       {paletteOpen ? <CommandPalette /> : null}

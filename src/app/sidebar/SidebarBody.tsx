@@ -26,6 +26,10 @@ const COLOR_NAME_KEYS: Record<(typeof FOLDER_COLORS)[number], MessageKey> = {
   '#c9a26b': 'sidebar.colorSand',
   '#7a6a58': 'sidebar.colorStone',
   '#9e8c6a': 'sidebar.colorWheat',
+  '#4f7c85': 'sidebar.colorRiver',
+  '#6a6f9e': 'sidebar.colorIris',
+  '#8a5f7d': 'sidebar.colorPlum',
+  '#a45f72': 'sidebar.colorRose',
 };
 
 export function SidebarBody({ open }: { open: boolean }) {

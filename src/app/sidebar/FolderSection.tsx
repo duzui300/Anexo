@@ -11,6 +11,7 @@ import {
 import type { Folder } from '@/data/schema';
 import {
   buildFolderTree,
+  countAssignedConversations,
   flattenFolderTree,
   folderDescendantIds,
   nextFolderOrder,
@@ -334,19 +335,10 @@ export function FolderSection({
     () => flattenFolderTree(buildFolderTree(db.folders), collapsed),
     [db.folders, collapsed],
   );
-  const counts = useMemo(() => {
-    const result: Record<string, number> = {};
-    for (const folderId of Object.values(db.conversationFolders)) {
-      let current: string | null = folderId;
-      const seen = new Set<string>();
-      while (current && db.folders[current] && !seen.has(current)) {
-        seen.add(current);
-        result[current] = (result[current] ?? 0) + 1;
-        current = db.folders[current]!.parentId;
-      }
-    }
-    return result;
-  }, [db.conversationFolders, db.folders]);
+  const counts = useMemo(
+    () => countAssignedConversations(db.folders, db.conversationFolders),
+    [db.conversationFolders, db.folders],
+  );
 
   const toggleCollapsed = (id: string) => {
     const next = new Set(collapsed);

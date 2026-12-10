@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Session board: a full-screen Sessions workspace with server-backed search, flat full-path folder
+  scopes, notes/bookmarks filters, time-grouped cards, drag-to-file, and bulk selection. Open it
+  from the organizer header or quick switch.
+- Each session card now has a folder move menu. Click the folder pill or the hover move control,
+  filter the folder list, and choose a destination without entering select mode.
+- The folder palette now has twelve colors. Four new cool hues, teal, indigo, plum, and rose, sit
+  beside the existing earth tones, and the board carries folder color through card stripes, folder
+  pills, and rail markers.
 - Quick switch palette on `Ctrl/Cmd+Shift+K` for chats, folders, prompts, and commands.
 - Organizer search now queries ChatGPT across all conversations, with a local title fallback.
 - Inline per-turn timestamps, controlled by the existing timestamps setting in the popup and

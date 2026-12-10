@@ -27,7 +27,7 @@ import { useConversationDelete, useConversationPatch } from '@/features/conversa
 import type { FolderSelection } from './FolderSection';
 import { clearPendingFolderForNewChat, rememberFolderForNewChat } from './pending-folder';
 
-const TIME_KEYS: Record<TimeBucket, MessageKey> = {
+export const TIME_KEYS: Record<TimeBucket, MessageKey> = {
   today: 'time.today',
   yesterday: 'time.yesterday',
   previousWeek: 'time.previousWeek',

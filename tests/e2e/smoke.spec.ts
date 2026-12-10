@@ -372,7 +372,7 @@ test('lists conversations and assigns them to a folder', async () => {
 
   await sidebar.locator('.ax-sidebar__new').click();
   await sidebar.locator('.ax-folder-form input').fill('QA Folder');
-  await expect(sidebar.locator('.ax-folder-form .ax-folder-swatch')).toHaveCount(8);
+  await expect(sidebar.locator('.ax-folder-form .ax-folder-swatch')).toHaveCount(12);
   await sidebar.locator('.ax-folder-form').getByRole('button', { name: 'Clay' }).click();
   await expect(
     sidebar.locator('.ax-folder-form').getByRole('button', { name: 'Clay' }),
@@ -644,9 +644,7 @@ test('quick switch opens a folder in the organizer', async () => {
   const palette = page.locator('#anexo-overlay-host .ax-palette');
   await expect(palette).toBeVisible();
   await palette.locator('input').fill('all chats');
-  await expect(
-    palette.getByRole('option').filter({ hasText: 'All chats' }),
-  ).toBeVisible();
+  await expect(palette.getByRole('option').filter({ hasText: 'All chats' })).toBeVisible();
   await page.keyboard.press('Enter');
 
   await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible();
@@ -1108,6 +1106,136 @@ test('drags a folder to nest it and to reorder siblings', async () => {
   expect(bBox).toBeTruthy();
   expect(cBox!.y).toBeLessThan(bBox!.y);
 
+  await page.close();
+});
+
+test('opens the session board, filters folders, files a chat, and searches all history', async () => {
+  const page = await newChatGptPage();
+  const sidebar = page.locator('#anexo-sidebar-host');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(2, { timeout: 20_000 });
+
+  await sidebar.locator('.ax-sidebar__new').click();
+  await sidebar.locator('.ax-folder-form input').fill('Board Folder');
+  await sidebar.locator('.ax-folder-form button[type="submit"]').click();
+  await expect(sidebar.locator('.ax-folder-row').filter({ hasText: 'Board Folder' })).toBeVisible();
+  await sidebar.locator('.ax-folder-row').filter({ hasText: 'All chats' }).click();
+
+  await sidebar.getByRole('button', { name: 'Open session board' }).click();
+  const board = page.locator('#anexo-overlay-host .ax-board');
+  await expect(board).toBeVisible();
+  await expect(board.getByRole('heading', { name: 'Sessions' })).toBeVisible();
+  await expect(board.locator('.ax-board-card')).toHaveCount(2);
+  await page.screenshot({
+    path: resolve(process.cwd(), 'test-results/session-board.png'),
+  });
+
+  // A card's folder chip opens a move menu, so one chat moves without select mode.
+  const chromeCard = board
+    .locator('.ax-board-card')
+    .filter({ hasText: 'Chrome MV3 service worker notes' });
+  await chromeCard.locator('.ax-board-card__folder').click();
+  const moveMenu = board.locator('.ax-board-move-menu');
+  await expect(moveMenu).toBeVisible();
+  await page.screenshot({
+    path: resolve(process.cwd(), 'test-results/session-move-menu.png'),
+  });
+  await moveMenu.locator('input').fill('Board');
+  await moveMenu.getByRole('button', { name: /Board Folder/ }).click();
+  await expect(moveMenu).toBeHidden();
+  await expect(chromeCard.locator('.ax-board-card__folder')).toContainText('Board Folder');
+
+  // Escape closes the menu without closing the board.
+  await chromeCard.locator('.ax-board-card__folder').click();
+  await expect(moveMenu).toBeVisible();
+  await expect(moveMenu.locator('input')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(moveMenu).toBeHidden();
+  await expect(board).toBeVisible();
+  await expect(chromeCard.locator('.ax-board-card__folder')).toBeFocused();
+
+  await board.locator('.ax-board-rail__row').filter({ hasText: 'Board Folder' }).click();
+  await expect(board.locator('.ax-board-card')).toHaveCount(1);
+  await expect(board.locator('.ax-board-card')).toContainText('Chrome MV3 service worker notes');
+  await board.locator('.ax-board-rail__row').filter({ hasText: 'All chats' }).click();
+  await expect(board.locator('.ax-board-card')).toHaveCount(2);
+
+  await board.getByRole('button', { name: 'Select', exact: true }).click();
+  const bookmarkCard = board
+    .locator('.ax-board-card')
+    .filter({ hasText: 'Designing a local-first bookmark system' });
+  // In select mode a card click toggles selection instead of opening the chat.
+  await bookmarkCard.locator('.ax-board-card__title').click();
+  await expect(board.locator('.ax-board-bulk')).toContainText('1 selected');
+
+  const moveButton = board.getByRole('button', { name: 'Move', exact: true });
+  await expect(moveButton).toBeDisabled();
+  await board.locator('.ax-board-bulk select').selectOption({ label: 'Board Folder' });
+  await expect(moveButton).toBeEnabled();
+  await moveButton.click();
+
+  await board.locator('.ax-board-rail__row').filter({ hasText: 'Board Folder' }).click();
+  await expect(board.locator('.ax-board-card')).toHaveCount(2);
+  await board.locator('.ax-board-rail__row').filter({ hasText: 'All chats' }).click();
+
+  await board.locator('.ax-board__search input').fill('quantum');
+  await expect(
+    board.locator('.ax-board-card').filter({ hasText: 'Hidden note-taking chat' }),
+  ).toBeVisible();
+
+  await board.locator('.ax-board__search input').fill('');
+  await expect(board.locator('.ax-board-card')).toHaveCount(2);
+  await board
+    .locator('.ax-board-card')
+    .filter({ hasText: 'Designing a local-first bookmark system' })
+    .dragTo(board.locator('.ax-board-rail__row').filter({ hasText: 'Board Folder' }));
+  await expect(board.getByText('Chats moved: 1.')).toBeVisible();
+
+  await board
+    .locator('.ax-board-card')
+    .filter({ hasText: 'Chrome MV3 service worker notes' })
+    .dragTo(board.locator('.ax-board-rail__row').filter({ hasText: 'Unfiled' }));
+  await board.locator('.ax-board-rail__row').filter({ hasText: 'Board Folder' }).click();
+  await expect(board.locator('.ax-board-card')).toHaveCount(1);
+  await expect(board.locator('.ax-board-card')).toContainText(
+    'Designing a local-first bookmark system',
+  );
+  await board.locator('.ax-board-rail__row').filter({ hasText: 'Unfiled' }).click();
+  await expect(board.locator('.ax-board-card')).toHaveCount(1);
+  await expect(board.locator('.ax-board-card')).toContainText('Chrome MV3 service worker notes');
+
+  // Changing the scope clears a selection that would otherwise act on hidden cards.
+  await board.locator('.ax-board-rail__row').filter({ hasText: 'All chats' }).click();
+  await board.getByRole('button', { name: 'Select', exact: true }).click();
+  await board
+    .locator('.ax-board-card')
+    .filter({ hasText: 'Chrome MV3 service worker notes' })
+    .locator('.ax-board-card__title')
+    .click();
+  await expect(board.locator('.ax-board-bulk')).toBeVisible();
+  await board.locator('.ax-board-rail__row').filter({ hasText: 'Starred' }).click();
+  await expect(board.locator('.ax-board-bulk')).toBeHidden();
+
+  await page.keyboard.press('Escape');
+  await expect(board).toBeHidden();
+  await expect(sidebar.locator('.ax-sidebar')).toBeHidden();
+  await page.close();
+});
+
+test('opens the session board from quick switch', async () => {
+  const page = await newChatGptPage();
+  await page.keyboard.press('Control+Shift+K');
+
+  const palette = page.locator('#anexo-overlay-host .ax-palette');
+  await expect(palette).toBeVisible();
+  await palette.getByRole('option').filter({ hasText: 'Open session board' }).click();
+
+  const board = page.locator('#anexo-overlay-host .ax-board');
+  await expect(board).toBeVisible();
+  await expect(board.getByRole('heading', { name: 'Sessions' })).toBeVisible();
+  await expect(board.locator('.ax-board__search input')).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(board).toBeHidden();
   await page.close();
 });
 

@@ -6,6 +6,7 @@ import {
   Folder,
   FolderTree,
   KeyRound,
+  LayoutGrid,
   Lightbulb,
   Link2,
   Map as MapIcon,
@@ -62,6 +63,7 @@ const GROUP_TITLES: Record<PaletteGroupKey, MessageKey> = {
 export function CommandPalette() {
   const close = useUiStore((state) => state.closePalette);
   const openCommandCenter = useUiStore((state) => state.openCommandCenter);
+  const openBoard = useUiStore((state) => state.openBoard);
   const requestOrganizer = useUiStore((state) => state.requestOrganizer);
   const settings = useSettings();
   const db = useDbStore((state) => state.db);
@@ -101,6 +103,14 @@ export function CommandPalette() {
       icon: FolderTree,
       run: () => requestOrganizer('all'),
     });
+    if (settings.features.sidebar) {
+      push({
+        id: 'action-board',
+        label: t('sidebar.openBoard'),
+        icon: LayoutGrid,
+        run: () => openBoard(),
+      });
+    }
     push({
       id: 'action-command-center',
       label: t('settings.title'),
@@ -168,6 +178,7 @@ export function CommandPalette() {
     return list;
   }, [
     currentConversationId,
+    openBoard,
     openCommandCenter,
     requestOrganizer,
     settings.features.bookmarks,
@@ -176,6 +187,7 @@ export function CommandPalette() {
     settings.features.notes,
     settings.features.promptLibrary,
     settings.features.rightRail,
+    settings.features.sidebar,
   ]);
 
   const chatEntries = useMemo(() => {

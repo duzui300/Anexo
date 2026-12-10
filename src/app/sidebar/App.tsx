@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Settings, X } from 'lucide-react';
+import { LayoutGrid, Settings, X } from 'lucide-react';
 import { onLocationChange } from '@/chatgpt/navigation';
 import { getConversationId } from '@/chatgpt/selectors';
 import { t } from '@/i18n';
@@ -96,6 +96,7 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
   const hydrated = useDbStore((state) => state.hydrated);
   const features = settings.features;
   const openCommandCenter = useUiStore((state) => state.openCommandCenter);
+  const openBoard = useUiStore((state) => state.openBoard);
   const organizerRequest = useUiStore((state) => state.organizerRequest);
   const anchor = useDrawerAnchor();
   const [open, setOpen] = useState(false);
@@ -203,6 +204,18 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
             <AnexoMark />
             <span className="ax-sidebar__title">{t('sidebar.title')}</span>
           </div>
+          <button
+            type="button"
+            className="ax-icon-btn"
+            title={t('sidebar.openBoard')}
+            aria-label={t('sidebar.openBoard')}
+            onClick={() => {
+              setOpen(false);
+              openBoard();
+            }}
+          >
+            <LayoutGrid size={15} />
+          </button>
           <button
             type="button"
             className="ax-icon-btn"

@@ -20,6 +20,7 @@ export interface PromptDraft {
 interface UiState {
   commandCenterOpen: boolean;
   commandCenterSection: CommandCenterSection;
+  boardOpen: boolean;
   optimizerOpen: boolean;
   optimizerInput: string;
   promptPaletteOpen: boolean;
@@ -29,6 +30,8 @@ interface UiState {
   promptDraft: PromptDraft | null;
   openCommandCenter: (section?: CommandCenterSection) => void;
   closeCommandCenter: () => void;
+  openBoard: () => void;
+  closeBoard: () => void;
   openOptimizer: (input: string) => void;
   closeOptimizer: () => void;
   openPromptPalette: () => void;
@@ -47,6 +50,7 @@ let organizerRequestNonce = 0;
 export const useUiStore = create<UiState>((set) => ({
   commandCenterOpen: false,
   commandCenterSection: 'general',
+  boardOpen: false,
   optimizerOpen: false,
   optimizerInput: '',
   promptPaletteOpen: false,
@@ -55,8 +59,10 @@ export const useUiStore = create<UiState>((set) => ({
   noteTarget: null,
   promptDraft: null,
   openCommandCenter: (section = 'general') =>
-    set({ commandCenterOpen: true, commandCenterSection: section }),
+    set({ commandCenterOpen: true, commandCenterSection: section, boardOpen: false }),
   closeCommandCenter: () => set({ commandCenterOpen: false, commandCenterSection: 'general' }),
+  openBoard: () => set({ boardOpen: true, commandCenterOpen: false }),
+  closeBoard: () => set({ boardOpen: false }),
   openOptimizer: (input) => set({ optimizerOpen: true, optimizerInput: input }),
   closeOptimizer: () => set({ optimizerOpen: false }),
   openPromptPalette: () => set({ promptPaletteOpen: true }),

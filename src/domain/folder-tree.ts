@@ -91,6 +91,28 @@ export function folderDescendantIds(
   return result;
 }
 
+/**
+ * Descendant-inclusive conversation counts per folder. Assignments to a
+ * missing folder are ignored, and parent cycles stop after each folder is
+ * counted once.
+ */
+export function countAssignedConversations(
+  folders: Record<string, Folder>,
+  assignments: Record<string, string>,
+): Record<string, number> {
+  const result: Record<string, number> = {};
+  for (const folderId of Object.values(assignments)) {
+    let current: string | null = folderId;
+    const seen = new Set<string>();
+    while (current && folders[current] && !seen.has(current)) {
+      seen.add(current);
+      result[current] = (result[current] ?? 0) + 1;
+      current = folders[current]!.parentId;
+    }
+  }
+  return result;
+}
+
 export function nextFolderOrder(
   folders: Record<string, Folder>,
   parentId: string | null,
