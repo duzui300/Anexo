@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-10
+
 ### Added
 
 - Session board: a full-screen Sessions workspace with server-backed search, flat full-path folder
@@ -19,7 +21,7 @@ All notable changes to this project are documented here. The format follows
 - Quick switch palette on `Ctrl/Cmd+Shift+K` for chats, folders, prompts, and commands.
 - Organizer search now queries ChatGPT across all conversations, with a local title fallback.
 - Inline per-turn timestamps, controlled by the existing timestamps setting in the popup and
-  Control Center.
+  Command Center.
 - Text selection toolbar with Note, Save prompt, and Copy actions.
 - Feature settings now gate their surfaces: the minimap, bookmarks, notes, and follow-up tabs hide
   when disabled, and export actions disappear when export is off.
@@ -29,6 +31,8 @@ All notable changes to this project are documented here. The format follows
 - The organizer search placeholder now says "Search all conversations".
 - The extension updates the document language when the locale changes.
 - The right rail falls back to the first enabled tool when the saved tab is disabled.
+- The README now documents the session board, keyboard shortcuts, permissions, release workflow,
+  testing flow, and project docs.
 
 ### Removed
 
@@ -49,6 +53,46 @@ All notable changes to this project are documented here. The format follows
 - Message jump candidates are deduplicated in linear time.
 - The background reads the database once during initialization.
 - The three extension shadow roots share one parsed stylesheet.
+- Minimap and bookmark/note jumps now resolve `data-message-id` and `data-message-uuid` to the
+  visible user bubble or message content, so the outline lands on the right node.
+- The right rail no longer fetches conversation detail while it is closed.
+- A pending folder assignment is consumed even when the target chat already has a folder, so it
+  cannot attach to a later new chat.
+- A newer jump cancels an older in-flight jump, and repeated flashes restore the original outline
+  styles.
+- Side Chat and follow-up requests are cancelled and discarded when the conversation changes; Enter
+  during IME composition no longer submits a question.
+- AI requests abort a duplicate request id, cancel abandoned SSE readers, preserve CRLF delimiters
+  split across chunks, and report pre-aborted requests and timeouts correctly.
+- The prompt optimizer extracts a fully fenced `<enhanced>` block without stripping trailing code
+  fences from prose.
+- Local AI providers can be tested without an API key, and connection tests run even while AI is
+  disabled.
+- Export file names are sanitized, HTML newlines render as `<br>` without escaping the tag, and
+  duplicate names in a bulk ZIP are disambiguated.
+- Dialog focus restore traverses shadow roots, Escape closes the session board move menu without
+  closing the board, and focus returns to the control that opened a dialog.
+- The injected surfaces clean up on WXT invalidation and `pagehide`, recover from a failed boot, and
+  remove stale hosts before mounting.
+- The options page and popup replace their theme watchers instead of stacking them; resetting the
+  options form clears the key fields and test state.
+- The session board move menu remounts when the target chat changes and closes when its
+  shadow-root region scrolls.
+- Minimap bookmark and note actions hide when their feature is off, and the rail stays open when a
+  selection action is clicked.
+- The popup and options page update their language and theme from the latest database snapshot
+  rather than a stale render.
+
+### Security
+
+- Database reads reject arrays and invalid schema versions, and every write is validated against
+  the full schema.
+- A database created by a newer schema version is preserved instead of being backed up and replaced.
+- Deep merge ignores `__proto__`, `constructor`, and `prototype` keys.
+- The stored API key is cleared only after a database reset has been written successfully.
+- Markdown output strips media tags and inline styles, and external links use
+  `noopener noreferrer`.
+- Export file names are sanitized and bulk ZIP entry names are de-duplicated.
 
 ## [0.3.2] - 2026-10-29
 

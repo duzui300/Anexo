@@ -5,7 +5,7 @@ advertising.
 
 ## What Anexo stores
 
-All user data is stored on your device with `chrome.storage.local`:
+Workspace data is stored on your device with `chrome.storage.local`:
 
 - folders, conversation-to-folder mappings, conversation stars
 - message bookmarks (a short preview, not the full message)
@@ -13,6 +13,9 @@ All user data is stored on your device with `chrome.storage.local`:
 - prompts and installed prompt packs
 - settings and UI state
 - bounded caches (conversation index, timestamps, minimap outlines, suggestions)
+
+AI provider keys are stored separately in extension-origin IndexedDB or `chrome.storage.session`, as
+described below.
 
 You can export or delete this data at any time from Anexo settings.
 
@@ -23,9 +26,9 @@ Anexo makes exactly two kinds of network requests:
 1. **ChatGPT** (`https://chatgpt.com`, `https://chat.openai.com`) — to list, search, read, rename,
    archive, delete, star, or export conversations you act on, using your existing ChatGPT session.
    This uses ChatGPT's internal web API and can break when ChatGPT changes it.
-2. **Your AI provider** (Phase 2, optional) — only when you configure BYOK and invoke an AI
-   feature. Requests go from the extension background directly to the base URL you configure.
-   Anexo does not proxy, log, or retain prompts on any server.
+2. **Your AI provider** (optional) — only when you configure BYOK and invoke an AI feature.
+   Requests go from the extension background directly to the base URL you configure. Anexo does
+   not proxy, log, or retain prompts on any server.
 
 No requests are made to Anexo-owned servers. There is no telemetry, crash reporting, remote
 configuration, or A/B testing.

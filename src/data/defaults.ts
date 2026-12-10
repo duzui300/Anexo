@@ -48,7 +48,7 @@ export const DEFAULT_FLAGS: LocalFlags = {
   welcomeSeen: false,
   onboardingSeenAt: null,
   disclosureAcceptedAt: null,
-  lastVersion: '0.3.2',
+  lastVersion: '0.3.3',
 };
 
 export function createDefaultDb(now = Date.now()): AnexoDb {
