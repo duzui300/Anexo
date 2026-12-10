@@ -49,5 +49,6 @@ export function buildOptimizerMessages(
 export function extractEnhanced(text: string): string {
   const match = text.match(/<enhanced>([\s\S]*?)<\/enhanced>/i);
   const value = (match?.[1] ?? text).trim();
-  return value.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/, '').trim();
+  const fenced = value.match(/^```[a-z]*\n([\s\S]*?)\n?```$/i);
+  return (fenced?.[1] ?? value).trim();
 }

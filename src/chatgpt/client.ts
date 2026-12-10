@@ -1,6 +1,16 @@
 import { getChatGptAccessToken, invalidateChatGptAccessToken } from './auth';
 
-const BASE_URL = 'https://chatgpt.com/backend-api';
+function getBaseUrl(): string {
+  if (
+    typeof location !== 'undefined' &&
+    (location.protocol === 'https:' || location.protocol === 'http:') &&
+    location.origin &&
+    location.origin !== 'null'
+  ) {
+    return `${location.origin}/backend-api`;
+  }
+  return 'https://chatgpt.com/backend-api';
+}
 
 export class ChatGptApiError extends Error {
   readonly status: number;
@@ -30,6 +40,10 @@ export async function chatGptFetch(
 ): Promise<Response> {
   const timeoutMs = options.timeoutMs ?? 15_000;
   const controller = new AbortController();
+  if (options.signal?.aborted) {
+    controller.abort();
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  }
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs); // NOSONAR: timeout cleanup below
   const onAbort = () => controller.abort();
   options.signal?.addEventListener('abort', onAbort, { once: true });
@@ -44,7 +58,7 @@ export async function chatGptFetch(
       }
       if (token) headers.set('Authorization', `Bearer ${token}`);
 
-      const response = await fetch(`${BASE_URL}${path}`, {
+      const response = await fetch(`${getBaseUrl()}${path}`, {
         ...init,
         credentials: 'include',
         headers,

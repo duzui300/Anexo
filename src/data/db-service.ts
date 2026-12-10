@@ -1,10 +1,11 @@
 import { browser } from 'wxt/browser';
 import { log } from '@/platform/logger';
+import { clearApiKey } from '@/platform/secrets';
 import { applyCommand, type DbCommand } from './commands';
 import { createDefaultDb } from './defaults';
 import { BACKUP_PREFIX, DB_KEY, MAX_BACKUPS } from './keys';
-import { normalizeDb } from './migrations';
-import type { AnexoDb } from './schema';
+import { DbTooNewError, normalizeDb } from './migrations';
+import { DbSchema, type AnexoDb } from './schema';
 
 let cached: AnexoDb | null = null;
 let queue: Promise<unknown> = Promise.resolve();
@@ -24,6 +25,10 @@ async function readStored(): Promise<{ db: AnexoDb; existed: boolean }> {
   try {
     return { db: normalizeDb(raw) ?? createDefaultDb(), existed: raw !== undefined };
   } catch (error) {
+    if (error instanceof DbTooNewError) {
+      log.error('Stored Anexo data was created by a newer version; refusing to overwrite', error);
+      throw error;
+    }
     log.error('Stored Anexo data could not be read; preserving a backup and starting clean', error);
     await backupRaw(raw);
     return { db: createDefaultDb(), existed: raw !== undefined };
@@ -74,9 +79,15 @@ export async function dispatchCommand(command: DbCommand): Promise<AnexoDb> {
     const next = applyCommand(current, command);
     next.revision = current.revision + 1;
     next.updatedAt = Date.now();
-    await browser.storage.local.set({ [DB_KEY]: next });
-    cached = next;
-    return next;
+    const validated = DbSchema.parse(next);
+    await browser.storage.local.set({ [DB_KEY]: validated });
+    cached = validated;
+    if (command.kind === 'db/reset') {
+      await clearApiKey().catch((error) => {
+        log.error('Failed to clear API key during db/reset', error);
+      });
+    }
+    return validated;
   });
 }
 

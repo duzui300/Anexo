@@ -26,7 +26,8 @@ function timestampLabel(value: number | null): string {
 }
 
 export function conversationFileName(detail: ConversationDetail, extension: string): string {
-  return `chatgpt-${slug(detail.title || 'untitled')}-${detail.id.slice(0, 8)}.${extension}`;
+  const safeId = detail.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 8) || 'id';
+  return `chatgpt-${slug(detail.title || 'untitled')}-${safeId}.${extension}`;
 }
 
 export function conversationToMarkdown(detail: ConversationDetail): string {
@@ -62,8 +63,7 @@ export function conversationToHtml(detail: ConversationDetail): string {
       const role = message.role === 'user' ? 'User' : 'Assistant';
       const paragraphs = message.text
         .split(/\n{2,}/)
-        .map((chunk) => chunk.replace(/\n/g, '<br>'))
-        .map((chunk) => `<p>${escapeHtml(chunk)}</p>`)
+        .map((chunk) => `<p>${escapeHtml(chunk).replace(/\n/g, '<br>')}</p>`)
         .join('\n');
       return `<section class="message ${message.role}">\n<h2>${role}</h2>\n${paragraphs}\n</section>`;
     })

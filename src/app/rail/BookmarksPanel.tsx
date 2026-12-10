@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { useConversationDetail } from '@/features/conversations/hooks';
@@ -42,25 +42,13 @@ export function BookmarksPanel() {
       .sort((a, b) => b.createdAt - a.createdAt);
   }, [db.bookmarks, scope, conversationId]);
 
-  useEffect(() => {
-    if (!detail.data || !conversationId) return;
-    const raw = sessionStorage.getItem(PENDING_JUMP);
-    if (!raw) return;
-    try {
-      const pending = JSON.parse(raw) as PendingJump;
-      if (pending.conversationId !== conversationId) return;
-      sessionStorage.removeItem(PENDING_JUMP);
-      void jumpToMessage({
-        messageId: pending.messageId ?? null,
-        index: pending.messageIndex,
-        total: detail.data.messages.length,
-        preview: pending.preview,
-        role: pending.role ?? null,
-      });
-    } catch {
-      sessionStorage.removeItem(PENDING_JUMP);
-    }
-  }, [detail.data, conversationId]);
+  const visibleCount = useMemo(
+    () =>
+      (detail.data?.messages ?? []).filter(
+        (message) => message.role === 'user' || message.role === 'assistant',
+      ).length,
+    [detail.data],
+  );
 
   const open = async (bookmarkId: string) => {
     const bookmark = db.bookmarks[bookmarkId];
@@ -69,7 +57,7 @@ export function BookmarksPanel() {
       await jumpToMessage({
         messageId: bookmark.messageId,
         index: bookmark.messageIndex,
-        total: detail.data?.messages.length ?? bookmark.messageIndex + 1,
+        total: visibleCount || bookmark.messageIndex + 1,
         preview: bookmark.preview,
         role: bookmark.role,
       });

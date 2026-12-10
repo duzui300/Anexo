@@ -121,7 +121,9 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
       const conversationId = getConversationId();
       if (!conversationId) return;
       const folderId = takePendingFolderAssignment(conversationId);
-      if (!folderId || !useDbStore.getState().db.folders[folderId]) return;
+      if (!folderId) return;
+      const db = useDbStore.getState().db;
+      if (db.conversationFolders[conversationId] || !db.folders[folderId]) return;
       void dispatchAndCommit({ kind: 'conversation/move', conversationId, folderId }).catch(
         () => {},
       );
@@ -144,7 +146,13 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const ui = useUiStore.getState();
-      if (ui.commandCenterOpen || ui.paletteOpen || ui.optimizerOpen || ui.promptPaletteOpen) {
+      if (
+        ui.commandCenterOpen ||
+        ui.boardOpen ||
+        ui.paletteOpen ||
+        ui.optimizerOpen ||
+        ui.promptPaletteOpen
+      ) {
         return;
       }
       setOpen(false);

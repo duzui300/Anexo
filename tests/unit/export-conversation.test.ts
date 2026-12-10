@@ -46,7 +46,19 @@ describe('conversation export', () => {
     expect(html).toContain('Local-first &lt;notes&gt;');
   });
 
+  it('renders single newlines as <br> without escaping the tag', () => {
+    const html = conversationToHtml({
+      ...detail,
+      messages: [{ id: 'm1', role: 'user', text: 'line 1\nline 2 & <b>raw</b>', createTime: null }],
+    });
+    expect(html).toContain('<p>line 1<br>line 2 &amp; &lt;b&gt;raw&lt;/b&gt;</p>');
+    expect(html).not.toContain('&lt;br&gt;');
+  });
+
   it('builds a filesystem-safe file name', () => {
     expect(conversationFileName(detail, 'md')).toBe('chatgpt-local-first-notes-conv-123.md');
+    expect(conversationFileName({ ...detail, id: '../evil/id' }, 'md')).toBe(
+      'chatgpt-local-first-notes-evilid.md',
+    );
   });
 });

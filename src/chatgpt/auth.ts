@@ -44,12 +44,15 @@ function sessionExpiry(expires: unknown): number | null {
 }
 
 async function fetchSessionToken(): Promise<string | null> {
+  const controller = new AbortController();
+  const timeout = globalThis.setTimeout(() => controller.abort(), 10_000);
   try {
     const response = await fetch(SESSION_URL, {
       credentials: 'include',
       cache: 'no-store',
       redirect: 'error',
       headers: { Accept: 'application/json' },
+      signal: controller.signal,
     });
     if (!response.ok) return null;
 
@@ -66,6 +69,8 @@ async function fetchSessionToken(): Promise<string | null> {
     return token;
   } catch {
     return null;
+  } finally {
+    globalThis.clearTimeout(timeout);
   }
 }
 

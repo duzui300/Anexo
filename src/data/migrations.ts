@@ -4,7 +4,9 @@ import { DbSchema, SCHEMA_VERSION, type AnexoDb } from './schema';
 type RawRecord = Record<string, unknown>;
 
 function asRecord(value: unknown): RawRecord {
-  return value !== null && typeof value === 'object' ? (value as RawRecord) : {};
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as RawRecord)
+    : {};
 }
 
 function normalizeSettings(raw: unknown): RawRecord {
@@ -52,13 +54,20 @@ export class DbTooNewError extends Error {
 /** Validate and migrate an unknown stored payload. Returns null when nothing is stored. */
 export function normalizeDb(raw: unknown): AnexoDb | null {
   if (raw === null || raw === undefined) return null;
-  if (typeof raw !== 'object') throw new Error('Stored Anexo data is not an object');
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('Stored Anexo data is not an object');
+  }
 
   let document = asRecord(raw);
-  let version =
-    typeof document.schemaVersion === 'number' && Number.isFinite(document.schemaVersion)
-      ? document.schemaVersion
-      : 0;
+  if (
+    document.schemaVersion !== undefined &&
+    (typeof document.schemaVersion !== 'number' ||
+      !Number.isInteger(document.schemaVersion) ||
+      document.schemaVersion < 0)
+  ) {
+    throw new Error(`Invalid Anexo schema version: ${String(document.schemaVersion)}`);
+  }
+  let version = typeof document.schemaVersion === 'number' ? document.schemaVersion : 0;
 
   if (version > SCHEMA_VERSION) throw new DbTooNewError(version);
 

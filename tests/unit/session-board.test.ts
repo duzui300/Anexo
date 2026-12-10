@@ -114,4 +114,10 @@ describe('formatRelativeTimestamp', () => {
   it('treats future timestamps as now', () => {
     expect(formatRelativeTimestamp(now + 60_000, 'en-US', now)).toBe('now');
   });
+
+  it('handles auto/invalid locales and non-finite timestamps safely', () => {
+    expect(formatRelativeTimestamp(Number.NaN, 'en-US', now)).toBeNull();
+    expect(formatRelativeTimestamp(now - 120_000, 'auto', now)).toBeTruthy();
+    expect(formatRelativeTimestamp(now - 120_000, 'not_a_locale!!!', now)).toBeTruthy();
+  });
 });

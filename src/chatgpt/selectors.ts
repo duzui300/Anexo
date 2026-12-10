@@ -205,22 +205,25 @@ export function getTurnIndex(element: Element): number | null {
 
 export function getMessageRole(element: Element): string | null {
   const dataset = (element as HTMLElement).dataset;
-  return (
+  const direct =
     dataset.messageAuthorRole ??
     dataset.authorRole ??
     dataset.turn ??
-    element.getAttribute('data-message-author-role') ??
-    null
-  );
+    element.getAttribute('data-message-author-role');
+  if (direct) return direct;
+
+  const searchUnitKey = element.getAttribute('data-chatgpt-search-unit-key');
+  if (searchUnitKey?.endsWith(':assistant')) return 'assistant';
+  if (searchUnitKey?.endsWith(':user')) return 'user';
+  return null;
 }
 
 export function getMessageNodes(root: ParentNode = document): HTMLElement[] {
-  const nodes = Array.from(
+  return Array.from(
     root.querySelectorAll<HTMLElement>(
       '[data-message-author-role], [data-chatgpt-search-unit-key$=":assistant"]',
     ),
   );
-  return nodes.filter((node, index) => nodes.indexOf(node) === index);
 }
 
 export interface Capabilities {

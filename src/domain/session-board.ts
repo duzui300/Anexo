@@ -51,15 +51,25 @@ const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const WEEK = 604_800_000;
 
+function safeLocale(locale: string): string | undefined {
+  if (!locale || locale === 'auto') return undefined;
+  try {
+    return Intl.getCanonicalLocales(locale)[0];
+  } catch {
+    return undefined;
+  }
+}
+
 export function formatRelativeTimestamp(
   timestamp: number | null,
   locale: string,
   now = Date.now(),
 ): string | null {
-  if (timestamp === null) return null;
+  if (timestamp === null || !Number.isFinite(timestamp)) return null;
 
+  const resolvedLocale = safeLocale(locale);
   const diff = Math.max(0, now - timestamp);
-  const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+  const relative = new Intl.RelativeTimeFormat(resolvedLocale, { numeric: 'auto' });
 
   if (diff < MINUTE) return relative.format(0, 'second');
   if (diff < HOUR) return relative.format(-Math.floor(diff / MINUTE), 'minute');
@@ -68,7 +78,7 @@ export function formatRelativeTimestamp(
 
   const date = new Date(timestamp);
   const sameYear = date.getFullYear() === new Date(now).getFullYear();
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(resolvedLocale, {
     month: 'short',
     day: 'numeric',
     ...(sameYear ? {} : { year: 'numeric' }),

@@ -19,9 +19,15 @@ export class SseDecoder {
   }
 
   private drain(final: boolean): string[] {
-    const normalized = this.buffer.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    let pendingCarriageReturn = '';
+    let source = this.buffer;
+    if (!final && source.endsWith('\r')) {
+      source = source.slice(0, -1);
+      pendingCarriageReturn = '\r';
+    }
+    const normalized = source.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     const parts = normalized.split('\n\n');
-    this.buffer = final ? '' : (parts.pop() ?? '');
+    this.buffer = final ? '' : (parts.pop() ?? '') + pendingCarriageReturn;
 
     const events: string[] = [];
     for (const part of parts) {

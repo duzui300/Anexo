@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw, Sparkles, X } from 'lucide-react';
-import { browser } from 'wxt/browser';
 import { extractEnhanced } from '@/ai/prompts/optimizer';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { getComposerText, setComposerText } from '@/chatgpt/composer';
 import { getConversationContextForChat } from '@/chatgpt/context';
 import { t } from '@/i18n';
+import { request } from '@/platform/messaging';
 import { useUiStore } from '@/stores/ui-store';
 
 function settingsError(code: string | undefined): boolean {
@@ -136,7 +136,7 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
               <button
                 type="button"
                 className="ax-btn"
-                onClick={() => void browser.runtime.openOptionsPage()}
+                onClick={() => void request({ type: 'ui:openOptions' }).catch(() => {})}
               >
                 {t('optimizer.openSettings')}
               </button>

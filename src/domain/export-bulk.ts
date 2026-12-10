@@ -8,20 +8,28 @@ export interface BulkExportResult {
   files: number;
 }
 
+function uniqueEntryName(entries: Record<string, Uint8Array>, fileName: string): string {
+  if (!Object.hasOwn(entries, fileName)) return fileName;
+  const dot = fileName.lastIndexOf('.');
+  const stem = dot > 0 ? fileName.slice(0, dot) : fileName;
+  const ext = dot > 0 ? fileName.slice(dot) : '';
+  let suffix = 2;
+  while (Object.hasOwn(entries, `${stem}-${suffix}${ext}`)) suffix += 1;
+  return `${stem}-${suffix}${ext}`;
+}
+
 /** Builds a ZIP with Markdown and HTML files for each conversation. */
 export function buildConversationZip(
   details: readonly ConversationDetail[],
   generatedAt = new Date(),
 ): BulkExportResult {
   const entries: Record<string, Uint8Array> = {};
-  let files = 0;
 
   for (const detail of details) {
-    const markdownName = conversationFileName(detail, 'md');
-    const htmlName = conversationFileName(detail, 'html');
+    const markdownName = uniqueEntryName(entries, conversationFileName(detail, 'md'));
+    const htmlName = uniqueEntryName(entries, conversationFileName(detail, 'html'));
     entries[markdownName] = strToU8(conversationToMarkdown(detail));
     entries[htmlName] = strToU8(conversationToHtml(detail));
-    files += 2;
   }
 
   entries['README.txt'] = strToU8(
@@ -35,11 +43,10 @@ export function buildConversationZip(
       '',
     ].join('\n'),
   );
-  files += 1;
 
   return {
     bytes: zipSync(entries, { level: 6 }),
     conversations: details.length,
-    files,
+    files: Object.keys(entries).length,
   };
 }

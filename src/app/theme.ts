@@ -14,6 +14,13 @@ export function resolveTheme(theme: Theme): ResolvedTheme {
   ) {
     return 'dark';
   }
+  if (
+    root.classList.contains('light') ||
+    root.dataset.theme === 'light' ||
+    root.getAttribute('data-theme') === 'light'
+  ) {
+    return 'light';
+  }
 
   if (typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches) {
     return 'dark';

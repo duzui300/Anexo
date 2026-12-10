@@ -30,8 +30,9 @@ function Popup() {
     void fetchDbSnapshot()
       .then((value) => {
         if (!live) return;
-        setDb(value);
         setLocale(value.settings.locale);
+        setDb(value);
+        stopTheme();
         stopTheme = watchPageTheme(value.settings.theme);
       })
       .catch((loadError: unknown) => {
@@ -39,9 +40,10 @@ function Popup() {
       });
 
     const unsubscribe = watchDb((next) => {
-      setDb(next);
       setLocale(next.settings.locale);
-      applyPageTheme(next.settings.theme);
+      setDb(next);
+      stopTheme();
+      stopTheme = watchPageTheme(next.settings.theme);
     });
 
     return () => {

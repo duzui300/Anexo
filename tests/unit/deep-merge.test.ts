@@ -26,4 +26,13 @@ describe('mergeDeep', () => {
     expect(result.a.b).toBe(2);
     expect(result).not.toBe(base);
   });
+
+  it('ignores prototype-polluting keys', () => {
+    const base = { a: 1 };
+    const patch = JSON.parse('{"__proto__":{"polluted":true},"a":2}') as Record<string, unknown>;
+    const result = mergeDeep(base, patch as never) as Record<string, unknown>;
+    expect(result.a).toBe(2);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(result.polluted).toBeUndefined();
+  });
 });

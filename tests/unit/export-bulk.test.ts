@@ -43,4 +43,14 @@ describe('buildConversationZip', () => {
     const files = unzipSync(result.bytes);
     expect(Object.keys(files)).toEqual(['README.txt']);
   });
+
+  it('disambiguates conversations that produce the same file name', () => {
+    const firstCopy = { ...first, id: 'conv-123456789', title: 'Same title' };
+    const secondCopy = { ...second, id: 'conv-123456780', title: 'Same title' };
+    const result = buildConversationZip([firstCopy, secondCopy]);
+    expect(result.files).toBe(5);
+
+    const names = Object.keys(unzipSync(result.bytes));
+    expect(new Set(names).size).toBe(5);
+  });
 });

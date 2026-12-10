@@ -146,6 +146,7 @@ export const zhCN: Record<MessageKey, string> = {
   'rail.bookmarksEmpty': '此会话还没有书签。',
   'rail.bookmarksAllEmpty': '还没有书签。',
   'rail.notesEmpty': '还没有笔记，在上方添加。',
+  'rail.notesAllEmpty': '还没有笔记。',
   'rail.notesPlaceholder': '新建笔记…',
   'rail.sideChatEmpty': '在不打断主对话的情况下提问。',
   'rail.sideChatPhase': '侧边对话使用你自己的 AI 服务商。',

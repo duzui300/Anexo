@@ -92,14 +92,21 @@ async function consumeStream(
     }
   };
 
+  let reachedEof = false;
   try {
     while (!done) {
       const { done: finished, value } = await reader.read();
-      if (finished) break;
+      if (finished) {
+        reachedEof = true;
+        break;
+      }
       handleEvents(decoder.push(value));
     }
     if (!done) handleEvents(decoder.flush());
   } finally {
+    if (!reachedEof) {
+      await reader.cancel().catch(() => {});
+    }
     reader.releaseLock();
   }
 
@@ -111,6 +118,10 @@ export async function completeChat(
   config: ProviderConfig,
   options: CompletionOptions,
 ): Promise<CompletionResult> {
+  if (options.signal?.aborted) {
+    throw new AiError('aborted', 'The request was aborted.');
+  }
+
   const controller = new AbortController();
   let timedOut = false;
   const timeout = globalThis.setTimeout(() => {
@@ -170,7 +181,11 @@ export interface ConnectionTestResult {
 export async function testProvider(config: ProviderConfig): Promise<ConnectionTestResult> {
   const started = performance.now();
   const controller = new AbortController();
-  const timeout = globalThis.setTimeout(() => controller.abort(), Math.min(config.timeoutMs, 30_000));
+  let timedOut = false;
+  const timeout = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, Math.min(config.timeoutMs, 30_000));
 
   try {
     const response = await fetch(modelsUrl(config.baseUrl), {
@@ -198,10 +213,8 @@ export async function testProvider(config: ProviderConfig): Promise<ConnectionTe
     }
   } catch (error) {
     if (error instanceof AiError) throw error;
-    const mapped = asAiError(error);
-    if (mapped.code !== 'network' && mapped.code !== 'timeout' && mapped.code !== 'aborted') {
-      throw mapped;
-    }
+    if (timedOut) throw new AiError('timeout', 'The provider did not respond in time.');
+    throw asAiError(error);
   } finally {
     globalThis.clearTimeout(timeout);
   }

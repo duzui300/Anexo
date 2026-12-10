@@ -57,8 +57,19 @@ export function permissionPattern(raw: string): string {
   return `${url.protocol}//${url.hostname}/*`;
 }
 
+export function isLocalProvider(ai: Pick<AiSettings, 'preset' | 'baseUrl'>): boolean {
+  if (ai.preset === 'ollama' || ai.preset === 'lmstudio') return true;
+  try {
+    return isLocalHost(new URL(ai.baseUrl.trim()).hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function buildProviderConfig(ai: AiSettings, apiKey: string): ProviderConfig {
-  if (!apiKey) throw new AiError('not_configured', 'Add an API key in Options.');
+  if (!apiKey && !isLocalProvider(ai)) {
+    throw new AiError('not_configured', 'Add an API key in Options.');
+  }
   if (!ai.model.trim()) throw new AiError('not_configured', 'Set a model name in Options.');
 
   return {

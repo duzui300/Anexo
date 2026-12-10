@@ -11,7 +11,7 @@ export default defineContentScript({
   matches,
   runAt: 'document_start',
   allFrames: false,
-  main() {
-    void boot();
+  main(ctx) {
+    void boot(ctx);
   },
 });

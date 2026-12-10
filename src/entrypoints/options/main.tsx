@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Download, KeyRound, Trash2, Upload } from 'lucide-react';
 import { browser } from 'wxt/browser';
 import type { ConnectionTestResult } from '@/ai/client';
-import { permissionPattern } from '@/ai/config';
+import { isLocalProvider, permissionPattern } from '@/ai/config';
 import { downloadText, exportFileName, parseDbFile, serializeDb } from '@/data/import-export';
 import { dispatchDbCommand, fetchDbSnapshot, watchDb } from '@/data/repository';
 import type { AnexoDb, AiPreset, AiSettings, ReasoningEffort } from '@/data/schema';
@@ -74,13 +74,15 @@ function Options() {
     let live = true;
     let stopTheme = () => {};
     const unsubscribe = watchDb((next) => {
-      setDb(next);
       setLocale(next.settings.locale);
-      applyPageTheme(next.settings.theme);
+      setDb(next);
+      stopTheme();
+      stopTheme = watchPageTheme(next.settings.theme);
     });
     void fetchDbSnapshot()
       .then(async (value) => {
         if (!live) return;
+        setLocale(value.settings.locale);
         setDb(value);
         setForm({
           preset: value.settings.ai.preset,
@@ -94,7 +96,7 @@ function Options() {
           stream: value.settings.ai.stream,
           keyStorage: value.settings.ai.keyStorage,
         });
-        setLocale(value.settings.locale);
+        stopTheme();
         stopTheme = watchPageTheme(value.settings.theme);
         const key = await getApiKey(value.settings.ai.keyStorage);
         if (live) setHasKey(Boolean(key));
@@ -138,10 +140,21 @@ function Options() {
         }
       }
 
-      const enabled = Boolean(form.baseUrl.trim() && form.model.trim() && (storedNewKey || hasKey));
+      const enabled = Boolean(
+        form.baseUrl.trim() &&
+          form.model.trim() &&
+          (storedNewKey || hasKey || isLocalProvider(form)),
+      );
       const next = await dispatchDbCommand({
         kind: 'settings/patch',
-        patch: { ai: { ...form, enabled, keyHint: hint } },
+        patch: {
+          ai: {
+            ...form,
+            enabled,
+            keyHint: hint,
+            consentAt: enabled ? (db?.settings.ai.consentAt ?? Date.now()) : null,
+          },
+        },
       });
       setDb(next);
       setSaved(true);
@@ -154,37 +167,40 @@ function Options() {
     }
   };
 
-  const ensurePermission = async (): Promise<boolean> => {
-    if (!form?.baseUrl.trim()) return true;
+  const ensurePermission = async (): Promise<'granted' | 'denied' | 'error'> => {
+    if (!form?.baseUrl.trim()) return 'granted';
     try {
-      return await browser.permissions.request({
+      const granted = await browser.permissions.request({
         origins: [permissionPattern(form.baseUrl)],
       });
+      return granted ? 'granted' : 'denied';
     } catch (permissionError) {
       setError(
         permissionError instanceof Error ? permissionError.message : String(permissionError),
       );
-      return false;
+      return 'error';
     }
   };
 
   const onSave = async () => {
     if (!form) return;
-    const granted = await ensurePermission();
-    if (!granted) {
+    const perm = await ensurePermission();
+    if (perm === 'denied') {
       setError(t('options.permissionDenied'));
       return;
     }
+    if (perm === 'error') return;
     await save();
   };
 
   const test = async () => {
     if (!form) return;
-    const granted = await ensurePermission();
-    if (!granted) {
+    const perm = await ensurePermission();
+    if (perm === 'denied') {
       setTestError(t('options.permissionDenied'));
       return;
     }
+    if (perm === 'error') return;
     if (!(await save())) return;
 
     setTesting(true);
@@ -257,8 +273,24 @@ function Options() {
     }
     try {
       setError(null);
+      setTestResult(null);
+      setTestError(null);
       const next = await dispatchDbCommand({ kind: 'db/reset' });
       setDb(next);
+      setForm({
+        preset: next.settings.ai.preset,
+        baseUrl: next.settings.ai.baseUrl,
+        model: next.settings.ai.model,
+        utilityModel: next.settings.ai.utilityModel,
+        reasoningEffort: next.settings.ai.reasoningEffort,
+        thinkingBudget: next.settings.ai.thinkingBudget,
+        temperature: next.settings.ai.temperature,
+        maxOutputTokens: next.settings.ai.maxOutputTokens,
+        stream: next.settings.ai.stream,
+        keyStorage: next.settings.ai.keyStorage,
+      });
+      setHasKey(false);
+      setKeyInput('');
       setConfirmReset(false);
     } catch (resetError) {
       setError(resetError instanceof Error ? resetError.message : String(resetError));

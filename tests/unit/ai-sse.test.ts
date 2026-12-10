@@ -18,6 +18,12 @@ describe('SseDecoder', () => {
     expect(events).toEqual(['line one\nline two']);
   });
 
+  it('handles CRLF split across chunk boundaries without prematurely ending an event', () => {
+    const decoder = new SseDecoder();
+    expect(decoder.push(encoder.encode('data: line one\r'))).toEqual([]);
+    expect(decoder.push(encoder.encode('\ndata: line two\r\n\r\n'))).toEqual(['line one\nline two']);
+  });
+
   it('flushes a final frame without a trailing blank line', () => {
     const decoder = new SseDecoder();
     decoder.push(encoder.encode('data: last'));
@@ -61,9 +67,15 @@ describe('extractChatChunk', () => {
 });
 
 describe('prompt helpers', () => {
-  it('extracts the enhanced block', () => {
+  it('extracts the enhanced block without stripping trailing code fences from prose', () => {
     expect(extractEnhanced('<enhanced>Better prompt</enhanced>')).toBe('Better prompt');
     expect(extractEnhanced('plain')).toBe('plain');
+    expect(extractEnhanced('<enhanced>```md\nWrapped prompt\n```</enhanced>')).toBe(
+      'Wrapped prompt',
+    );
+    expect(extractEnhanced('<enhanced>Explain:\n```ts\nconst x = 1;\n```</enhanced>')).toBe(
+      'Explain:\n```ts\nconst x = 1;\n```',
+    );
   });
 
   it('parses follow-up JSON', () => {

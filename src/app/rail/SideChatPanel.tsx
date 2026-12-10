@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, RotateCcw, Square } from 'lucide-react';
-import { browser } from 'wxt/browser';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { contextToText, getConversationContextForChat, getSelectedText } from '@/chatgpt/context';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { t } from '@/i18n';
+import { request } from '@/platform/messaging';
 import { useSettings } from '@/stores/db-store';
 import { useSideChatStore } from '@/stores/sidechat-store';
 import { Markdown } from '@/ui/Markdown';
@@ -36,11 +36,26 @@ export function SideChatPanel() {
   const pendingRef = useRef(false);
   const lastRequestRef = useRef<LastRequest | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const mountedRef = useRef(true);
+  const runIdRef = useRef(0);
   const cancel = stream.cancel;
+
+  useEffect(
+    () => {
+      mountedRef.current = true;
+      return () => {
+        mountedRef.current = false;
+        runIdRef.current += 1;
+      };
+    },
+    [],
+  );
 
   useEffect(() => {
     if (previousConversationId.current === conversationId) return;
     previousConversationId.current = conversationId;
+    runIdRef.current += 1;
+    setPreparing(false);
     clearMessages();
     lastRequestRef.current = null;
     pendingRef.current = false;
@@ -78,6 +93,8 @@ export function SideChatPanel() {
 
     const selection = getSelectedText();
     const history = messages.slice(-8);
+    const runId = runIdRef.current + 1;
+    runIdRef.current = runId;
     setQuestion('');
     addMessage({ role: 'user', content: text });
     setPreparing(true);
@@ -85,9 +102,10 @@ export function SideChatPanel() {
     void (async () => {
       try {
         const context = contextToText(await getConversationContextForChat(24_000));
+        if (!mountedRef.current || runIdRef.current !== runId) return;
         start({ question: text, selection, context, history });
       } finally {
-        setPreparing(false);
+        if (mountedRef.current && runIdRef.current === runId) setPreparing(false);
       }
     })();
   };
@@ -111,7 +129,7 @@ export function SideChatPanel() {
         <button
           type="button"
           className="ax-btn"
-          onClick={() => void browser.runtime.openOptionsPage()}
+          onClick={() => void request({ type: 'ui:openOptions' }).catch(() => {})}
         >
           {t('sidechat.openSettings')}
         </button>
@@ -165,7 +183,7 @@ export function SideChatPanel() {
                 <button
                   type="button"
                   className="ax-btn"
-                  onClick={() => void browser.runtime.openOptionsPage()}
+                  onClick={() => void request({ type: 'ui:openOptions' }).catch(() => {})}
                 >
                   {t('sidechat.openSettings')}
                 </button>
@@ -201,7 +219,7 @@ export function SideChatPanel() {
           aria-label={t('sidechat.placeholder')}
           onChange={(event) => setQuestion(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               send();
             }

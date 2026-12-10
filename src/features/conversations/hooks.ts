@@ -15,7 +15,7 @@ import {
   type ConversationPatch,
 } from '@/chatgpt/conversations';
 import { dispatchAndCommit } from '@/stores/actions';
-import type { ConversationSummary } from '@/types/chatgpt';
+import type { ConversationDetail, ConversationSummary } from '@/types/chatgpt';
 import { conversationKeys } from './query-keys';
 
 const PAGE_SIZE = 40;
@@ -39,11 +39,11 @@ export function useConversationIndex(enabled: boolean) {
   });
 }
 
-export function useConversationDetail(id: string | null) {
+export function useConversationDetail(id: string | null, enabled = true) {
   return useQuery({
     queryKey: conversationKeys.detail(id ?? 'none'),
     queryFn: () => getConversation(id!),
-    enabled: Boolean(id),
+    enabled: Boolean(id) && enabled,
   });
 }
 
@@ -84,20 +84,25 @@ function patchPages(
   const remove = patch.isArchived === true || patch.isVisible === false;
   return {
     ...data,
-    pages: data.pages.map((page) => ({
-      ...page,
-      items: remove
-        ? page.items.filter((item) => item.id !== id)
-        : page.items.map((item) =>
-            item.id === id
-              ? {
-                  ...item,
-                  ...(patch.title !== undefined ? { title: patch.title } : {}),
-                  ...(patch.isStarred !== undefined ? { isStarred: patch.isStarred } : {}),
-                }
-              : item,
-          ),
-    })),
+    pages: data.pages.map((page) => {
+      const found = remove && page.items.some((item) => item.id === id);
+      return {
+        ...page,
+        items: remove
+          ? page.items.filter((item) => item.id !== id)
+          : page.items.map((item) =>
+              item.id === id
+                ? {
+                    ...item,
+                    ...(patch.title !== undefined ? { title: patch.title } : {}),
+                    ...(patch.isStarred !== undefined ? { isStarred: patch.isStarred } : {}),
+                    ...(patch.gizmoId !== undefined ? { gizmoId: patch.gizmoId } : {}),
+                  }
+                : item,
+            ),
+        total: found && page.total !== null ? Math.max(0, page.total - 1) : page.total,
+      };
+    }),
   };
 }
 
@@ -152,17 +157,36 @@ export function useConversationPatch() {
       patchConversation(id, patch),
     onMutate: async ({ id, patch }) => {
       await client.cancelQueries({ queryKey: conversationKeys.all });
-      const previous = client.getQueriesData<InfiniteData<ConversationPage>>({
-        queryKey: conversationKeys.all,
+      const previousIndex = client.getQueriesData<InfiniteData<ConversationPage>>({
+        queryKey: conversationKeys.index,
       });
+      const previousSearch = client.getQueriesData<InfiniteData<ConversationPage>>({
+        queryKey: ['conversations', 'search'],
+      });
+      const detailKey = conversationKeys.detail(id);
+      const previousDetail = client.getQueryData<ConversationDetail | null>(detailKey);
+
       client.setQueriesData<InfiniteData<ConversationPage>>(
-        { queryKey: conversationKeys.all },
+        { queryKey: conversationKeys.index },
         (data) => patchPages(data, id, patch),
       );
-      return { previous };
+      client.setQueriesData<InfiniteData<ConversationPage>>(
+        { queryKey: ['conversations', 'search'] },
+        (data) => patchPages(data, id, patch),
+      );
+      const nextTitle = patch.title;
+      if (previousDetail && nextTitle !== undefined) {
+        const updated: ConversationDetail = { ...previousDetail, title: nextTitle };
+        client.setQueryData(detailKey, updated);
+      }
+
+      return { previous: [...previousIndex, ...previousSearch], detailKey, previousDetail };
     },
     onError: (_error, _variables, context) => {
       for (const [key, data] of context?.previous ?? []) client.setQueryData(key, data);
+      if (context && context.previousDetail !== undefined) {
+        client.setQueryData(context.detailKey, context.previousDetail);
+      }
     },
     onSettled: () => {
       void client.invalidateQueries({ queryKey: conversationKeys.all });

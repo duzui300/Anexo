@@ -81,13 +81,28 @@ export function CommandPalette() {
   const serverItems = useMemo(() => conversationItems(serverSearch.data), [serverSearch.data]);
 
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
+    let previous: Element | null = document.activeElement;
+    while (previous instanceof HTMLElement && previous.shadowRoot?.activeElement) {
+      previous = previous.shadowRoot.activeElement;
+    }
+    const target = previous instanceof HTMLElement ? previous : null;
     inputRef.current?.focus();
     return () => {
-      if (useUiStore.getState().commandCenterOpen) return;
-      if (previous?.isConnected && typeof previous.focus === 'function') previous.focus();
+      const ui = useUiStore.getState();
+      if (ui.commandCenterOpen || ui.boardOpen || ui.optimizerOpen || ui.promptPaletteOpen) return;
+      if (target?.isConnected && typeof target.focus === 'function') target.focus();
     };
   }, []);
+
+  useEffect(() => {
+    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      close();
+    };
+    window.addEventListener('keydown', onWindowKeyDown, true);
+    return () => window.removeEventListener('keydown', onWindowKeyDown, true);
+  }, [close]);
 
   useEffect(() => {
     setActive(0);
@@ -340,7 +355,7 @@ export function CommandPalette() {
     }
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActive((current) => Math.min(entries.length - 1, current + 1));
+      setActive((current) => Math.min(Math.max(0, entries.length - 1), current + 1));
       return;
     }
     if (event.key === 'ArrowUp') {

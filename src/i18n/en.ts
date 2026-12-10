@@ -144,6 +144,7 @@ export const en = {
   'rail.bookmarksEmpty': 'No bookmarks in this conversation.',
   'rail.bookmarksAllEmpty': 'No bookmarked messages yet.',
   'rail.notesEmpty': 'No notes yet. Add one above.',
+  'rail.notesAllEmpty': 'No notes yet.',
   'rail.notesPlaceholder': 'New note…',
   'rail.sideChatEmpty': 'Ask side questions without polluting your main chat.',
   'rail.sideChatPhase': 'Side Chat uses your own AI provider.',

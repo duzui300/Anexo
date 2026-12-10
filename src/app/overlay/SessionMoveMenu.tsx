@@ -28,6 +28,7 @@ export function SessionMoveMenu({
   onClose,
 }: SessionMoveMenuProps) {
   const [filter, setFilter] = useState('');
+  const menuRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -59,12 +60,15 @@ export function SessionMoveMenu({
     };
     const onResize = () => close();
 
+    const root = menuRef.current?.getRootNode();
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('scroll', onScroll, true);
+    if (root instanceof ShadowRoot) root.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', onResize);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('scroll', onScroll, true);
+      if (root instanceof ShadowRoot) root.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onResize);
     };
   }, []);
@@ -77,6 +81,7 @@ export function SessionMoveMenu({
 
   return (
     <div
+      ref={menuRef}
       id="ax-board-move-menu"
       className={MENU_CLASS}
       data-placement={up ? 'above' : 'below'}

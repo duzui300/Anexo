@@ -33,7 +33,7 @@ export function startAiRequest(
   };
 
   port.onMessage.addListener((message: AiServerMessage) => {
-    if (message.requestId !== requestId) return;
+    if (settled || cancelled || message.requestId !== requestId) return;
 
     if (message.type === 'delta') {
       handlers.onDelta(message.text);

@@ -9,11 +9,16 @@ import { AiError, errorPayload } from './errors';
 import { buildPrompt } from './prompts';
 import type { AiClientMessage, AiSemanticRequest, AiServerMessage } from './types';
 
-async function resolveProvider(requestKind?: AiSemanticRequest['kind']) {
+async function resolveProvider(
+  requestKind?: AiSemanticRequest['kind'],
+  requireEnabled = true,
+) {
   const db = await getDb();
   const ai = db.settings.ai;
-  const key = await getApiKey(ai.keyStorage);
-  if (!key) throw new AiError('not_configured', 'Add an API key in Options.');
+  if (requireEnabled && !ai.enabled) {
+    throw new AiError('not_configured', 'Enable AI in Options.');
+  }
+  const key = (await getApiKey(ai.keyStorage)) ?? '';
   const config = buildProviderConfig(ai, key);
   if (requestKind === 'followups' && ai.utilityModel.trim()) {
     config.model = ai.utilityModel.trim();
@@ -34,7 +39,7 @@ async function ensureHostPermission(config: { baseUrl: string }): Promise<void> 
 }
 
 export async function testAiConnection(): Promise<ConnectionTestResult> {
-  const config = await resolveProvider();
+  const config = await resolveProvider(undefined, false);
   await ensureHostPermission(config);
   return testProvider(config);
 }
@@ -69,7 +74,7 @@ async function runRequest(
       maxTokens: Math.min(prompt.maxTokens, config.maxOutputTokens),
       stream: config.stream,
       signal: controller.signal,
-      timeoutMs: request.kind === 'sideChat' ? 180_000 : 60_000,
+      timeoutMs: config.timeoutMs,
       onDelta: (text) => post({ type: 'delta', requestId, text }),
     }).then((result) => {
       post({ type: 'done', requestId, text: result.text });
@@ -105,10 +110,13 @@ export function registerAiPort(): void {
         return;
       }
 
+      controllers.get(value.requestId)?.abort();
       const controller = new AbortController();
       controllers.set(value.requestId, controller);
       void runRequest(port, value.requestId, value.request, controller).finally(() => {
-        controllers.delete(value.requestId);
+        if (controllers.get(value.requestId) === controller) {
+          controllers.delete(value.requestId);
+        }
       });
     });
 

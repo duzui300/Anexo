@@ -201,26 +201,32 @@ export function MinimapPanel() {
                 <span className="ax-outline-row__index">{index + 1}</span>
                 <span className="ax-outline-row__text">{previews[index]?.short ?? ''}</span>
               </button>
-              <div className="ax-outline-row__actions">
-                <button
-                  type="button"
-                  className="ax-icon-btn"
-                  title={bookmarked ? t('rail.removeBookmark') : t('rail.addBookmark')}
-                  aria-label={bookmarked ? t('rail.removeBookmark') : t('rail.addBookmark')}
-                  onClick={() => void toggleBookmark(message, index)}
-                >
-                  {bookmarked ? <BookmarkCheck size={13} /> : <Bookmark size={13} />}
-                </button>
-                <button
-                  type="button"
-                  className="ax-icon-btn"
-                  title={t('rail.addNote')}
-                  aria-label={t('rail.addNote')}
-                  onClick={() => addNote(message, index)}
-                >
-                  <StickyNote size={13} />
-                </button>
-              </div>
+              {settings.features.bookmarks || settings.features.notes ? (
+                <div className="ax-outline-row__actions">
+                  {settings.features.bookmarks ? (
+                    <button
+                      type="button"
+                      className="ax-icon-btn"
+                      title={bookmarked ? t('rail.removeBookmark') : t('rail.addBookmark')}
+                      aria-label={bookmarked ? t('rail.removeBookmark') : t('rail.addBookmark')}
+                      onClick={() => void toggleBookmark(message, index)}
+                    >
+                      {bookmarked ? <BookmarkCheck size={13} /> : <Bookmark size={13} />}
+                    </button>
+                  ) : null}
+                  {settings.features.notes ? (
+                    <button
+                      type="button"
+                      className="ax-icon-btn"
+                      title={t('rail.addNote')}
+                      aria-label={t('rail.addNote')}
+                      onClick={() => addNote(message, index)}
+                    >
+                      <StickyNote size={13} />
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           );
         })}

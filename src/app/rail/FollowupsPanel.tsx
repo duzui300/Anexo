@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Lightbulb, RotateCcw, Sparkles } from 'lucide-react';
-import { browser } from 'wxt/browser';
 import { parseFollowups } from '@/ai/prompts/followups';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { setComposerText } from '@/chatgpt/composer';
 import { contextToText, getConversationContextForChat } from '@/chatgpt/context';
 import { getConversationId } from '@/chatgpt/selectors';
+import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { heuristicFollowups } from '@/domain/followup-heuristic';
 import { t } from '@/i18n';
+import { request } from '@/platform/messaging';
 import { useSettings } from '@/stores/db-store';
 
 const CACHE_LIMIT = 50;
@@ -38,6 +39,7 @@ function recall(key: string): string[] | null {
 export function FollowupsPanel() {
   const settings = useSettings();
   const mode = settings.features.followUps;
+  const conversationId = useCurrentConversationId();
   const stream = useAiStream();
   const [items, setItems] = useState<string[]>([]);
   const [source, setSource] = useState<'heuristic' | 'ai' | null>(null);
@@ -48,13 +50,32 @@ export function FollowupsPanel() {
   const keyRef = useRef('');
   const handledRef = useRef('');
   const mountedRef = useRef(true);
+  const runIdRef = useRef(0);
+  const cancel = stream.cancel;
 
   useEffect(
-    () => () => {
-      mountedRef.current = false;
+    () => {
+      mountedRef.current = true;
+      return () => {
+        mountedRef.current = false;
+        runIdRef.current += 1;
+      };
     },
     [],
   );
+
+  useEffect(() => {
+    runIdRef.current += 1;
+    cancel();
+    setPreparing(false);
+    setItems([]);
+    setSource(null);
+    setNotice(null);
+    setError(null);
+    answerRef.current = '';
+    keyRef.current = '';
+    handledRef.current = '';
+  }, [cancel, conversationId]);
 
   useEffect(() => {
     if (stream.status !== 'done' || !answerRef.current) return;
@@ -86,12 +107,14 @@ export function FollowupsPanel() {
 
   const generate = async () => {
     if (preparing || stream.status === 'streaming') return;
+    const runId = runIdRef.current + 1;
+    runIdRef.current = runId;
     setPreparing(true);
     setError(null);
 
     try {
       const messages = await getConversationContextForChat(2_000);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || runIdRef.current !== runId) return;
       const lastAssistant = [...messages].reverse().find((item) => item.role === 'assistant');
       const answer = lastAssistant?.content.trim() ?? '';
       if (!answer) {
@@ -216,7 +239,7 @@ export function FollowupsPanel() {
         <button
           type="button"
           className="ax-btn ax-btn--ghost"
-          onClick={() => void browser.runtime.openOptionsPage()}
+          onClick={() => void request({ type: 'ui:openOptions' }).catch(() => {})}
         >
           {t('sidechat.openSettings')}
         </button>

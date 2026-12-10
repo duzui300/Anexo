@@ -1006,6 +1006,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
 
         {moveMenu ? (
           <SessionMoveMenu
+            key={moveMenu.conversationId}
             top={moveMenu.top}
             left={moveMenu.left}
             up={moveMenu.up}

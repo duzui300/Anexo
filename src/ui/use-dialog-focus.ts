@@ -1,7 +1,15 @@
 import { useEffect, useRef, type RefObject } from 'react';
 
 const FOCUSABLE =
-  'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+function getDeepActiveElement(): HTMLElement | null {
+  let active: Element | null = document.activeElement;
+  while (active instanceof HTMLElement && active.shadowRoot?.activeElement) {
+    active = active.shadowRoot.activeElement;
+  }
+  return active instanceof HTMLElement ? active : null;
+}
 
 /**
  * Modal dialog behavior shared by the Command Center and the session board:
@@ -23,7 +31,7 @@ export function useDialogFocus(
   escapeRef.current = onEscape;
 
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
+    const previous = getDeepActiveElement();
     initialFocusRef?.current?.focus();
     return () => {
       if (previous?.isConnected && typeof previous.focus === 'function') previous.focus();
@@ -52,7 +60,10 @@ export function useDialogFocus(
       const first = focusable[0]!;
       const last = focusable[focusable.length - 1]!;
 
-      if (event.shiftKey && active === first) {
+      if (!active || !dialog.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && active === first) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && active === last) {

@@ -66,6 +66,7 @@ export function PromptPalette() {
   }, [open]);
 
   const items = useMemo(() => {
+    if (!settings.features.promptLibrary) return [];
     const needle = query.trim().toLowerCase();
     return Object.values(prompts)
       .filter(
@@ -75,7 +76,11 @@ export function PromptPalette() {
           prompt.content.toLowerCase().includes(needle),
       )
       .sort((a, b) => b.updatedAt - a.updatedAt);
-  }, [prompts, query]);
+  }, [prompts, query, settings.features.promptLibrary]);
+
+  useEffect(() => {
+    setActive(0);
+  }, [query]);
 
   useEffect(() => {
     if (active >= items.length) setActive(Math.max(0, items.length - 1));
@@ -113,7 +118,7 @@ export function PromptPalette() {
             onKeyDown={(event) => {
               if (event.key === 'ArrowDown') {
                 event.preventDefault();
-                setActive((current) => Math.min(items.length - 1, current + 1));
+                setActive((current) => Math.min(Math.max(0, items.length - 1), current + 1));
                 return;
               }
               if (event.key === 'ArrowUp') {

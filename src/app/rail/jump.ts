@@ -76,6 +76,16 @@ function findById(messageId: string): HTMLElement | null {
   );
   if (content) return content;
 
+  const host = document.querySelector<HTMLElement>(
+    `[data-message-id="${id}"], [data-message-uuid="${id}"]`,
+  );
+  if (host) {
+    return (
+      host.querySelector<HTMLElement>('[data-user-message-bubble="true"], [data-message-content]') ??
+      host
+    );
+  }
+
   const searchNode = document.querySelector<HTMLElement>(
     `[data-chatgpt-search-message-ids~="${id}"]`,
   );
@@ -89,7 +99,7 @@ function findById(messageId: string): HTMLElement | null {
 function idAttributesInDom(): boolean {
   return Boolean(
     document.querySelector(
-      '[data-turn-key], [data-chatgpt-search-message-ids], [data-chatgpt-selection-message-id]',
+      '[data-turn-key], [data-chatgpt-search-message-ids], [data-chatgpt-selection-message-id], [data-message-id], [data-message-uuid]',
     ),
   );
 }
@@ -256,25 +266,45 @@ function findRange(root: HTMLElement, needle: string): Range | null {
   return range;
 }
 
+interface FlashState {
+  timer: number;
+  outline: string;
+  outlineOffset: string;
+  transition: string;
+}
+
+const activeFlashes = new WeakMap<HTMLElement, FlashState>();
+
 function flashElement(element: HTMLElement): void {
   let target = element;
   if (target.getBoundingClientRect().height === 0) {
     const turn = target.closest<HTMLElement>('[data-turn-key]');
     if (turn && turn.getBoundingClientRect().height > 0) target = turn;
   }
-  const previous = {
-    outline: target.style.outline,
-    outlineOffset: target.style.outlineOffset,
-    transition: target.style.transition,
-  };
+  const existing = activeFlashes.get(target);
+  const previous = existing
+    ? {
+        outline: existing.outline,
+        outlineOffset: existing.outlineOffset,
+        transition: existing.transition,
+      }
+    : {
+        outline: target.style.outline,
+        outlineOffset: target.style.outlineOffset,
+        transition: target.style.transition,
+      };
+  if (existing) window.clearTimeout(existing.timer);
+
   target.style.transition = 'outline-color 480ms ease-in-out';
   target.style.outline = '2px solid #8b9d77';
   target.style.outlineOffset = '4px';
-  window.setTimeout(() => {
+  const timer = window.setTimeout(() => {
     target.style.outline = previous.outline;
     target.style.outlineOffset = previous.outlineOffset;
     target.style.transition = previous.transition;
+    activeFlashes.delete(target);
   }, 1_600);
+  activeFlashes.set(target, { timer, ...previous });
 }
 
 function flash(hit: JumpHit): void {
@@ -358,31 +388,39 @@ async function waitForGrowth(
   return false;
 }
 
+let activeJumpSeq = 0;
+
 async function findAfterLoading(
   target: JumpTarget,
   scroller: HTMLElement,
+  seq: number,
 ): Promise<JumpHit | null> {
+  const stale = () => seq !== activeJumpSeq;
   const maxTop = (): number => Math.max(0, scroller.scrollHeight - scroller.clientHeight);
   const ratio = target.total > 1 ? Math.min(1, Math.max(0, target.index / (target.total - 1))) : 0;
   const initialTop = scroller.scrollTop;
 
   const attemptScroll = async (top: number): Promise<JumpHit | null> => {
+    if (stale()) return null;
     scroller.scrollTop = Math.min(maxTop(), Math.max(0, top));
     await sleep(350);
+    if (stale()) return null;
     return findTarget(target);
   };
 
   const proportional = await attemptScroll(ratio * maxTop());
-  if (proportional) return proportional;
+  if (proportional || stale()) return proportional;
 
   let edge: 'top' | 'bottom' = ratio < 0.5 ? 'top' : 'bottom';
   let switched = false;
 
   for (let attempt = 0; attempt < 8; attempt += 1) {
+    if (stale()) return null;
     const height = scroller.scrollHeight;
     const signal = domSignal();
     scroller.scrollTop = edge === 'top' ? 0 : maxTop();
     const grew = await waitForGrowth(scroller, height, signal, 1_400);
+    if (stale()) return null;
     const found = findTarget(target);
     if (found) return found;
 
@@ -394,12 +432,13 @@ async function findAfterLoading(
   }
 
   for (const offset of [0, 0.1, -0.1, 0.22, -0.22]) {
+    if (stale()) return null;
     const topRatio = Math.min(1, Math.max(0, ratio + offset));
     const found = await attemptScroll(topRatio * maxTop());
-    if (found) return found;
+    if (found || stale()) return found;
   }
 
-  scroller.scrollTop = Math.min(initialTop, maxTop());
+  if (!stale()) scroller.scrollTop = Math.min(initialTop, maxTop());
   return null;
 }
 
@@ -410,6 +449,7 @@ async function findAfterLoading(
  * the conversation contains, progressively load older history before matching.
  */
 export async function jumpToMessage(target: JumpTarget): Promise<boolean> {
+  const seq = ++activeJumpSeq;
   const direct = findTarget(target);
   if (direct) {
     flash(direct);
@@ -419,8 +459,8 @@ export async function jumpToMessage(target: JumpTarget): Promise<boolean> {
   const scroller = threadScroller();
   if (!scroller) return false;
 
-  const loaded = await findAfterLoading(target, scroller);
-  if (!loaded) return false;
+  const loaded = await findAfterLoading(target, scroller, seq);
+  if (!loaded || seq !== activeJumpSeq) return false;
   flash(loaded);
   return true;
 }

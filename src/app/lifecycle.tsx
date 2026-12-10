@@ -29,12 +29,20 @@ async function waitForBody(): Promise<void> {
   });
 }
 
-export async function boot(): Promise<void> {
+export interface BootContext {
+  onInvalidated?: (callback: () => void) => void;
+}
+
+export async function boot(ctx?: BootContext): Promise<void> {
   if (booted) return;
   booted = true;
 
   try {
     await waitForBody();
+
+    for (const id of ['anexo-sidebar-host', 'anexo-rail-host', 'anexo-overlay-host']) {
+      document.getElementById(id)?.remove();
+    }
 
     const surfaces = [
       createSurface('sidebar'),
@@ -71,16 +79,16 @@ export async function boot(): Promise<void> {
 
     const unsubscribeDb = watchDb((db) => {
       if (db.revision < useDbStore.getState().db.revision) return;
-      useDbStore.getState().setDb(db);
       setLocale(db.settings.locale);
+      useDbStore.getState().setDb(db);
       applyLocale();
     });
 
     try {
       const db = await fetchDbSnapshot();
       if (db.revision >= useDbStore.getState().db.revision) {
-        useDbStore.getState().setDb(db);
         setLocale(db.settings.locale);
+        useDbStore.getState().setDb(db);
         applyLocale();
       }
     } catch (error) {
@@ -122,7 +130,16 @@ export async function boot(): Promise<void> {
     };
     browser.runtime.onMessage.addListener(onRuntimeMessage);
 
+    let cleaned = false;
+    const onPageHide = (event: PageTransitionEvent) => {
+      if (event.persisted) return;
+      cleanup();
+    };
     const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      booted = false;
+      window.removeEventListener('pagehide', onPageHide);
       unsubscribeDb();
       unsubscribeStore();
       disposeTheme();
@@ -130,10 +147,12 @@ export async function boot(): Promise<void> {
       for (const surface of surfaces) surface.destroy();
     };
 
-    window.addEventListener('pagehide', cleanup, { once: true });
+    window.addEventListener('pagehide', onPageHide);
+    ctx?.onInvalidated?.(cleanup);
 
     log.debug('Anexo booted', { conversationId: getConversationId() });
   } catch (error) {
+    booted = false;
     log.error('Anexo failed to boot', error);
   }
 }

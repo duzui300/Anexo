@@ -144,7 +144,7 @@ export function NotesPanel() {
       await jumpToMessage({
         messageId: note.messageId,
         index: note.messageIndex,
-        total: detail.data?.messages.length ?? note.messageIndex + 1,
+        total: messages.length || note.messageIndex + 1,
         preview: note.anchorText ?? '',
         role: note.role,
       });
@@ -223,7 +223,7 @@ export function NotesPanel() {
 
       {notes.length === 0 ? (
         <div className="ax-empty">
-          {scope === 'all' ? t('rail.bookmarksAllEmpty') : t('rail.notesEmpty')}
+          {scope === 'all' ? t('rail.notesAllEmpty') : t('rail.notesEmpty')}
         </div>
       ) : null}
 

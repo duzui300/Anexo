@@ -14,7 +14,9 @@ export function mergeDeep<T>(base: T, patch: DeepPartial<T> | undefined): T {
 
   const result: Record<string, unknown> = { ...base };
   for (const [key, value] of Object.entries(patch)) {
-    result[key] = mergeDeep(base[key], value as never);
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+    const baseValue = Object.hasOwn(base, key) ? base[key] : undefined;
+    result[key] = mergeDeep(baseValue, value as never);
   }
   return result as T;
 }

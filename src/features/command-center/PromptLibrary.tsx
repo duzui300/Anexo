@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Download, Pencil, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
-import { browser } from 'wxt/browser';
 import { extractEnhanced } from '@/ai/prompts/optimizer';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { setComposerText } from '@/chatgpt/composer';
@@ -8,6 +7,7 @@ import { downloadText } from '@/data/import-export';
 import type { Prompt } from '@/data/schema';
 import { newId } from '@/domain/id';
 import { t } from '@/i18n';
+import { request } from '@/platform/messaging';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
@@ -235,7 +235,7 @@ export function PromptLibrary() {
             <button
               type="button"
               className="ax-btn"
-              onClick={() => void browser.runtime.openOptionsPage()}
+              onClick={() => void request({ type: 'ui:openOptions' }).catch(() => {})}
             >
               {t('optimizer.openSettings')}
             </button>
@@ -249,7 +249,7 @@ export function PromptLibrary() {
             <button
               type="button"
               className="ax-btn"
-              onClick={() => void browser.runtime.openOptionsPage()}
+              onClick={() => void request({ type: 'ui:openOptions' }).catch(() => {})}
             >
               {t('optimizer.openSettings')}
             </button>

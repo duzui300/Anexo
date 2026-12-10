@@ -9,7 +9,9 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { UiSettings } from '@/data/schema';
+import { useConversationDetail } from '@/features/conversations/hooks';
 import { t, type MessageKey } from '@/i18n';
 import { updateSettings } from '@/stores/actions';
 import { useSettings } from '@/stores/db-store';
@@ -17,9 +19,20 @@ import { useUiStore } from '@/stores/ui-store';
 import { AnexoMark } from '@/ui/AnexoMark';
 import { BookmarksPanel } from './BookmarksPanel';
 import { FollowupsPanel } from './FollowupsPanel';
+import { jumpToMessage } from './jump';
 import { MinimapPanel } from './MinimapPanel';
 import { NotesPanel } from './NotesPanel';
 import { SideChatPanel } from './SideChatPanel';
+
+const PENDING_JUMP = 'anexo:pendingJump';
+
+interface PendingJump {
+  conversationId: string;
+  messageId?: string | null;
+  messageIndex: number;
+  preview: string;
+  role?: string | null;
+}
 
 type RailTab = UiSettings['railTab'];
 
@@ -42,7 +55,32 @@ function RailBody({ tab }: { tab: RailTab }) {
 export function RailApp({ host }: { host: HTMLElement }) {
   const settings = useSettings();
   const openCommandCenter = useUiStore((state) => state.openCommandCenter);
+  const conversationId = useCurrentConversationId();
   const { railOpen, railTab, railWidth } = settings.ui;
+  const detail = useConversationDetail(conversationId, railOpen);
+
+  useEffect(() => {
+    if (!detail.data || !conversationId) return;
+    const raw = sessionStorage.getItem(PENDING_JUMP);
+    if (!raw) return;
+    try {
+      const pending = JSON.parse(raw) as PendingJump;
+      if (pending.conversationId !== conversationId) return;
+      sessionStorage.removeItem(PENDING_JUMP);
+      const visibleCount = detail.data.messages.filter(
+        (message) => message.role === 'user' || message.role === 'assistant',
+      ).length;
+      void jumpToMessage({
+        messageId: pending.messageId ?? null,
+        index: pending.messageIndex,
+        total: visibleCount || pending.messageIndex + 1,
+        preview: pending.preview,
+        role: pending.role ?? null,
+      });
+    } catch {
+      sessionStorage.removeItem(PENDING_JUMP);
+    }
+  }, [detail.data, conversationId]);
   const availableTabs = TABS.filter((tab) => {
     if (tab.id === 'minimap') return settings.features.minimap;
     if (tab.id === 'bookmarks') return settings.features.bookmarks;
@@ -63,7 +101,13 @@ export function RailApp({ host }: { host: HTMLElement }) {
     if (!railOpen) return;
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return;
-      if (event.composedPath().includes(host)) return;
+      const path = event.composedPath();
+      if (
+        path.includes(host) ||
+        path.some((node) => node instanceof Element && node.classList.contains('ax-selection-actions'))
+      ) {
+        return;
+      }
       void updateSettings({ ui: { railOpen: false } }).catch(() => {});
     };
     document.addEventListener('pointerdown', onPointerDown, true);
