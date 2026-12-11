@@ -767,7 +767,7 @@ test('configures BYOK and streams the optimizer and side chat', async () => {
     messageCount: 2,
     hasAuth: true,
   });
-  expect(lastRequest.max_tokens).toBe(700);
+  expect(lastRequest.max_tokens).toBe(1500);
 
   await dialog.getByRole('button', { name: 'Use prompt' }).click();
   await expect(dialog).toBeHidden();
@@ -867,7 +867,7 @@ test('suggests follow-ups with the configured provider', async () => {
     messageCount: 2,
     hasAuth: true,
   });
-  expect(lastRequest.max_tokens).toBe(900);
+  expect(lastRequest.max_tokens).toBe(1500);
 
   await page.close();
 });
