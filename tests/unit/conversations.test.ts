@@ -150,6 +150,50 @@ describe('normalizeConversationDetail', () => {
     expect(detail?.messages).toHaveLength(1);
     expect(detail?.messages[0]?.role).toBe('unknown');
   });
+
+  it('walks the active branch when mapping nodes do not repeat their id', () => {
+    const detail = normalizeConversationDetail({
+      id: 'conv-4',
+      current_node: 'a3',
+      mapping: {
+        a1: {
+          parent: null,
+          children: ['a2'],
+          message: { id: 'm1', author: { role: 'user' }, content: { parts: ['one'] } },
+        },
+        a2: {
+          parent: 'a1',
+          children: ['a3'],
+          message: { id: 'm2', author: { role: 'assistant' }, content: { parts: ['two'] } },
+        },
+        a3: {
+          parent: 'a2',
+          children: [],
+          message: { id: 'm3', author: { role: 'user' }, content: { parts: ['three'] } },
+        },
+      },
+    });
+    expect(detail?.messages.map((message) => message.text)).toEqual(['one', 'two', 'three']);
+  });
+
+  it('walks every root branch when mapping nodes do not repeat their id', () => {
+    const detail = normalizeConversationDetail({
+      id: 'conv-5',
+      mapping: {
+        r: {
+          parent: null,
+          children: ['c'],
+          message: { id: 'm1', author: { role: 'user' }, content: { parts: ['root'] } },
+        },
+        c: {
+          parent: 'r',
+          children: [],
+          message: { id: 'm2', author: { role: 'assistant' }, content: { parts: ['child'] } },
+        },
+      },
+    });
+    expect(detail?.messages.map((message) => message.text)).toEqual(['root', 'child']);
+  });
 });
 
 describe('backend calls', () => {

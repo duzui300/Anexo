@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   getConversationId,
   getMessageId,
+  getMessageNodes,
   getMessageRole,
   getSidebarMount,
   getTurnIndex,
@@ -35,6 +36,13 @@ describe('getConversationId', () => {
 
   it('decodes ids with escaped characters', () => {
     expect(getConversationId('https://chatgpt.com/c/a%3Ab')).toBe('a:b');
+  });
+
+  it('does not treat unrelated hash parameters as a conversation id', () => {
+    expect(getConversationId('https://chatgpt.com/#topic=foo')).toBeNull();
+    expect(getConversationId('https://chatgpt.com/#section=c')).toBeNull();
+    expect(getConversationId('https://chatgpt.com/#conversation=conv-9')).toBe('conv-9');
+    expect(getConversationId('https://chatgpt.com/#/chat?c=conv-10')).toBe('conv-10');
   });
 });
 
@@ -94,5 +102,29 @@ describe('message helpers', () => {
       '<div data-message-author-role="user" data-message-uuid="uuid-1"></div>';
     const node = document.querySelector('[data-message-uuid]')!;
     expect(getMessageId(node)).toBe('uuid-1');
+  });
+
+  it('falls back past empty message id attributes', () => {
+    document.body.innerHTML = `
+      <div data-message-author-role="assistant" data-message-id="" data-message-uuid="uuid-2"></div>
+      <div data-message-author-role="user" data-message-id="" id="stable-message-id-123"></div>
+    `;
+    const nodes = document.querySelectorAll('[data-message-author-role]');
+    expect(getMessageId(nodes[0]!)).toBe('uuid-2');
+    expect(getMessageId(nodes[1]!)).toBe('stable-message-id-123');
+  });
+
+  it('falls back past empty role attributes', () => {
+    document.body.innerHTML =
+      '<div data-message-author-role="" data-author-role="assistant"></div>';
+    expect(getMessageRole(document.querySelector('div')!)).toBe('assistant');
+  });
+
+  it('includes user nodes from the search-unit fallback markup', () => {
+    document.body.innerHTML =
+      '<div data-chatgpt-search-unit-key="conv:user"><p>question</p></div>';
+    const nodes = getMessageNodes();
+    expect(nodes).toHaveLength(1);
+    expect(getMessageRole(nodes[0]!)).toBe('user');
   });
 });

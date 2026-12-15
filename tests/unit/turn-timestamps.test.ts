@@ -105,6 +105,24 @@ describe('applyTurnTimestamps', () => {
     expect(nodes[1]?.closest('article')?.getAttribute('data-testid')).toBe('conversation-turn-2');
   });
 
+  it('does not attach hidden virtualized messages to the wrong rendered turn', () => {
+    applyTurnTimestamps(
+      document,
+      [
+        message('hidden-0', 1_700_000_000_000, 'user'),
+        message('m1', 1_700_000_060_000, 'user'),
+        message('m2', 1_700_000_120_000, 'assistant'),
+      ],
+      formatter,
+    );
+
+    const nodes = times();
+    expect(nodes).toHaveLength(2);
+    expect(nodes.map((node) => node.getAttribute('data-ax-for'))).toEqual(['m1', 'm2']);
+    const firstTurn = document.querySelector('[data-testid="conversation-turn-1"]')!;
+    expect(firstTurn.querySelectorAll(TURN_TIME_SELECTOR)).toHaveLength(1);
+  });
+
   it('clears every timestamp on demand', () => {
     applyTurnTimestamps(document, [message('m1', 1_700_000_000_000, 'user')], formatter);
     removeTurnTimestamps(document);

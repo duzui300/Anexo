@@ -79,6 +79,39 @@ describe('compileLocalActionsToCommands', () => {
     expect(next.conversationFolders.c1).toBe('fld-sys');
     expect(next.conversationFolders.c2).toBe('fld-sys');
   });
+
+  it('ignores later actions targeting descendants of a folder deleted in the same batch', () => {
+    let db = createDefaultDb(1000);
+    const folder = (id: string, name: string, parentId: string | null) => ({
+      id,
+      name,
+      color: null,
+      parentId,
+      order: 100,
+      createdAt: 1000,
+      updatedAt: 1000,
+    });
+    db = applyCommand(db, { kind: 'folder/create', folder: folder('parent', 'Parent', null) });
+    db = applyCommand(db, { kind: 'folder/create', folder: folder('child', 'Child', 'parent') });
+
+    const compiled = compileLocalActionsToCommands(
+      [
+        { type: 'delete_folder', folderId: 'parent' },
+        { type: 'delete_folder', folderId: 'child' },
+        { type: 'create_folder', name: 'Child' },
+        { type: 'rename_folder', folderId: 'child', name: 'Renamed' },
+        { type: 'move_conversations', conversationIds: ['c1'], folderId: 'child' },
+      ],
+      db,
+      { now: 2000, createId: () => 'new-child' },
+    );
+
+    const next = applyCommand(db, { kind: 'batch', commands: compiled.commands });
+    expect(next.folders.parent).toBeUndefined();
+    expect(next.folders.child).toBeUndefined();
+    expect(next.folders['new-child']?.name).toBe('Child');
+    expect(next.conversationFolders.c1).toBeUndefined();
+  });
 });
 
 describe('buildSessionSnapshot', () => {
