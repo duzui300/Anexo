@@ -6,6 +6,7 @@ import {
   flattenFolderTree,
   folderDescendantIds,
   nextFolderOrder,
+  planSiblingDrop,
   siblingOrder,
 } from '../../src/domain/folder-tree';
 
@@ -103,6 +104,49 @@ describe('folder helpers', () => {
     expect(siblingOrder(folders, 'c', 'after')).toBe(400);
     expect(siblingOrder(folders, 'child', 'after')).toBe(200);
     expect(siblingOrder(folders, 'missing', 'after')).toBeNull();
+  });
+
+  it('reports exhaustion when a midpoint cannot be represented between siblings', () => {
+    const folders = {
+      a: makeFolder('a', { order: 1e16 }),
+      b: makeFolder('b', { order: 1e16 + 2 }),
+    };
+
+    expect(siblingOrder(folders, 'b', 'before')).toBeNull();
+  });
+
+  it('rebalances all siblings when the midpoint gap is exhausted', () => {
+    const folders = {
+      a: makeFolder('a', { order: 1e16 }),
+      b: makeFolder('b', { order: 1e16 + 2 }),
+      moved: makeFolder('moved', { order: 500 }),
+    };
+
+    const placement = planSiblingDrop(folders, 'b', 'before', 'moved');
+    expect(placement).not.toBeNull();
+    const orders = new Map<string, number>();
+    for (const update of placement!.siblingUpdates) orders.set(update.id, update.order);
+    orders.set('moved', placement!.order);
+
+    expect(orders.get('a')).toBeLessThan(orders.get('moved')!);
+    expect(orders.get('moved')).toBeLessThan(orders.get('b')!);
+    expect(new Set(orders.values()).size).toBe(3);
+    expect(orders.get('a')).toBe(100);
+    expect(orders.get('moved')).toBe(200);
+    expect(orders.get('b')).toBe(300);
+  });
+
+  it('places a sibling with a midpoint when space remains', () => {
+    const folders = {
+      a: makeFolder('a', { order: 100 }),
+      b: makeFolder('b', { order: 200 }),
+      moved: makeFolder('moved', { order: 50 }),
+    };
+
+    expect(planSiblingDrop(folders, 'b', 'before', 'moved')).toEqual({
+      order: 150,
+      siblingUpdates: [],
+    });
   });
 });
 
