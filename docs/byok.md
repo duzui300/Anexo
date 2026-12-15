@@ -38,7 +38,7 @@ against a compromised browser profile, local malware, or a malicious extension.
 - Background streams responses to the requesting content tab over a long-lived port.
 - SSE parser supports CRLF, multiple `data:` lines, `[DONE]`, content-block arrays, usage chunks,
   malformed frames, and JSON fallback.
-- Timeouts: connect 30s, idle 45s, total 180s (side chat) / 60s (optimizer, follow-ups).
+- Timeouts: connect 30s, idle 45s, total 180s (side chat, session agent) / 60s (optimizer, follow-ups).
 - One AbortController per request. Paid POSTs are never retried automatically.
 - If MV3 terminates the worker mid-stream, only the AI transport moves to an offscreen document;
   the interface stays the same.

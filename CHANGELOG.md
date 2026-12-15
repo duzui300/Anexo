@@ -11,7 +11,7 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - Prompt imports keep valid rows and report how many malformed rows were skipped. A file with no valid rows still fails.
-- Removed the unused `ai.timeoutMs` setting from the stored settings schema. Per-kind AI request timeouts are unchanged.
+- Removed the `ai.timeoutMs` setting that Options never exposed. Callers without a per-kind timeout now use fixed 60s total and 30s connect limits. Per-kind AI request timeouts are unchanged.
 
 ## [0.4.1] - 2026-12-15
 
