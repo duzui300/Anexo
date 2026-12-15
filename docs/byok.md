@@ -15,7 +15,7 @@ Phase 2. Anexo calls an OpenAI-compatible `/chat/completions` endpoint that you 
 | Custom | any OpenAI-compatible base URL |
 
 Fields: base URL, model, optional utility model, API key, stream toggle, temperature, max output
-tokens, timeout, key persistence mode, optional gateway headers, and a `max_tokens` vs
+tokens, key persistence mode, optional gateway headers, and a `max_tokens` vs
 `max_completion_tokens` profile.
 
 ## Secrets
