@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-15
+
+### Fixed
+
+- AI prompt budgets keep the newest conversation context and optimizer, side-chat, and session-agent turns when the input is clipped instead of dropping them from the oldest end.
+- ChatGPT DOM handling rejects unrelated hash parameters as conversation IDs, falls back past empty message id and role attributes, indexes user search-unit rows, maps virtualized timestamps to the right turn, and walks conversation branches by mapping keys.
+- Session Board local actions reject concurrent Apply/Undo overlap, mark descendants of a folder deleted in the same batch, rebalance sibling orders when midpoint precision is exhausted, and ignore external drags on folder targets.
+- Local session undo now emits a semantic folder and assignment diff instead of replacing the whole database, preserving later local edits and metadata for conversations deleted remotely.
+- AI transport enforces the documented 30s connect, 45s idle, and per-task total timeouts, suppresses stale duplicate request messages, and keeps reading trailing usage chunks after `finish_reason`.
+- Secrets IndexedDB writes resolve only after transaction commit and reject on abort; debounced observers stop scheduling while the document is hidden.
+- Session drawer, side chat, prompt palette, follow-ups, composer shortcut, selection toolbar, minimap bookmarks, and conversation count updates no longer leak state between turns, conversations, tabs, or pages.
+- Prompt imports validate every row before writing, and the prompt library hides editor controls when the feature is off.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added
