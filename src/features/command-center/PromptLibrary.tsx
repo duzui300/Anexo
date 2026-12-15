@@ -17,7 +17,12 @@ interface ImportedPrompt {
   content: string;
 }
 
-function readImport(text: string): ImportedPrompt[] | null {
+interface PromptImport {
+  prompts: ImportedPrompt[];
+  skipped: number;
+}
+
+function readImport(text: string): PromptImport | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text) as unknown;
@@ -34,16 +39,27 @@ function readImport(text: string): ImportedPrompt[] | null {
   if (!list || list.length === 0) return null;
 
   const prompts: ImportedPrompt[] = [];
+  let skipped = 0;
   for (const item of list) {
-    if (!item || typeof item !== 'object') return null;
+    if (!item || typeof item !== 'object') {
+      skipped += 1;
+      continue;
+    }
     const record = item as { label?: unknown; content?: unknown };
-    if (typeof record.label !== 'string' || typeof record.content !== 'string') return null;
+    if (typeof record.label !== 'string' || typeof record.content !== 'string') {
+      skipped += 1;
+      continue;
+    }
     const label = record.label.trim().slice(0, 128);
     const content = record.content.trim().slice(0, 20_000);
-    if (!label || !content) return null;
+    if (!label || !content) {
+      skipped += 1;
+      continue;
+    }
     prompts.push({ label, content });
   }
-  return prompts;
+  if (prompts.length === 0) return null;
+  return { prompts, skipped };
 }
 
 function preview(text: string, length = 180): string {
@@ -64,6 +80,7 @@ export function PromptLibrary() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [insertedId, setInsertedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [importNotice, setImportNotice] = useState<string | null>(null);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const promptDraft = useUiStore((state) => state.promptDraft);
@@ -211,10 +228,11 @@ export function PromptLibrary() {
     if (!file) return;
     try {
       setError(null);
-      const items = readImport(await file.text());
-      if (!items) throw new Error(t('prompts.importFailed'));
+      setImportNotice(null);
+      const imported = readImport(await file.text());
+      if (!imported) throw new Error(t('prompts.importFailed'));
 
-      for (const item of items) {
+      for (const item of imported.prompts) {
         await dispatchAndCommit({
           kind: 'prompt/add',
           prompt: {
@@ -227,6 +245,14 @@ export function PromptLibrary() {
             updatedAt: Date.now(),
           },
         });
+      }
+      if (imported.skipped > 0) {
+        setImportNotice(
+          t('prompts.importSkipped', {
+            count: imported.prompts.length,
+            skipped: imported.skipped,
+          }),
+        );
       }
     } catch (importError) {
       setError(importError instanceof Error ? importError.message : String(importError));
@@ -246,6 +272,7 @@ export function PromptLibrary() {
   return (
     <div className="ax-prompt-library">
       {error ? <div className="ax-error">{error}</div> : null}
+      {importNotice ? <div className="ax-note ax-inline">{importNotice}</div> : null}
       {aiError ? (
         <div className="ax-error">
           <span>{aiError.message}</span>

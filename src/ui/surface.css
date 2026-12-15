@@ -3509,7 +3509,6 @@ textarea.ax-input {
   white-space: nowrap;
 }
 
-
 /* Session Board AI Organizer ---------------------------------------------- */
 
 .ax-board-ai {
@@ -3595,7 +3594,9 @@ textarea.ax-input {
   color: var(--ax-text);
   font-size: 12px;
   cursor: pointer;
-  transition: border-color 120ms ease, background 120ms ease;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
 }
 
 .ax-board-ai__starter:hover {

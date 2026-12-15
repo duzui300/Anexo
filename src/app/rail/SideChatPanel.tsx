@@ -42,19 +42,20 @@ export function SideChatPanel() {
   const runIdRef = useRef(0);
   const cancel = stream.cancel;
 
-  useEffect(
-    () => {
-      mountedRef.current = true;
-      return () => {
-        mountedRef.current = false;
-        runIdRef.current += 1;
-      };
-    },
-    [],
-  );
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      runIdRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
-    if (previousConversationId.current === conversationId && threadConversationId === conversationId) return;
+    if (
+      previousConversationId.current === conversationId &&
+      threadConversationId === conversationId
+    )
+      return;
     previousConversationId.current = conversationId;
     threadConversationId = conversationId;
     runIdRef.current += 1;
@@ -260,11 +261,7 @@ export function SideChatPanel() {
       </div>
 
       {messages.length > 0 ? (
-        <button
-          type="button"
-          className="ax-btn ax-btn--ghost ax-sidechat__clear"
-          onClick={clear}
-        >
+        <button type="button" className="ax-btn ax-btn--ghost ax-sidechat__clear" onClick={clear}>
           {t('sidechat.clear')}
         </button>
       ) : null}

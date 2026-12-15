@@ -78,7 +78,6 @@ export function buildProviderConfig(ai: AiSettings, apiKey: string): ProviderCon
     apiKey,
     temperature: ai.temperature,
     maxOutputTokens: ai.maxOutputTokens,
-    timeoutMs: ai.timeoutMs,
     stream: ai.stream,
     reasoningEffort: ai.reasoningEffort,
     thinkingBudget: ai.thinkingBudget,

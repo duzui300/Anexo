@@ -36,8 +36,7 @@ function requestBody(config: ProviderConfig, options: CompletionOptions): Record
   };
 
   if (config.reasoningEffort !== 'default') {
-    body.reasoning_effort =
-      config.reasoningEffort === 'none' ? 'minimal' : config.reasoningEffort;
+    body.reasoning_effort = config.reasoningEffort === 'none' ? 'minimal' : config.reasoningEffort;
   }
   if (config.thinkingBudget > 0) {
     body.thinking = { type: 'enabled', budget_tokens: config.thinkingBudget };
@@ -57,6 +56,7 @@ function providerErrorMessage(value: unknown): string {
 
 const CONNECT_TIMEOUT_MS = 30_000;
 const IDLE_TIMEOUT_MS = 45_000;
+const DEFAULT_TOTAL_TIMEOUT_MS = 60_000;
 
 async function consumeStream(
   body: ReadableStream<Uint8Array>,
@@ -134,7 +134,10 @@ export async function completeChat(
     timedOut = true;
     controller.abort();
   };
-  const totalTimer = globalThis.setTimeout(onTimeout, options.timeoutMs ?? config.timeoutMs);
+  const totalTimer = globalThis.setTimeout(
+    onTimeout,
+    options.timeoutMs ?? DEFAULT_TOTAL_TIMEOUT_MS,
+  );
   let connectTimer: Timer | null = globalThis.setTimeout(onTimeout, CONNECT_TIMEOUT_MS);
   let idleTimer: Timer | null = null;
   const clearTimer = (timer: Timer | null) => {
@@ -206,7 +209,7 @@ export async function testProvider(config: ProviderConfig): Promise<ConnectionTe
   const timeout = globalThis.setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, Math.min(config.timeoutMs, 30_000));
+  }, CONNECT_TIMEOUT_MS);
 
   try {
     const response = await fetch(modelsUrl(config.baseUrl), {

@@ -71,8 +71,7 @@ function indexMessages(root: ParentNode): Map<string, HTMLElement> {
   for (const element of root.querySelectorAll<HTMLElement>(
     '[data-message-id], [data-message-uuid]',
   )) {
-    const id =
-      element.getAttribute('data-message-id') || element.getAttribute('data-message-uuid');
+    const id = element.getAttribute('data-message-id') || element.getAttribute('data-message-uuid');
     if (id && !byId.has(id)) byId.set(id, element);
   }
   return byId;

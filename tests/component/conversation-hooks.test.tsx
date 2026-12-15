@@ -3,10 +3,7 @@ import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConversationPage } from '@/chatgpt/conversations';
-import {
-  useConversationDelete,
-  useConversationPatch,
-} from '@/features/conversations/hooks';
+import { useConversationDelete, useConversationPatch } from '@/features/conversations/hooks';
 import { conversationKeys } from '@/features/conversations/query-keys';
 
 vi.mock('@/chatgpt/conversations', () => ({
@@ -67,9 +64,7 @@ describe('conversation list total updates across loaded pages', () => {
       await result.current.mutateAsync('b');
     });
 
-    const index = queryClient.getQueryData<{ pages: ConversationPage[] }>(
-      conversationKeys.index,
-    )!;
+    const index = queryClient.getQueryData<{ pages: ConversationPage[] }>(conversationKeys.index)!;
     const search = queryClient.getQueryData<{ pages: ConversationPage[] }>(
       conversationKeys.search('hello'),
     )!;
@@ -85,9 +80,7 @@ describe('conversation list total updates across loaded pages', () => {
       await result.current.mutateAsync({ id: 'b', patch: { isArchived: true } });
     });
 
-    const index = queryClient.getQueryData<{ pages: ConversationPage[] }>(
-      conversationKeys.index,
-    )!;
+    const index = queryClient.getQueryData<{ pages: ConversationPage[] }>(conversationKeys.index)!;
     expect(index.pages.map((item) => item.total)).toEqual([2, 2]);
     expect(index.pages[1]!.items).toEqual([]);
   });

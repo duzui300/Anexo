@@ -81,8 +81,9 @@ function findById(messageId: string): HTMLElement | null {
   );
   if (host) {
     return (
-      host.querySelector<HTMLElement>('[data-user-message-bubble="true"], [data-message-content]') ??
-      host
+      host.querySelector<HTMLElement>(
+        '[data-user-message-bubble="true"], [data-message-content]',
+      ) ?? host
     );
   }
 

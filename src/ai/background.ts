@@ -9,10 +9,7 @@ import { AiError, errorPayload } from './errors';
 import { buildPrompt } from './prompts';
 import type { AiClientMessage, AiSemanticRequest, AiServerMessage } from './types';
 
-async function resolveProvider(
-  requestKind?: AiSemanticRequest['kind'],
-  requireEnabled = true,
-) {
+async function resolveProvider(requestKind?: AiSemanticRequest['kind'], requireEnabled = true) {
   const db = await getDb();
   const ai = db.settings.ai;
   if (requireEnabled && !ai.enabled) {
@@ -48,10 +45,7 @@ function isSemanticRequest(value: unknown): value is AiSemanticRequest {
   if (value === null || typeof value !== 'object') return false;
   const kind = (value as { kind?: unknown }).kind;
   return (
-    kind === 'optimizer' ||
-    kind === 'sideChat' ||
-    kind === 'followups' ||
-    kind === 'sessionAgent'
+    kind === 'optimizer' || kind === 'sideChat' || kind === 'followups' || kind === 'sessionAgent'
   );
 }
 

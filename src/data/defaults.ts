@@ -36,7 +36,6 @@ export const DEFAULT_SETTINGS: Settings = {
     thinkingBudget: 0,
     temperature: 0.7,
     maxOutputTokens: 4096,
-    timeoutMs: 60_000,
     stream: true,
     keyStorage: 'device',
     keyHint: null,

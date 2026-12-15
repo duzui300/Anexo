@@ -53,16 +53,13 @@ export function FollowupsPanel() {
   const runIdRef = useRef(0);
   const cancel = stream.cancel;
 
-  useEffect(
-    () => {
-      mountedRef.current = true;
-      return () => {
-        mountedRef.current = false;
-        runIdRef.current += 1;
-      };
-    },
-    [],
-  );
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      runIdRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     runIdRef.current += 1;

@@ -266,6 +266,7 @@ export const en = {
   'prompts.export': 'Export',
   'prompts.import': 'Import',
   'prompts.importFailed': 'Could not import prompts.',
+  'prompts.importSkipped': 'Imported {count} prompts. Skipped invalid rows: {skipped}.',
   'prompts.noResults': 'No prompts yet. Add one above.',
   'prompts.paletteHint': 'Type // in the composer to open the palette.',
   'prompts.disabled': 'Prompt library is turned off in the Command Center features.',

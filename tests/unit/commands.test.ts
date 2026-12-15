@@ -208,8 +208,8 @@ describe('batch command', () => {
 
   it('rejects nested batch or full-db reset commands', () => {
     const db = createDefaultDb(1000);
-    expect(() =>
-      applyCommand(db, { kind: 'batch', commands: [{ kind: 'db/reset' }] }),
-    ).toThrow(/Unsupported command inside batch/);
+    expect(() => applyCommand(db, { kind: 'batch', commands: [{ kind: 'db/reset' }] })).toThrow(
+      /Unsupported command inside batch/,
+    );
   });
 });

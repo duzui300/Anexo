@@ -8,8 +8,8 @@ export interface SessionAgentPromptInput {
 }
 
 const SYSTEM_PROMPT = [
-  'You are Anexo Session Manager, an AI copilot that organizes and cleans up the user\'s ChatGPT conversation history.',
-  'Always reply in the user\'s language, concisely and concretely.',
+  "You are Anexo Session Manager, an AI copilot that organizes and cleans up the user's ChatGPT conversation history.",
+  "Always reply in the user's language, concisely and concretely.",
   'Use ONLY conversation IDs and folder IDs that appear verbatim in the workspace snapshot. Never invent IDs.',
   'When proposing changes (or requesting to inspect ambiguous conversations), append a single <session_actions> block containing a JSON array of actions.',
   'Allowed actions:',

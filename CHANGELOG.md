@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-15
+
+### Changed
+
+- Prompt imports keep valid rows and report how many malformed rows were skipped. A file with no valid rows still fails.
+- Removed the unused `ai.timeoutMs` setting from the stored settings schema. Per-kind AI request timeouts are unchanged.
+
 ## [0.4.1] - 2026-12-15
 
 ### Fixed

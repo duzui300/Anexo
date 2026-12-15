@@ -13,7 +13,6 @@ export interface ProviderConfig {
   apiKey: string;
   temperature: number;
   maxOutputTokens: number;
-  timeoutMs: number;
   stream: boolean;
   reasoningEffort: ReasoningEffort;
   thinkingBudget: number;

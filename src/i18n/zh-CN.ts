@@ -268,6 +268,7 @@ export const zhCN: Record<MessageKey, string> = {
   'prompts.export': '导出',
   'prompts.import': '导入',
   'prompts.importFailed': '无法导入提示词。',
+  'prompts.importSkipped': '已导入 {count} 条提示词，跳过无效记录 {skipped} 条。',
   'prompts.noResults': '还没有提示词，在上方添加。',
   'prompts.paletteHint': '在输入框输入 // 打开提示词面板。',
   'prompts.disabled': '提示词库已在控制中心功能中关闭。',

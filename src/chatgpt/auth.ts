@@ -60,8 +60,7 @@ async function fetchSessionToken(): Promise<string | null> {
     const token = typeof data?.accessToken === 'string' ? data.accessToken : '';
     if (!token) return null;
 
-    const expiresAt =
-      jwtExpiry(token) ?? sessionExpiry(data?.expires) ?? Date.now() + 5 * 60_000;
+    const expiresAt = jwtExpiry(token) ?? sessionExpiry(data?.expires) ?? Date.now() + 5 * 60_000;
     cached = {
       token,
       expiresAt: Math.min(expiresAt, Date.now() + 55 * 60_000),

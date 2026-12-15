@@ -1,6 +1,10 @@
 import { strToU8, zipSync } from 'fflate';
 import type { ConversationDetail } from '@/types/chatgpt';
-import { conversationFileName, conversationToHtml, conversationToMarkdown } from './export-conversation';
+import {
+  conversationFileName,
+  conversationToHtml,
+  conversationToMarkdown,
+} from './export-conversation';
 
 export interface BulkExportResult {
   bytes: Uint8Array;

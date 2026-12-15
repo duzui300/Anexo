@@ -1020,9 +1020,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
             <SessionAiDrawer
               conversations={filtered}
               scopeLabel={scopeTitle}
-              onPatchConversation={(id, patchBody) =>
-                patch.mutateAsync({ id, patch: patchBody })
-              }
+              onPatchConversation={(id, patchBody) => patch.mutateAsync({ id, patch: patchBody })}
               onDeleteConversation={async (id) => {
                 await deleteChat.mutateAsync(id);
               }}

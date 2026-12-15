@@ -4,15 +4,15 @@ Phase 2. Anexo calls an OpenAI-compatible `/chat/completions` endpoint that you 
 
 ## Provider presets
 
-| Preset | Base URL |
-| --- | --- |
-| OpenAI | `https://api.openai.com/v1` |
-| Anthropic (OpenAI-compatible) | `https://api.anthropic.com/v1` |
-| OpenRouter | `https://openrouter.ai/api/v1` |
-| Groq | `https://api.groq.com/openai/v1` |
-| Ollama | `http://localhost:11434/v1` |
-| LM Studio | `http://localhost:1234/v1` |
-| Custom | any OpenAI-compatible base URL |
+| Preset                        | Base URL                         |
+| ----------------------------- | -------------------------------- |
+| OpenAI                        | `https://api.openai.com/v1`      |
+| Anthropic (OpenAI-compatible) | `https://api.anthropic.com/v1`   |
+| OpenRouter                    | `https://openrouter.ai/api/v1`   |
+| Groq                          | `https://api.groq.com/openai/v1` |
+| Ollama                        | `http://localhost:11434/v1`      |
+| LM Studio                     | `http://localhost:1234/v1`       |
+| Custom                        | any OpenAI-compatible base URL   |
 
 Fields: base URL, model, optional utility model, API key, stream toggle, temperature, max output
 tokens, key persistence mode, optional gateway headers, and a `max_tokens` vs

@@ -28,7 +28,10 @@ export function resolveTheme(theme: Theme): ResolvedTheme {
   return 'light';
 }
 
-export function observeTheme(theme: Theme, onChange: (resolved: ResolvedTheme) => void): () => void {
+export function observeTheme(
+  theme: Theme,
+  onChange: (resolved: ResolvedTheme) => void,
+): () => void {
   let last = resolveTheme(theme);
   const emit = () => {
     const next = resolveTheme(theme);

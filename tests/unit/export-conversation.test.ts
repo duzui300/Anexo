@@ -37,9 +37,7 @@ describe('conversation export', () => {
   it('escapes untrusted text in the HTML export', () => {
     const html = conversationToHtml({
       ...detail,
-      messages: [
-        { id: 'm1', role: 'user', text: '<script>alert("x")</script>', createTime: null },
-      ],
+      messages: [{ id: 'm1', role: 'user', text: '<script>alert("x")</script>', createTime: null }],
     });
     expect(html).not.toContain('<script>');
     expect(html).toContain('&lt;script&gt;');

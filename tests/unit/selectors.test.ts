@@ -121,8 +121,7 @@ describe('message helpers', () => {
   });
 
   it('includes user nodes from the search-unit fallback markup', () => {
-    document.body.innerHTML =
-      '<div data-chatgpt-search-unit-key="conv:user"><p>question</p></div>';
+    document.body.innerHTML = '<div data-chatgpt-search-unit-key="conv:user"><p>question</p></div>';
     const nodes = getMessageNodes();
     expect(nodes).toHaveLength(1);
     expect(getMessageRole(nodes[0]!)).toBe('user');

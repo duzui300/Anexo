@@ -59,13 +59,36 @@ describe('PromptLibrary feature gate', () => {
 });
 
 describe('PromptLibrary import validation', () => {
-  it('rejects a file with a malformed prompt row instead of skipping it', async () => {
+  it('imports valid rows and reports malformed rows it skipped', async () => {
     const { container } = render(<PromptLibrary />);
     const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
     const payload = JSON.stringify([
       { label: 'Valid', content: 'Valid content' },
       { label: 'Broken', content: 42 },
     ]);
+    const file = new File([payload], 'prompts.json', { type: 'application/json' });
+    Object.defineProperty(file, 'text', { value: async () => payload });
+
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [file] } });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText('Imported 1 prompts. Skipped invalid rows: 1.')).toBeInTheDocument();
+    expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+    expect(mocks.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'prompt/add',
+        prompt: expect.objectContaining({ label: 'Valid', content: 'Valid content' }),
+      }),
+    );
+  });
+
+  it('rejects the file when every row is malformed', async () => {
+    const { container } = render(<PromptLibrary />);
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const payload = JSON.stringify([{ label: 'Broken', content: 42 }]);
     const file = new File([payload], 'prompts.json', { type: 'application/json' });
     Object.defineProperty(file, 'text', { value: async () => payload });
 

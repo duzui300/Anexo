@@ -1,15 +1,5 @@
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import {
-  ArrowUp,
-  Check,
-  Eye,
-  RotateCcw,
-  Sparkles,
-  Square,
-  Trash2,
-  Undo2,
-  X,
-} from 'lucide-react';
+import { ArrowUp, Check, Eye, RotateCcw, Sparkles, Square, Trash2, Undo2, X } from 'lucide-react';
 import {
   actionRisk,
   buildLocalUndoCommands,
@@ -654,10 +644,7 @@ function SessionAiDrawerInner({
               const anyBusy = executingTurn !== null;
 
               return (
-                <div
-                  key={turn.id}
-                  className={`ax-sidechat__msg ax-sidechat__msg--${turn.role}`}
-                >
+                <div key={turn.id} className={`ax-sidechat__msg ax-sidechat__msg--${turn.role}`}>
                   {turn.role === 'assistant' ? (
                     <Markdown text={turn.content} />
                   ) : (

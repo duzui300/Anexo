@@ -104,7 +104,9 @@ export function RailApp({ host }: { host: HTMLElement }) {
       const path = event.composedPath();
       if (
         path.includes(host) ||
-        path.some((node) => node instanceof Element && node.classList.contains('ax-selection-actions'))
+        path.some(
+          (node) => node instanceof Element && node.classList.contains('ax-selection-actions'),
+        )
       ) {
         return;
       }

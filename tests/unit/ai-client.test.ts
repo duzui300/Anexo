@@ -9,7 +9,6 @@ function makeConfig(patch: Partial<ProviderConfig> = {}): ProviderConfig {
     apiKey: 'test-key',
     temperature: 0.7,
     maxOutputTokens: 100,
-    timeoutMs: 180_000,
     stream: true,
     reasoningEffort: 'default',
     thinkingBudget: 0,
@@ -38,7 +37,7 @@ describe('completeChat timeouts', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const promise = completeChat(makeConfig({ timeoutMs: 180_000 }), {
+    const promise = completeChat(makeConfig(), {
       messages: [{ role: 'user', content: 'hi' }],
       stream: true,
     });
@@ -80,7 +79,7 @@ describe('completeChat timeouts', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const promise = completeChat(makeConfig({ timeoutMs: 180_000 }), {
+    const promise = completeChat(makeConfig(), {
       messages: [{ role: 'user', content: 'hi' }],
       stream: true,
     });

@@ -127,7 +127,6 @@ export const AiSettingsSchema = z.object({
   thinkingBudget: z.number().int().min(0).max(100_000),
   temperature: z.number().min(0).max(2),
   maxOutputTokens: z.number().int().min(1).max(32_768),
-  timeoutMs: z.number().int().min(5_000).max(300_000),
   stream: z.boolean(),
   keyStorage: z.enum(['device', 'session']),
   keyHint: z.string().max(8).nullable(),

@@ -302,10 +302,7 @@ function sameValue(a: unknown, b: unknown): boolean {
  * these slices instead of replacing the whole database, so unrelated later
  * changes and remote-deleted conversation metadata are left alone.
  */
-export function createLocalUndoCheckpoint(
-  before: AnexoDb,
-  after: AnexoDb,
-): LocalUndoCheckpoint {
+export function createLocalUndoCheckpoint(before: AnexoDb, after: AnexoDb): LocalUndoCheckpoint {
   const checkpoint: LocalUndoCheckpoint = {
     folders: { before: {}, after: {} },
     conversationFolders: { before: {}, after: {} },

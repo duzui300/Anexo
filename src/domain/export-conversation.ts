@@ -31,11 +31,7 @@ export function conversationFileName(detail: ConversationDetail, extension: stri
 }
 
 export function conversationToMarkdown(detail: ConversationDetail): string {
-  const lines: string[] = [
-    `# ${detail.title || 'Untitled'}`,
-    '',
-    `> Conversation: ${detail.id}`,
-  ];
+  const lines: string[] = [`# ${detail.title || 'Untitled'}`, '', `> Conversation: ${detail.id}`];
   if (detail.createTime) lines.push(`> Created: ${timestampLabel(detail.createTime)}`);
 
   for (const message of messagesOf(detail)) {
