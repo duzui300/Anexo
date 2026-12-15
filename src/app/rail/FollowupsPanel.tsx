@@ -157,7 +157,7 @@ export function FollowupsPanel() {
       setItems(heuristicFollowups(answer));
       setSource('heuristic');
     } finally {
-      if (mountedRef.current) setPreparing(false);
+      if (mountedRef.current && runIdRef.current === runId) setPreparing(false);
     }
   };
 

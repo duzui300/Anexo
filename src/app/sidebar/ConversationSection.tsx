@@ -295,6 +295,7 @@ export function ConversationSection({
       else next.delete(id);
       return next;
     });
+    setBulkConfirm(false);
   };
 
   const bulkStar = (starred: boolean) => {

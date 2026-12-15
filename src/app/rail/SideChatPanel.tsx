@@ -22,6 +22,8 @@ const STARTERS = [
   'sidechat.starterNext',
 ] as const;
 
+let threadConversationId: string | null = null;
+
 export function SideChatPanel() {
   const settings = useSettings();
   const enabled = settings.ai.enabled;
@@ -52,8 +54,9 @@ export function SideChatPanel() {
   );
 
   useEffect(() => {
-    if (previousConversationId.current === conversationId) return;
+    if (previousConversationId.current === conversationId && threadConversationId === conversationId) return;
     previousConversationId.current = conversationId;
+    threadConversationId = conversationId;
     runIdRef.current += 1;
     setPreparing(false);
     clearMessages();
@@ -120,6 +123,15 @@ export function SideChatPanel() {
     stream.cancel();
     pendingRef.current = false;
     if (partial) addMessage({ role: 'assistant', content: partial });
+  };
+
+  const clear = () => {
+    runIdRef.current += 1;
+    setPreparing(false);
+    clearMessages();
+    lastRequestRef.current = null;
+    pendingRef.current = false;
+    cancel();
   };
 
   if (!enabled) {
@@ -251,7 +263,7 @@ export function SideChatPanel() {
         <button
           type="button"
           className="ax-btn ax-btn--ghost ax-sidechat__clear"
-          onClick={clearMessages}
+          onClick={clear}
         >
           {t('sidechat.clear')}
         </button>

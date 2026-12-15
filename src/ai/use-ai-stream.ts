@@ -23,7 +23,8 @@ export function useAiStream(): AiStreamState {
     handleRef.current?.cancel();
     handleRef.current = null;
     setText('');
-    setStatus((current) => (current === 'streaming' ? 'idle' : current));
+    setStatus((current) => (current === 'streaming' || current === 'error' ? 'idle' : current));
+    setError(null);
   }, []);
 
   const reset = useCallback(() => {

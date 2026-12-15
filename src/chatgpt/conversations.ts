@@ -100,14 +100,13 @@ export function normalizeConversationDetail(raw: unknown): ConversationDetail | 
   if (currentNode && mapping[currentNode]) {
     const chain: Record<string, unknown>[] = [];
     const seen = new Set<string>();
-    let node = asRecord(mapping[currentNode]);
+    let key: string | null = currentNode;
 
-    while (node && !seen.has(asString(node.id) ?? '')) {
+    while (key && mapping[key] && !seen.has(key)) {
+      seen.add(key);
+      const node = asRecord(mapping[key]);
       chain.push(node);
-      seen.add(asString(node.id) ?? '');
-      const parentId = asString(node.parent);
-      if (!parentId) break;
-      node = asRecord(mapping[parentId]);
+      key = asString(node.parent);
     }
 
     chain.reverse();
@@ -116,22 +115,27 @@ export function normalizeConversationDetail(raw: unknown): ConversationDetail | 
       if (message) messages.push(message);
     }
   } else {
-    const nodes = Object.values(mapping).map(asRecord);
-    const roots = nodes.filter((node) => !asString(node.parent));
-    const seen = new Set<unknown>();
+    const nodes = Object.entries(mapping).map(([key, value]) => ({
+      key,
+      node: asRecord(value),
+    }));
+    const roots = nodes.filter(({ node }) => !asString(node.parent));
+    const seen = new Set<string>();
 
-    const walk = (node: Record<string, unknown>) => {
-      if (seen.has(node.id)) return;
-      seen.add(node.id);
+    const walk = (key: string, node: Record<string, unknown>) => {
+      if (seen.has(key)) return;
+      seen.add(key);
       const message = normalizeMessage(node.message);
       if (message) messages.push(message);
       for (const childId of asArray(node.children)) {
-        const child = mapping[asString(childId) ?? ''];
-        if (child) walk(asRecord(child));
+        const childKey = asString(childId);
+        if (!childKey) continue;
+        const child = mapping[childKey];
+        if (child) walk(childKey, asRecord(child));
       }
     };
 
-    for (const root of roots) walk(root);
+    for (const root of roots) walk(root.key, root.node);
   }
 
   return {

@@ -71,6 +71,7 @@ export function SelectionActions() {
       setSnapshot(null);
       return;
     }
+    setSnapshot(null);
 
     let timer = 0;
     const update = () => {

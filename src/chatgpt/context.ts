@@ -30,9 +30,17 @@ function clipMessages(messages: PageContextMessage[], maxChars: number): PageCon
   let used = 0;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]!;
-    if (used + message.content.length > maxChars) break;
-    clipped.unshift(message);
-    used += message.content.length;
+    const remaining = maxChars - used;
+    if (remaining <= 0) break;
+    if (message.content.length <= remaining) {
+      clipped.unshift(message);
+      used += message.content.length;
+      continue;
+    }
+    if (clipped.length === 0) {
+      clipped.unshift({ ...message, content: message.content.slice(-remaining) });
+    }
+    break;
   }
   return clipped;
 }

@@ -82,10 +82,10 @@ function patchPages(
   if (!data) return data;
 
   const remove = patch.isArchived === true || patch.isVisible === false;
+  const found = remove && data.pages.some((page) => page.items.some((item) => item.id === id));
   return {
     ...data,
     pages: data.pages.map((page) => {
-      const found = remove && page.items.some((item) => item.id === id);
       return {
         ...page,
         items: remove
@@ -111,10 +111,10 @@ function removeFromPages(
   id: string,
 ): InfiniteData<ConversationPage> | undefined {
   if (!data) return data;
+  const found = data.pages.some((page) => page.items.some((item) => item.id === id));
   return {
     ...data,
     pages: data.pages.map((page) => {
-      const found = page.items.some((item) => item.id === id);
       return {
         ...page,
         items: page.items.filter((item) => item.id !== id),

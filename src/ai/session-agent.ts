@@ -317,6 +317,21 @@ export function compileLocalActionsToCommands(
   }
   const deletedFolderIds = new Set<string>();
 
+  const descendantIds = (rootId: string): Set<string> => {
+    const result = new Set<string>([rootId]);
+    const queue = [rootId];
+    while (queue.length > 0) {
+      const current = queue.pop()!;
+      for (const folder of folderById.values()) {
+        if (folder.parentId === current && !result.has(folder.id)) {
+          result.add(folder.id);
+          queue.push(folder.id);
+        }
+      }
+    }
+    return result;
+  };
+
   let createdFolders = 0;
   let renamedFolders = 0;
   let deletedFolders = 0;
@@ -369,15 +384,23 @@ export function compileLocalActionsToCommands(
     if (action.type === 'delete_folder') {
       const existing = folderById.get(action.folderId);
       if (!existing || deletedFolderIds.has(action.folderId)) continue;
+      const removedIds = descendantIds(action.folderId);
       const reassignTo =
         action.reassignToFolderId &&
         folderById.has(action.reassignToFolderId) &&
         !deletedFolderIds.has(action.reassignToFolderId) &&
+        !removedIds.has(action.reassignToFolderId) &&
         action.reassignToFolderId !== action.folderId
           ? action.reassignToFolderId
           : null;
-      deletedFolderIds.add(action.folderId);
-      folderIdByName.delete(existing.name.trim().toLowerCase());
+      for (const id of removedIds) {
+        const removed = folderById.get(id);
+        if (removed) {
+          const key = removed.name.trim().toLowerCase();
+          if (folderIdByName.get(key) === id) folderIdByName.delete(key);
+        }
+        deletedFolderIds.add(id);
+      }
       commands.push({ kind: 'folder/delete', id: action.folderId, reassignTo });
       deletedFolders += 1;
       continue;

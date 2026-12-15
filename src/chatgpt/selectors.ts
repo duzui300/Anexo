@@ -146,7 +146,7 @@ export function getConversationId(url: string = location.href): string | null {
       parsed.searchParams.get('c');
     if (queryId) return realConversationId(queryId);
 
-    const hashMatch = parsed.hash.match(/(?:conversation|conversationId|c)=([^&]+)/i);
+    const hashMatch = parsed.hash.match(/(?:^|[#?&])(?:conversation|conversationId|c)=([^&]+)/i);
     return realConversationId(hashMatch?.[1]);
   } catch {
     return null;
@@ -189,11 +189,9 @@ export function getAssistantContent(node: Element): HTMLElement | null {
 
 export function getMessageId(element: Element): string | null {
   const dataset = (element as HTMLElement).dataset;
-  const candidate =
-    dataset.messageId ??
-    dataset.messageUuid ??
-    (element.id && /^[a-z0-9_-]{16,}$/i.test(element.id) ? element.id : null);
-  return candidate ?? null;
+  const direct = dataset.messageId || dataset.messageUuid;
+  if (direct) return direct;
+  return element.id && /^[a-z0-9_-]{16,}$/i.test(element.id) ? element.id : null;
 }
 
 export function getTurnIndex(element: Element): number | null {
@@ -206,9 +204,9 @@ export function getTurnIndex(element: Element): number | null {
 export function getMessageRole(element: Element): string | null {
   const dataset = (element as HTMLElement).dataset;
   const direct =
-    dataset.messageAuthorRole ??
-    dataset.authorRole ??
-    dataset.turn ??
+    dataset.messageAuthorRole ||
+    dataset.authorRole ||
+    dataset.turn ||
     element.getAttribute('data-message-author-role');
   if (direct) return direct;
 
@@ -221,7 +219,7 @@ export function getMessageRole(element: Element): string | null {
 export function getMessageNodes(root: ParentNode = document): HTMLElement[] {
   return Array.from(
     root.querySelectorAll<HTMLElement>(
-      '[data-message-author-role], [data-chatgpt-search-unit-key$=":assistant"]',
+      '[data-message-author-role], [data-chatgpt-search-unit-key$=":assistant"], [data-chatgpt-search-unit-key$=":user"]',
     ),
   );
 }

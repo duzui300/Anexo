@@ -180,7 +180,9 @@ export function MinimapPanel() {
 
       <div className="ax-outline">
         {filtered.map(({ message, index }) => {
-          const bookmarked = bookmarksByKey.has(bookmarkKey(message, index));
+          const bookmarked =
+            bookmarksByKey.has(bookmarkKey(message, index)) ||
+            bookmarksByKey.has(`index:${index}`);
           const role = roleOf(message);
           return (
             <div key={`${message.id || index}`} className="ax-outline-row" data-role={role}>

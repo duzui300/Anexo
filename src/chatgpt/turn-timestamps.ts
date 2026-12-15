@@ -72,7 +72,7 @@ function indexMessages(root: ParentNode): Map<string, HTMLElement> {
     '[data-message-id], [data-message-uuid]',
   )) {
     const id =
-      element.getAttribute('data-message-id') ?? element.getAttribute('data-message-uuid');
+      element.getAttribute('data-message-id') || element.getAttribute('data-message-uuid');
     if (id && !byId.has(id)) byId.set(id, element);
   }
   return byId;
@@ -131,8 +131,13 @@ export function applyTurnTimestamps(
   messages.forEach((message, index) => {
     if (message.createTime === null) return;
     // Prefer the stable message id, then the rendered turn order.
-    const element =
-      (message.id ? byId.get(message.id) : undefined) ?? fallbackTurns[index] ?? null;
+    let element: HTMLElement | null;
+    if (message.id) {
+      element = byId.get(message.id) ?? null;
+      if (!element && byId.size === 0) element = fallbackTurns[index] ?? null;
+    } else {
+      element = fallbackTurns[index] ?? null;
+    }
     if (!element) return;
 
     const turn = element.closest<HTMLElement>(TURN_SELECTOR) ?? element.parentElement ?? element;

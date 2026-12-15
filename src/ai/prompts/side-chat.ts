@@ -25,10 +25,12 @@ export interface SideChatInput {
 export function buildSideChatMessages(input: SideChatInput): ChatMessage[] {
   const history: ChatMessage[] = [];
   let historySize = 0;
+  const recent = input.history.slice(-8);
 
-  for (const message of input.history.slice(-8)) {
+  for (let index = recent.length - 1; index >= 0; index -= 1) {
+    const message = recent[index]!;
     if (historySize + message.content.length > MAX_HISTORY) break;
-    history.push({ role: message.role, content: message.content });
+    history.unshift({ role: message.role, content: message.content });
     historySize += message.content.length;
   }
 

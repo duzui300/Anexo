@@ -281,22 +281,21 @@ export function CommandPalette() {
     return entries;
   }, [db.folders, requestOrganizer]);
 
-  const promptEntries = useMemo(
-    () =>
-      Object.values(db.prompts).map<PaletteEntry>((prompt) => ({
-        id: `prompt:${prompt.id}`,
-        group: 'prompt',
-        label: prompt.label,
-        hint: prompt.content.replace(/\s+/g, ' ').slice(0, 90),
-        icon: Sparkles,
-        run: () => {
-          if (setComposerText(prompt.content)) return;
-          setNotice(t('palette.noComposer'));
-          return false;
-        },
-      })),
-    [db.prompts],
-  );
+  const promptEntries = useMemo(() => {
+    if (!settings.features.promptLibrary) return [];
+    return Object.values(db.prompts).map<PaletteEntry>((prompt) => ({
+      id: `prompt:${prompt.id}`,
+      group: 'prompt',
+      label: prompt.label,
+      hint: prompt.content.replace(/\s+/g, ' ').slice(0, 90),
+      icon: Sparkles,
+      run: () => {
+        if (setComposerText(prompt.content)) return;
+        setNotice(t('palette.noComposer'));
+        return false;
+      },
+    }));
+  }, [db.prompts, settings.features.promptLibrary]);
 
   const groups = useMemo(() => {
     const byGroup: PaletteGroup[] = [

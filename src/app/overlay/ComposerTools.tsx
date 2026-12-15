@@ -63,6 +63,15 @@ export function ComposerTools() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || !event.shiftKey) return;
       if (event.key.toLowerCase() !== 'e') return;
+      const composer = getComposer();
+      const target = event.target;
+      if (
+        !composer ||
+        !(target instanceof Node) ||
+        (target !== composer && !composer.contains(target))
+      ) {
+        return;
+      }
       event.preventDefault();
       openOptimizer(getComposerText());
     };
