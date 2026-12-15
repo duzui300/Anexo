@@ -25,11 +25,33 @@ async function withStore<T>(
   const db = await openSecretsDb();
   try {
     return await new Promise<T>((resolve, reject) => {
-      const transaction = db.transaction(SECRETS_IDB_STORE, mode);
-      const request = run(transaction.objectStore(SECRETS_IDB_STORE));
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error ?? new Error('Secrets store request failed'));
-      transaction.onerror = () => reject(transaction.error ?? new Error('Secrets transaction failed'));
+      let settled = false;
+      const fail = (error: unknown, fallback: string) => {
+        if (settled) return;
+        settled = true;
+        reject(error ?? new Error(fallback));
+      };
+      let transaction: IDBTransaction;
+      let request: IDBRequest<T>;
+      try {
+        transaction = db.transaction(SECRETS_IDB_STORE, mode);
+        request = run(transaction.objectStore(SECRETS_IDB_STORE));
+      } catch (error) {
+        reject(error);
+        return;
+      }
+      let result!: T;
+      request.onsuccess = () => {
+        result = request.result;
+      };
+      request.onerror = () => fail(request.error, 'Secrets store request failed');
+      transaction.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      };
+      transaction.onabort = () => fail(transaction.error, 'Secrets transaction aborted');
+      transaction.onerror = () => fail(transaction.error, 'Secrets transaction failed');
     });
   } finally {
     db.close();

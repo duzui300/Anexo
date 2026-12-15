@@ -127,7 +127,8 @@ export function nextFolderOrder(
 
 /**
  * Order value for dropping a folder before or after a sibling. Uses midpoints so an
- * insert does not require rewriting the other orders.
+ * insert does not require rewriting the other orders. Returns null when the gap no
+ * longer has a representable midpoint.
  */
 export function siblingOrder(
   folders: Record<string, Folder>,
@@ -139,16 +140,96 @@ export function siblingOrder(
 
   const siblings = Object.values(folders)
     .filter((folder) => folder.parentId === target.parentId)
-    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+    .sort(sortFolders);
   const index = siblings.findIndex((folder) => folder.id === targetId);
 
   if (position === 'before') {
     const previous = siblings[index - 1];
-    return previous ? (previous.order + target.order) / 2 : target.order - 100;
+    if (previous) {
+      const midpoint = (previous.order + target.order) / 2;
+      return Number.isFinite(midpoint) && midpoint > previous.order && midpoint < target.order
+        ? midpoint
+        : null;
+    }
+    const order = target.order - 100;
+    return Number.isFinite(order) && order < target.order ? order : null;
   }
 
   const next = siblings[index + 1];
-  return next ? (target.order + next.order) / 2 : target.order + 100;
+  if (next) {
+    const midpoint = (target.order + next.order) / 2;
+    return Number.isFinite(midpoint) && midpoint > target.order && midpoint < next.order
+      ? midpoint
+      : null;
+  }
+  const order = target.order + 100;
+  return Number.isFinite(order) && order > target.order ? order : null;
+}
+
+export interface SiblingDropPlan {
+  order: number;
+  siblingUpdates: { id: string; order: number }[];
+}
+
+/**
+ * Computes the order for a dropped folder and rebalances all siblings when the
+ * midpoint gap is exhausted, keeping orders spaced by 100 again.
+ */
+export function planSiblingDrop(
+  folders: Record<string, Folder>,
+  targetId: string,
+  position: 'before' | 'after',
+  movingId?: string,
+): SiblingDropPlan | null {
+  const target = folders[targetId];
+  if (!target) return null;
+
+  const siblings = Object.values(folders)
+    .filter((folder) => folder.parentId === target.parentId && folder.id !== movingId)
+    .sort(sortFolders);
+  const targetIndex = siblings.findIndex((folder) => folder.id === targetId);
+  if (targetIndex === -1) return null;
+
+  const insertIndex = position === 'before' ? targetIndex : targetIndex + 1;
+  const previous = siblings[insertIndex - 1];
+  const next = siblings[insertIndex];
+
+  if (previous && next) {
+    const midpoint = (previous.order + next.order) / 2;
+    if (Number.isFinite(midpoint) && midpoint > previous.order && midpoint < next.order) {
+      return { order: midpoint, siblingUpdates: [] };
+    }
+  } else if (!previous && !next) {
+    const order = position === 'before' ? target.order - 100 : target.order + 100;
+    const valid =
+      Number.isFinite(order) &&
+      (position === 'before' ? order < target.order : order > target.order);
+    if (valid) return { order, siblingUpdates: [] };
+  } else if (!previous) {
+    const order = target.order - 100;
+    if (Number.isFinite(order) && order < target.order) {
+      return { order, siblingUpdates: [] };
+    }
+  } else {
+    const order = target.order + 100;
+    if (Number.isFinite(order) && order > target.order) {
+      return { order, siblingUpdates: [] };
+    }
+  }
+
+  const siblingUpdates: SiblingDropPlan['siblingUpdates'] = [];
+  let order = 100;
+  let movedOrder = 0;
+  for (let index = 0; index < siblings.length; index += 1) {
+    if (index === insertIndex) {
+      movedOrder = order;
+      order += 100;
+    }
+    siblingUpdates.push({ id: siblings[index]!.id, order });
+    order += 100;
+  }
+  if (insertIndex >= siblings.length) movedOrder = order;
+  return { order: movedOrder, siblingUpdates };
 }
 
 export function folderLabel(folders: Record<string, Folder>, id: string): string {

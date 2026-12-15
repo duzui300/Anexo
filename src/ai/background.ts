@@ -55,13 +55,22 @@ function isSemanticRequest(value: unknown): value is AiSemanticRequest {
   );
 }
 
+const REQUEST_TIMEOUT_MS: Record<AiSemanticRequest['kind'], number> = {
+  sideChat: 180_000,
+  sessionAgent: 180_000,
+  optimizer: 60_000,
+  followups: 60_000,
+};
+
 async function runRequest(
   port: { postMessage: (message: AiServerMessage) => void },
   requestId: string,
   request: AiSemanticRequest,
   controller: AbortController,
+  isActive: () => boolean,
 ): Promise<void> {
   const post = (message: AiServerMessage) => {
+    if (!isActive()) return;
     try {
       port.postMessage(message);
     } catch {
@@ -84,7 +93,7 @@ async function runRequest(
       maxTokens,
       stream: config.stream,
       signal: controller.signal,
-      timeoutMs: config.timeoutMs,
+      timeoutMs: REQUEST_TIMEOUT_MS[request.kind],
       onDelta: (text) => post({ type: 'delta', requestId, text }),
     }).then((result) => {
       post({ type: 'done', requestId, text: result.text });
@@ -133,7 +142,13 @@ export function registerAiPort(): void {
       controllers.get(value.requestId)?.abort();
       const controller = new AbortController();
       controllers.set(value.requestId, controller);
-      void runRequest(port, value.requestId, value.request, controller).finally(() => {
+      void runRequest(
+        port,
+        value.requestId,
+        value.request,
+        controller,
+        () => controllers.get(value.requestId) === controller,
+      ).finally(() => {
         if (controllers.get(value.requestId) === controller) {
           controllers.delete(value.requestId);
         }

@@ -55,9 +55,13 @@ function providerErrorMessage(value: unknown): string {
   return 'The provider returned an error.';
 }
 
+const CONNECT_TIMEOUT_MS = 30_000;
+const IDLE_TIMEOUT_MS = 45_000;
+
 async function consumeStream(
   body: ReadableStream<Uint8Array>,
   onDelta: ((text: string) => void) | undefined,
+  onActivity?: () => void,
 ): Promise<CompletionResult> {
   const reader = body.getReader();
   const decoder = new SseDecoder();
@@ -100,6 +104,7 @@ async function consumeStream(
         reachedEof = true;
         break;
       }
+      onActivity?.();
       handleEvents(decoder.push(value));
     }
     if (!done) handleEvents(decoder.flush());
@@ -124,10 +129,21 @@ export async function completeChat(
 
   const controller = new AbortController();
   let timedOut = false;
-  const timeout = globalThis.setTimeout(() => {
+  type Timer = ReturnType<typeof globalThis.setTimeout>;
+  const onTimeout = () => {
     timedOut = true;
     controller.abort();
-  }, options.timeoutMs ?? config.timeoutMs);
+  };
+  const totalTimer = globalThis.setTimeout(onTimeout, options.timeoutMs ?? config.timeoutMs);
+  let connectTimer: Timer | null = globalThis.setTimeout(onTimeout, CONNECT_TIMEOUT_MS);
+  let idleTimer: Timer | null = null;
+  const clearTimer = (timer: Timer | null) => {
+    if (timer !== null) globalThis.clearTimeout(timer);
+  };
+  const armIdle = () => {
+    clearTimer(idleTimer);
+    idleTimer = globalThis.setTimeout(onTimeout, IDLE_TIMEOUT_MS);
+  };
   const onAbort = () => controller.abort();
   options.signal?.addEventListener('abort', onAbort, { once: true });
 
@@ -141,6 +157,9 @@ export async function completeChat(
       redirect: 'error',
       signal: controller.signal,
     });
+    clearTimer(connectTimer);
+    connectTimer = null;
+    armIdle();
 
     if (!response.ok) {
       const detail = await response.text().catch(() => '');
@@ -161,13 +180,15 @@ export async function completeChat(
       return { text: chunk.text, usage: chunk.usage };
     }
 
-    return await consumeStream(response.body, options.onDelta);
+    return await consumeStream(response.body, options.onDelta, armIdle);
   } catch (error) {
     if (options.signal?.aborted) throw new AiError('aborted', 'The request was aborted.');
     if (timedOut) throw new AiError('timeout', 'The provider did not respond in time.');
     throw asAiError(error);
   } finally {
-    globalThis.clearTimeout(timeout);
+    clearTimer(totalTimer);
+    clearTimer(connectTimer);
+    clearTimer(idleTimer);
     options.signal?.removeEventListener('abort', onAbort);
   }
 }

@@ -20,21 +20,46 @@ export function createDebouncedObserver(
 ): ObserverHandle {
   const debounceMs = options.debounceMs ?? 250;
   let timer: number | null = null;
+  let pending = false;
   let started = false;
 
+  const clearTimer = () => {
+    if (timer === null) return;
+    window.clearTimeout(timer);
+    timer = null;
+  };
+
   const schedule = () => {
+    if (typeof document !== 'undefined' && document.hidden) {
+      pending = true;
+      return;
+    }
     if (timer !== null) return;
-    const delay = typeof document !== 'undefined' && document.hidden ? 1000 : debounceMs;
     timer = window.setTimeout(() => {
       timer = null;
+      if (document.hidden) {
+        pending = true;
+        return;
+      }
+      pending = false;
       callback();
-    }, delay);
+    }, debounceMs);
   };
 
   const observer = new MutationObserver(schedule);
 
   const onVisibility = () => {
-    if (!document.hidden) schedule();
+    if (document.hidden) {
+      if (timer !== null) {
+        clearTimer();
+        pending = true;
+      }
+      return;
+    }
+    if (pending) {
+      pending = false;
+      schedule();
+    }
   };
 
   return {
@@ -55,10 +80,8 @@ export function createDebouncedObserver(
       started = false;
       observer.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
-      if (timer !== null) {
-        window.clearTimeout(timer);
-        timer = null;
-      }
+      clearTimer();
+      pending = false;
     },
   };
 }

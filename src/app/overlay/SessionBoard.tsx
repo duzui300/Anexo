@@ -597,7 +597,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   };
 
   const dragOverTarget = (event: DragEvent<HTMLElement>, target: string) => {
-    if (!event.dataTransfer.types.includes('text/plain')) return;
+    if (!event.dataTransfer.types.includes(DRAG_MIME)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
     setDropTarget(target);

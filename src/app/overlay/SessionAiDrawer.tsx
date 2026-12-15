@@ -12,14 +12,16 @@ import {
 } from 'lucide-react';
 import {
   actionRisk,
+  buildLocalUndoCommands,
   buildSessionSnapshot,
   compileLocalActionsToCommands,
+  createLocalUndoCheckpoint,
   extractSessionAgentOutput,
+  type LocalUndoCheckpoint,
   type SessionAction,
 } from '@/ai/session-agent';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { getConversation, type ConversationPatch } from '@/chatgpt/conversations';
-import type { AnexoDb } from '@/data/schema';
 import { t } from '@/i18n';
 import { browser } from 'wxt/browser';
 import { request } from '@/platform/messaging';
@@ -260,9 +262,13 @@ function SessionAiDrawerInner({
   const [confirmDeleteTurn, setConfirmDeleteTurn] = useState<string | null>(null);
   const [executingTurn, setExecutingTurn] = useState<string | null>(null);
   const [inspectingTurn, setInspectingTurn] = useState<string | null>(null);
-  const [undoSnapshot, setUndoSnapshot] = useState<{ turnId: string; db: AnexoDb } | null>(null);
+  const [undoSnapshot, setUndoSnapshot] = useState<{
+    turnId: string;
+    checkpoint: LocalUndoCheckpoint;
+  } | null>(null);
 
   const pendingRef = useRef(false);
+  const busyRef = useRef(false);
   const lastInstructionRef = useRef<{ instruction: string; inspected?: string } | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -427,6 +433,7 @@ function SessionAiDrawerInner({
   };
 
   const applyTurnActions = async (turn: AiTurn) => {
+    if (busyRef.current) return;
     const actions = turn.actions ?? [];
     const checked = checkedByTurn[turn.id] ?? {};
     const selected = actions.filter((action, index) => {
@@ -442,6 +449,7 @@ function SessionAiDrawerInner({
     }
 
     setConfirmDeleteTurn(null);
+    busyRef.current = true;
     setExecutingTurn(turn.id);
     const summaryParts: string[] = [];
     let failedRemote = 0;
@@ -452,8 +460,11 @@ function SessionAiDrawerInner({
         const snapshotBefore = structuredClone(useDbStore.getState().db);
         const compiled = compileLocalActionsToCommands(localActions, snapshotBefore);
         if (compiled.commands.length > 0) {
-          await dispatchAndCommit({ kind: 'batch', commands: compiled.commands });
-          setUndoSnapshot({ turnId: turn.id, db: snapshotBefore });
+          const next = await dispatchAndCommit({ kind: 'batch', commands: compiled.commands });
+          setUndoSnapshot({
+            turnId: turn.id,
+            checkpoint: createLocalUndoCheckpoint(snapshotBefore, next),
+          });
           const localCount =
             compiled.createdFolders +
             compiled.renamedFolders +
@@ -528,16 +539,21 @@ function SessionAiDrawerInner({
         prev.map((item) => (item.id === turn.id ? { ...item, appliedError: message } : item)),
       );
     } finally {
+      busyRef.current = false;
       setExecutingTurn(null);
     }
   };
 
   const undoLocalBatch = async () => {
-    if (!undoSnapshot || executingTurn) return;
-    const { turnId, db: previousDb } = undoSnapshot;
+    if (!undoSnapshot || busyRef.current) return;
+    const { turnId, checkpoint } = undoSnapshot;
+    busyRef.current = true;
     setExecutingTurn(turnId);
     try {
-      await dispatchAndCommit({ kind: 'db/replace', db: previousDb });
+      const commands = buildLocalUndoCommands(checkpoint, useDbStore.getState().db);
+      if (commands.length > 0) {
+        await dispatchAndCommit({ kind: 'batch', commands });
+      }
       setUndoSnapshot(null);
       setMessages((prev) =>
         prev.map((item) =>
@@ -545,6 +561,7 @@ function SessionAiDrawerInner({
         ),
       );
     } finally {
+      busyRef.current = false;
       setExecutingTurn(null);
     }
   };
@@ -633,7 +650,8 @@ function SessionAiDrawerInner({
                 Boolean(checkedMap[index]),
               ).length;
               const isConfirmingDelete = confirmDeleteTurn === turn.id;
-              const isBusy = executingTurn === turn.id;
+              const isTurnBusy = executingTurn === turn.id;
+              const anyBusy = executingTurn !== null;
 
               return (
                 <div
@@ -683,7 +701,7 @@ function SessionAiDrawerInner({
                                 <input
                                   type="checkbox"
                                   checked={isChecked}
-                                  disabled={isBusy}
+                                  disabled={anyBusy}
                                   onChange={(event) =>
                                     toggleAction(turn.id, index, event.target.checked)
                                   }
@@ -710,11 +728,11 @@ function SessionAiDrawerInner({
                         <button
                           type="button"
                           className={`ax-btn${isConfirmingDelete ? ' ax-btn--danger' : ' ax-btn--primary'}`}
-                          disabled={selectedCount === 0 || isBusy}
+                          disabled={selectedCount === 0 || anyBusy}
                           onClick={() => void applyTurnActions(turn)}
                         >
                           <Check size={13} />
-                          {isBusy
+                          {isTurnBusy
                             ? t('boardAi.applying')
                             : isConfirmingDelete
                               ? t('boardAi.confirmDelete')
@@ -724,7 +742,7 @@ function SessionAiDrawerInner({
                           <button
                             type="button"
                             className="ax-btn"
-                            disabled={isBusy}
+                            disabled={anyBusy}
                             onClick={() => void undoLocalBatch()}
                           >
                             <Undo2 size={13} />

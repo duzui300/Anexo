@@ -8,6 +8,7 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
+import type { DbCommand } from '@/data/commands';
 import type { Folder } from '@/data/schema';
 import {
   buildFolderTree,
@@ -15,7 +16,7 @@ import {
   flattenFolderTree,
   folderDescendantIds,
   nextFolderOrder,
-  siblingOrder,
+  planSiblingDrop,
 } from '@/domain/folder-tree';
 import { FOLDER_COLORS, folderColor, nextFolderColor } from '@/domain/folder-colors';
 import { t } from '@/i18n';
@@ -310,9 +311,30 @@ export function FolderSection({
       } else {
         if (target.parentId && descendants.has(target.parentId)) return;
         parentId = target.parentId;
-        const nextOrder = siblingOrder(db.folders, target.id, position);
-        if (nextOrder === null) return;
-        order = nextOrder;
+        const placement = planSiblingDrop(db.folders, target.id, position, dragged);
+        if (!placement) return;
+        if (placement.siblingUpdates.length > 0) {
+          const commands: DbCommand[] = [
+            ...placement.siblingUpdates.map((update) => ({
+              kind: 'folder/update' as const,
+              id: update.id,
+              patch: { order: update.order },
+            })),
+            {
+              kind: 'folder/update',
+              id: dragged,
+              patch: { parentId, order: placement.order },
+            },
+          ];
+          await dispatchAndCommit({ kind: 'batch', commands });
+        } else {
+          await dispatchAndCommit({
+            kind: 'folder/update',
+            id: dragged,
+            patch: { parentId, order: placement.order },
+          });
+        }
+        return;
       }
 
       await dispatchAndCommit({

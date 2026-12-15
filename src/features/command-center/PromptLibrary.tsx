@@ -13,20 +13,37 @@ import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 
 interface ImportedPrompt {
-  label?: unknown;
-  content?: unknown;
+  label: string;
+  content: string;
 }
 
-function readImport(text: string): ImportedPrompt[] {
-  const parsed = JSON.parse(text) as unknown;
+function readImport(text: string): ImportedPrompt[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
   const list = Array.isArray(parsed)
     ? parsed
     : parsed &&
         typeof parsed === 'object' &&
         Array.isArray((parsed as { prompts?: unknown }).prompts)
       ? (parsed as { prompts: unknown[] }).prompts
-      : [];
-  return list.filter((item): item is ImportedPrompt => item !== null && typeof item === 'object');
+      : null;
+  if (!list || list.length === 0) return null;
+
+  const prompts: ImportedPrompt[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') return null;
+    const record = item as { label?: unknown; content?: unknown };
+    if (typeof record.label !== 'string' || typeof record.content !== 'string') return null;
+    const label = record.label.trim().slice(0, 128);
+    const content = record.content.trim().slice(0, 20_000);
+    if (!label || !content) return null;
+    prompts.push({ label, content });
+  }
+  return prompts;
 }
 
 function preview(text: string, length = 180): string {
@@ -195,18 +212,15 @@ export function PromptLibrary() {
     try {
       setError(null);
       const items = readImport(await file.text());
-      if (items.length === 0) throw new Error(t('prompts.importFailed'));
+      if (!items) throw new Error(t('prompts.importFailed'));
 
       for (const item of items) {
-        const nextLabel = typeof item.label === 'string' ? item.label.trim() : '';
-        const nextContent = typeof item.content === 'string' ? item.content.trim() : '';
-        if (!nextLabel || !nextContent) continue;
         await dispatchAndCommit({
           kind: 'prompt/add',
           prompt: {
             id: newId('prompt'),
-            label: nextLabel.slice(0, 128),
-            content: nextContent.slice(0, 20_000),
+            label: item.label,
+            content: item.content,
             source: 'import',
             sourceMessageId: null,
             createdAt: Date.now(),
@@ -221,12 +235,16 @@ export function PromptLibrary() {
     }
   };
 
+  if (!settings.features.promptLibrary) {
+    return (
+      <div className="ax-prompt-library">
+        <div className="ax-empty">{t('prompts.disabled')}</div>
+      </div>
+    );
+  }
+
   return (
     <div className="ax-prompt-library">
-      {!settings.features.promptLibrary ? (
-        <div className="ax-empty">{t('prompts.disabled')}</div>
-      ) : null}
-
       {error ? <div className="ax-error">{error}</div> : null}
       {aiError ? (
         <div className="ax-error">
