@@ -1,16 +1,24 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PromptLibrary } from '@/features/command-center/PromptLibrary';
+import { PromptPalette } from '@/app/overlay/PromptPalette';
+import { applyCommand, type DbCommand } from '@/data/commands';
 import { createDefaultDb } from '@/data/defaults';
+import { PROMPT_PACKS, packSource } from '@/domain/prompt-packs';
+import { PromptLibrary } from '@/features/command-center/PromptLibrary';
 import { useDbStore } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 
 const mocks = vi.hoisted(() => ({
   dispatch: vi.fn(async (command: unknown) => command),
+  setComposerText: vi.fn((_text: string) => true),
 }));
 
 vi.mock('@/stores/actions', () => ({
   dispatchAndCommit: (command: unknown) => mocks.dispatch(command),
+}));
+
+vi.mock('@/chatgpt/composer', () => ({
+  setComposerText: (text: string) => mocks.setComposerText(text),
 }));
 
 vi.mock('wxt/browser', () => ({
@@ -31,9 +39,11 @@ vi.mock('wxt/browser', () => ({
 
 beforeEach(() => {
   mocks.dispatch.mockClear();
+  mocks.setComposerText.mockClear();
+  mocks.setComposerText.mockReturnValue(true);
   const db = createDefaultDb(1000);
   useDbStore.setState({ db, hydrated: true, error: null });
-  useUiStore.setState({ promptDraft: null });
+  useUiStore.setState({ promptDraft: null, promptPaletteOpen: false });
 });
 
 afterEach(() => {
@@ -100,5 +110,191 @@ describe('PromptLibrary import validation', () => {
 
     expect(screen.getByText('Could not import prompts.')).toBeInTheDocument();
     expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe('PromptLibrary starter packs', () => {
+  it('lists all built-in starter packs with Install buttons', () => {
+    render(<PromptLibrary />);
+
+    expect(screen.getByText('Starter packs')).toBeInTheDocument();
+    for (const pack of PROMPT_PACKS) {
+      expect(screen.getByText(pack.name)).toBeInTheDocument();
+    }
+    expect(screen.getAllByRole('button', { name: 'Install' })).toHaveLength(PROMPT_PACKS.length);
+  });
+
+  it('installs a pack with a single atomic batch command containing pack/install and prompt/add', async () => {
+    const targetPack = PROMPT_PACKS[0]!;
+    mocks.dispatch.mockImplementationOnce(async (command: unknown) => {
+      const next = applyCommand(useDbStore.getState().db, command as DbCommand);
+      useDbStore.setState({ db: next });
+      return next;
+    });
+
+    render(<PromptLibrary />);
+
+    const installButtons = screen.getAllByRole('button', { name: 'Install' });
+    await act(async () => {
+      fireEvent.click(installButtons[0]!);
+      await Promise.resolve();
+    });
+
+    expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+    const dispatched = mocks.dispatch.mock.calls[0]?.[0] as DbCommand;
+    expect(dispatched.kind).toBe('batch');
+    if (dispatched.kind !== 'batch') throw new Error('Expected batch command');
+
+    expect(dispatched.commands).toHaveLength(1 + targetPack.prompts.length);
+    expect(dispatched.commands[0]).toEqual(
+      expect.objectContaining({
+        kind: 'pack/install',
+        pack: expect.objectContaining({
+          slug: targetPack.slug,
+          name: targetPack.name,
+          version: targetPack.version,
+        }),
+      }),
+    );
+
+    const expectedSource = packSource(targetPack.slug);
+    for (let i = 0; i < targetPack.prompts.length; i += 1) {
+      expect(dispatched.commands[i + 1]).toEqual(
+        expect.objectContaining({
+          kind: 'prompt/add',
+          prompt: expect.objectContaining({
+            label: targetPack.prompts[i]!.label,
+            content: targetPack.prompts[i]!.content,
+            source: expectedSource,
+          }),
+        }),
+      );
+    }
+
+    const updatedDb = useDbStore.getState().db;
+    expect(Object.values(updatedDb.installedPacks).map((p) => p.slug)).toContain(targetPack.slug);
+    expect(
+      Object.values(updatedDb.prompts).filter((p) => p.source === expectedSource),
+    ).toHaveLength(targetPack.prompts.length);
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument();
+  });
+
+  it('removes an installed pack and only its prompts atomically', async () => {
+    const targetPack = PROMPT_PACKS[0]!;
+    const source = packSource(targetPack.slug);
+    const db = createDefaultDb(1000);
+    db.installedPacks[`pack_${targetPack.slug}`] = {
+      id: `pack_${targetPack.slug}`,
+      name: targetPack.name,
+      slug: targetPack.slug,
+      version: targetPack.version,
+      installedAt: 1000,
+    };
+    db.prompts.pack_p1 = {
+      id: 'pack_p1',
+      label: targetPack.prompts[0]!.label,
+      content: targetPack.prompts[0]!.content,
+      source,
+      sourceMessageId: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    db.prompts.manual_p1 = {
+      id: 'manual_p1',
+      label: 'My custom prompt',
+      content: 'Keep this manual prompt.',
+      source: 'manual',
+      sourceMessageId: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    mocks.dispatch.mockImplementationOnce(async (command: unknown) => {
+      const next = applyCommand(useDbStore.getState().db, command as DbCommand);
+      useDbStore.setState({ db: next });
+      return next;
+    });
+
+    render(<PromptLibrary />);
+
+    const removeButton = screen.getByRole('button', { name: 'Remove' });
+    await act(async () => {
+      fireEvent.click(removeButton);
+      await Promise.resolve();
+    });
+
+    expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+    const dispatched = mocks.dispatch.mock.calls[0]?.[0] as DbCommand;
+    expect(dispatched).toEqual({
+      kind: 'batch',
+      commands: [
+        { kind: 'pack/remove', id: `pack_${targetPack.slug}` },
+        { kind: 'prompt/remove', id: 'pack_p1' },
+      ],
+    });
+
+    const updatedDb = useDbStore.getState().db;
+    expect(updatedDb.installedPacks[`pack_${targetPack.slug}`]).toBeUndefined();
+    expect(updatedDb.prompts.pack_p1).toBeUndefined();
+    expect(updatedDb.prompts.manual_p1).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+  });
+});
+
+describe('PromptPalette template variables', () => {
+  it('inserts prompts without variables immediately on click', () => {
+    const db = createDefaultDb(1000);
+    db.prompts.plain = {
+      id: 'plain',
+      label: 'Plain prompt',
+      content: 'Summarize the discussion.',
+      source: 'manual',
+      sourceMessageId: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    useDbStore.setState({ db, hydrated: true, error: null });
+    useUiStore.setState({ promptPaletteOpen: true });
+
+    render(<PromptPalette />);
+    fireEvent.click(screen.getByRole('option', { name: /Plain prompt/ }));
+
+    expect(mocks.setComposerText).toHaveBeenCalledWith('Summarize the discussion.');
+    expect(useUiStore.getState().promptPaletteOpen).toBe(false);
+  });
+
+  it('opens inline variable fill view with defaults and inserts rendered text on submit', () => {
+    const db = createDefaultDb(1000);
+    db.prompts.tpl = {
+      id: 'tpl',
+      label: 'Code review',
+      content: 'Review this {{language:TypeScript}} code for {{topic}} ({{language}}).',
+      source: 'manual',
+      sourceMessageId: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    useDbStore.setState({ db, hydrated: true, error: null });
+    useUiStore.setState({ promptPaletteOpen: true });
+
+    render(<PromptPalette />);
+    fireEvent.click(screen.getByRole('option', { name: /Code review/ }));
+
+    expect(mocks.setComposerText).not.toHaveBeenCalled();
+    expect(screen.getByText('Fill in template variables')).toBeInTheDocument();
+
+    const languageInput = screen.getByLabelText('language') as HTMLInputElement;
+    const topicInput = screen.getByLabelText('topic') as HTMLInputElement;
+    expect(languageInput.value).toBe('TypeScript');
+    expect(topicInput.value).toBe('');
+
+    fireEvent.change(topicInput, { target: { value: 'error handling' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }));
+
+    expect(mocks.setComposerText).toHaveBeenCalledWith(
+      'Review this TypeScript code for error handling (TypeScript).',
+    );
+    expect(useUiStore.getState().promptPaletteOpen).toBe(false);
   });
 });

@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { Download, Pencil, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
+import { Download, Package, Pencil, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
 import { extractEnhanced } from '@/ai/prompts/optimizer';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { setComposerText } from '@/chatgpt/composer';
+import type { DbCommand } from '@/data/commands';
 import { downloadText } from '@/data/import-export';
-import type { Prompt } from '@/data/schema';
+import type { InstalledPack, Prompt } from '@/data/schema';
 import { newId } from '@/domain/id';
+import { PROMPT_PACKS, packSource, type PromptPack } from '@/domain/prompt-packs';
 import { t } from '@/i18n';
 import { request } from '@/platform/messaging';
 import { dispatchAndCommit } from '@/stores/actions';
@@ -82,6 +84,7 @@ export function PromptLibrary() {
   const [error, setError] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
+  const [busyPackSlug, setBusyPackSlug] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const promptDraft = useUiStore((state) => state.promptDraft);
   const closePromptDraft = useUiStore((state) => state.closePromptDraft);
@@ -139,6 +142,77 @@ export function PromptLibrary() {
       )
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }, [db.prompts, query]);
+
+  const installedBySlug = useMemo(() => {
+    const map = new Map<string, InstalledPack>();
+    for (const pack of Object.values(db.installedPacks)) {
+      map.set(pack.slug, pack);
+    }
+    return map;
+  }, [db.installedPacks]);
+
+  const installPack = async (pack: PromptPack) => {
+    if (installedBySlug.has(pack.slug) || busyPackSlug) return;
+    try {
+      setError(null);
+      setBusyPackSlug(pack.slug);
+      const now = Date.now();
+      const source = packSource(pack.slug);
+      const commands: DbCommand[] = [
+        {
+          kind: 'pack/install',
+          pack: {
+            id: `pack_${pack.slug}`,
+            name: pack.name,
+            slug: pack.slug,
+            version: pack.version,
+            installedAt: now,
+          },
+        },
+        ...pack.prompts.map((item): DbCommand => ({
+          kind: 'prompt/add',
+          prompt: {
+            id: newId('prompt'),
+            label: item.label,
+            content: item.content,
+            source,
+            sourceMessageId: null,
+            createdAt: now,
+            updatedAt: now,
+          },
+        })),
+      ];
+      await dispatchAndCommit({ kind: 'batch', commands });
+    } catch (installError) {
+      setError(installError instanceof Error ? installError.message : String(installError));
+    } finally {
+      setBusyPackSlug(null);
+    }
+  };
+
+  const removePack = async (pack: PromptPack) => {
+    const installed = installedBySlug.get(pack.slug);
+    if (!installed || busyPackSlug) return;
+    try {
+      setError(null);
+      setBusyPackSlug(pack.slug);
+      const source = packSource(pack.slug);
+      const packPromptIds = Object.values(db.prompts)
+        .filter((prompt) => prompt.source === source)
+        .map((prompt) => prompt.id);
+      const commands: DbCommand[] = [
+        { kind: 'pack/remove', id: installed.id },
+        ...packPromptIds.map((id): DbCommand => ({ kind: 'prompt/remove', id })),
+      ];
+      await dispatchAndCommit({ kind: 'batch', commands });
+      if (editingId && packPromptIds.includes(editingId)) resetForm();
+      if (confirmId && packPromptIds.includes(confirmId)) setConfirmId(null);
+    } catch (removeError) {
+      setError(removeError instanceof Error ? removeError.message : String(removeError));
+    } finally {
+      setBusyPackSlug(null);
+    }
+  };
 
   const resetForm = () => {
     cancelAi();
@@ -359,6 +433,52 @@ export function PromptLibrary() {
               </button>
             ) : null}
           </div>
+        </div>
+      </div>
+
+      <div className="ax-card">
+        <h3 className="ax-inline">
+          <Package size={15} />
+          {t('prompts.packsTitle')}
+        </h3>
+        <p className="ax-prompt-library__hint">{t('prompts.packsDesc')}</p>
+        <div className="ax-prompt-list">
+          {PROMPT_PACKS.map((pack) => {
+            const installed = installedBySlug.has(pack.slug);
+            const busy = busyPackSlug === pack.slug;
+            return (
+              <div key={pack.slug} className="ax-prompt-row">
+                <div className="ax-prompt-row__main">
+                  <strong>{pack.name}</strong>
+                  <span>
+                    {pack.description} · {t('prompts.packCount', { count: pack.prompts.length })}
+                    {installed ? ` · ${t('prompts.packInstalled')}` : ''}
+                  </span>
+                </div>
+                <div className="ax-inline ax-prompt-row__actions">
+                  {installed ? (
+                    <button
+                      type="button"
+                      className="ax-btn"
+                      disabled={busy}
+                      onClick={() => void removePack(pack)}
+                    >
+                      {t('prompts.packRemove')}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="ax-btn ax-btn--primary"
+                      disabled={busy}
+                      onClick={() => void installPack(pack)}
+                    >
+                      {t('prompts.packInstall')}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 
