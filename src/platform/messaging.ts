@@ -15,6 +15,12 @@ export function isRuntimeRequest(value: unknown): value is RuntimeRequest {
   return typeof type === 'string' && REQUEST_TYPES.has(type as RuntimeRequest['type']);
 }
 
+export function isExtensionPageSender(sender: SenderInfo): boolean {
+  if (sender.id !== browser.runtime.id) return false;
+  const extensionOrigin = browser.runtime.getURL('');
+  return Boolean(extensionOrigin) && Boolean(sender.url) && sender.url!.startsWith(extensionOrigin);
+}
+
 export function isTrustedSender(sender: SenderInfo): boolean {
   if (sender.id !== browser.runtime.id) return false;
   const url = sender.url ?? sender.tab?.url ?? '';
