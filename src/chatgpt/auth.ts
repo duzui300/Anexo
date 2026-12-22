@@ -12,6 +12,7 @@ interface CachedToken {
 
 let cached: CachedToken | null = null;
 let pending: Promise<string | null> | null = null;
+let generation = 0;
 
 /**
  * ChatGPT's web app signs backend-api calls with a short-lived bearer token that is
@@ -43,7 +44,7 @@ function sessionExpiry(expires: unknown): number | null {
   return null;
 }
 
-async function fetchSessionToken(): Promise<string | null> {
+async function fetchSessionToken(fetchGeneration: number): Promise<string | null> {
   const controller = new AbortController();
   const timeout = globalThis.setTimeout(() => controller.abort(), 10_000);
   try {
@@ -54,19 +55,28 @@ async function fetchSessionToken(): Promise<string | null> {
       headers: { Accept: 'application/json' },
       signal: controller.signal,
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      if (fetchGeneration === generation) cached = null;
+      return null;
+    }
 
     const data = (await response.json().catch(() => null)) as SessionPayload | null;
     const token = typeof data?.accessToken === 'string' ? data.accessToken : '';
-    if (!token) return null;
+    if (!token) {
+      if (fetchGeneration === generation) cached = null;
+      return null;
+    }
 
     const expiresAt = jwtExpiry(token) ?? sessionExpiry(data?.expires) ?? Date.now() + 5 * 60_000;
-    cached = {
-      token,
-      expiresAt: Math.min(expiresAt, Date.now() + 55 * 60_000),
-    };
+    if (fetchGeneration === generation) {
+      cached = {
+        token,
+        expiresAt: Math.min(expiresAt, Date.now() + 55 * 60_000),
+      };
+    }
     return token;
   } catch {
+    if (fetchGeneration === generation) cached = null;
     return null;
   } finally {
     globalThis.clearTimeout(timeout);
@@ -75,16 +85,28 @@ async function fetchSessionToken(): Promise<string | null> {
 
 export async function getChatGptAccessToken(force = false): Promise<string | null> {
   if (!force && cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
+  if (force) {
+    generation += 1;
+    pending = null;
+  }
   if (!pending) {
-    pending = fetchSessionToken().finally(() => {
-      pending = null;
+    const fetchGeneration = generation;
+    const request = fetchSessionToken(fetchGeneration).finally(() => {
+      if (pending === request) {
+        pending = null;
+      }
     });
+    pending = request;
   }
   return pending;
 }
 
 export function invalidateChatGptAccessToken(token?: string | null): void {
-  if (!token || cached?.token === token) cached = null;
+  if (!token || cached?.token === token) {
+    cached = null;
+    generation += 1;
+    pending = null;
+  }
 }
 
 /** Test-only visibility into the cache without exposing the token. */
