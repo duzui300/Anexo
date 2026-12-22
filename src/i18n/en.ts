@@ -86,6 +86,13 @@ export const en = {
   'sidebar.bulkDelete': 'Delete',
   'sidebar.bulkDeleting': 'Deleting…',
   'sidebar.bulkDeleteFailed': 'Could not delete {count} conversations. Try again.',
+  'sidebar.bulkRunning': 'Processing {completed} / {total}…',
+  'sidebar.bulkPausedRateLimit':
+    'Rate limited by ChatGPT ({completed} / {total}). Wait a moment, then resume or stop.',
+  'sidebar.bulkResume': 'Resume',
+  'sidebar.bulkStopped': 'Stopped at {completed} / {total}.',
+  'sidebar.bulkFailed': '{count} conversations failed.',
+  'sidebar.bulkRetryFailed': 'Retry failed ({count})',
   'sidebar.bulkMove': 'Move',
   'sidebar.bulkExport': 'Export ZIP',
   'sidebar.bulkExporting': 'Exporting…',
