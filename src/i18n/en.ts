@@ -279,6 +279,17 @@ export const en = {
   'prompts.disabled': 'Prompt library is turned off in the Command Center features.',
   'prompts.palettePlaceholder': 'Search prompts…',
   'prompts.openLibrary': 'Open Command Center',
+  'prompts.variablesFill': 'Fill in template variables',
+  'prompts.variablesBack': 'Back',
+  'prompts.variablesHint': 'Enter to insert · Esc to go back',
+  'prompts.variablePlaceholder': 'Enter {name}…',
+  'prompts.packsTitle': 'Starter packs',
+  'prompts.packsDesc':
+    'Curated local prompt sets. Install or remove anytime with no network requests.',
+  'prompts.packInstall': 'Install',
+  'prompts.packRemove': 'Remove',
+  'prompts.packInstalled': 'Installed',
+  'prompts.packCount': '{count} prompts',
   'settings.aboutTitle': 'About Anexo',
   'settings.aboutBody':
     'A local-first companion for ChatGPT. Open source under the MIT license. Not affiliated with OpenAI.',
