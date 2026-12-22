@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   conversationFileName,
   conversationToHtml,
   conversationToMarkdown,
+  printConversationAsPdf,
+  printHtmlDocument,
 } from '@/domain/export-conversation';
 import type { ConversationDetail } from '@/types/chatgpt';
 
@@ -58,5 +60,118 @@ describe('conversation export', () => {
     expect(conversationFileName({ ...detail, id: '../evil/id' }, 'md')).toBe(
       'chatgpt-local-first-notes-evilid.md',
     );
+  });
+
+  it('escapes single quotes in titles and messages', () => {
+    const html = conversationToHtml({
+      ...detail,
+      title: "O'Reilly's <guide>",
+      messages: [{ id: 'm1', role: 'user', text: "It's a 'quoted' test", createTime: null }],
+    });
+    expect(html).toContain('O&#39;Reilly&#39;s &lt;guide&gt;');
+    expect(html).toContain('It&#39;s a &#39;quoted&#39; test');
+  });
+
+  it('includes @page and @media print pagination rules in HTML export', () => {
+    const html = conversationToHtml(detail);
+    expect(html).toContain('@page');
+    expect(html).toContain('@media print');
+    expect(html).toContain('break-inside: avoid');
+    expect(html).toContain('break-after: avoid');
+    expect(html).toContain('overflow-wrap: anywhere');
+  });
+});
+
+describe('PDF print helpers', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.innerHTML = '';
+  });
+
+  it('prints via a hidden sandboxed iframe with srcdoc and cleans up afterwards', async () => {
+    const printMock = vi.fn();
+    const focusMock = vi.fn();
+    const originalAppend = document.body.appendChild.bind(document.body);
+    let capturedIframe: HTMLIFrameElement | null = null;
+
+    vi.spyOn(document.body, 'appendChild').mockImplementation((node) => {
+      const result = originalAppend(node);
+      if (node instanceof HTMLIFrameElement) {
+        capturedIframe = node;
+        Object.defineProperty(node, 'contentWindow', {
+          configurable: true,
+          value: {
+            focus: focusMock,
+            print: printMock,
+            addEventListener: (event: string, listener: () => void) => {
+              if (event === 'afterprint') {
+                queueMicrotask(listener);
+              }
+            },
+          },
+        });
+        node.dispatchEvent(new Event('load'));
+      }
+      return result;
+    });
+
+    const ok = await printConversationAsPdf(detail);
+
+    expect(ok).toBe(true);
+    expect(capturedIframe).not.toBeNull();
+    expect(capturedIframe!.getAttribute('sandbox')).toBe('allow-modals allow-same-origin');
+    expect(capturedIframe!.getAttribute('sandbox')).not.toContain('allow-scripts');
+    expect(capturedIframe!.getAttribute('aria-hidden')).toBe('true');
+    expect(capturedIframe!.srcdoc).toContain('@media print');
+    expect(capturedIframe!.srcdoc).toContain('Local-first &lt;notes&gt;');
+    expect(focusMock).toHaveBeenCalledTimes(1);
+    expect(printMock).toHaveBeenCalledTimes(1);
+    expect(document.querySelectorAll('iframe')).toHaveLength(0);
+  });
+
+  it('fails gracefully without leaving orphaned iframes when print is unavailable', async () => {
+    const originalAppend = document.body.appendChild.bind(document.body);
+
+    vi.spyOn(document.body, 'appendChild').mockImplementation((node) => {
+      const result = originalAppend(node);
+      if (node instanceof HTMLIFrameElement) {
+        Object.defineProperty(node, 'contentWindow', {
+          configurable: true,
+          value: {},
+        });
+        node.dispatchEvent(new Event('load'));
+      }
+      return result;
+    });
+
+    const ok = await printHtmlDocument('<!doctype html><html><body>Hi</body></html>');
+
+    expect(ok).toBe(false);
+    expect(document.querySelectorAll('iframe')).toHaveLength(0);
+  });
+
+  it('fails gracefully and removes iframe when contentWindow.print throws', async () => {
+    const originalAppend = document.body.appendChild.bind(document.body);
+
+    vi.spyOn(document.body, 'appendChild').mockImplementation((node) => {
+      const result = originalAppend(node);
+      if (node instanceof HTMLIFrameElement) {
+        Object.defineProperty(node, 'contentWindow', {
+          configurable: true,
+          value: {
+            print: () => {
+              throw new Error('print blocked');
+            },
+          },
+        });
+        node.dispatchEvent(new Event('load'));
+      }
+      return result;
+    });
+
+    const ok = await printHtmlDocument('<!doctype html><html><body>Hi</body></html>');
+
+    expect(ok).toBe(false);
+    expect(document.querySelectorAll('iframe')).toHaveLength(0);
   });
 });

@@ -1,6 +1,10 @@
 import { strFromU8, unzipSync } from 'fflate';
-import { describe, expect, it } from 'vitest';
-import { buildConversationZip } from '@/domain/export-bulk';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  buildBulkPrintableHtml,
+  buildConversationZip,
+  printBulkConversationsAsPdf,
+} from '@/domain/export-bulk';
 import type { ConversationDetail } from '@/types/chatgpt';
 
 const first: ConversationDetail = {
@@ -52,5 +56,100 @@ describe('buildConversationZip', () => {
 
     const names = Object.keys(unzipSync(result.bytes));
     expect(new Set(names).size).toBe(5);
+  });
+
+  it('optionally includes print-all.html when includePrintableHtml is enabled', () => {
+    const result = buildConversationZip([first, second], new Date('2026-10-24T00:00:00Z'), {
+      includePrintableHtml: true,
+    });
+    expect(result.files).toBe(6);
+
+    const files = unzipSync(result.bytes);
+    expect(files['print-all.html']).toBeDefined();
+    const printable = strFromU8(files['print-all.html']!);
+    expect(printable).toContain('Table of contents');
+    expect(printable).toContain('First question');
+    expect(printable).toContain('Second answer');
+  });
+});
+
+describe('buildBulkPrintableHtml and printBulkConversationsAsPdf', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.innerHTML = '';
+  });
+
+  it('combines conversations with TOC, page breaks, @media print rules, and HTML escaping', () => {
+    const untrusted: ConversationDetail = {
+      id: "conv-'<x>",
+      title: "Bob's <script>alert(1)</script> Notes",
+      createTime: null,
+      updateTime: null,
+      messages: [
+        { id: 'm1', role: 'user', text: 'Check <img onerror="x"> & \'quotes\'', createTime: null },
+        { id: 'm2', role: 'system', text: 'secret system prompt', createTime: null },
+      ],
+    };
+
+    const html = buildBulkPrintableHtml([first, untrusted], new Date('2026-10-24T00:00:00Z'));
+
+    expect(html).toContain('Table of contents');
+    expect(html).toContain('href="#conversation-1"');
+    expect(html).toContain('href="#conversation-2"');
+    expect(html).toContain('id="conversation-1"');
+    expect(html).toContain('id="conversation-2"');
+    expect(html).toContain('page-break-before: always');
+    expect(html).toContain('break-before: page');
+    expect(html).toContain('@media print');
+    expect(html).toContain('@page');
+    expect(html).not.toContain('<script>');
+    expect(html).not.toContain('<img ');
+    expect(html).not.toContain('secret system prompt');
+    expect(html).toContain('Bob&#39;s &lt;script&gt;alert(1)&lt;/script&gt; Notes');
+    expect(html).toContain('Check &lt;img onerror=&quot;x&quot;&gt; &amp; &#39;quotes&#39;');
+    expect(html).toContain('conv-&#39;&lt;x&gt;');
+  });
+
+  it('renders a clean empty state when given an empty conversation list', () => {
+    const html = buildBulkPrintableHtml([], new Date('2026-10-24T00:00:00Z'));
+    expect(html).toContain('Conversations: 0');
+    expect(html).toContain('No conversations to export.');
+    expect(html).not.toContain('id="conversation-1"');
+  });
+
+  it('returns false without creating an iframe when printing an empty list', async () => {
+    const ok = await printBulkConversationsAsPdf([]);
+    expect(ok).toBe(false);
+    expect(document.querySelectorAll('iframe')).toHaveLength(0);
+  });
+
+  it('prints combined bulk HTML via hidden sandboxed iframe and cleans up', async () => {
+    const printMock = vi.fn();
+    const originalAppend = document.body.appendChild.bind(document.body);
+    let capturedSrcdoc = '';
+
+    vi.spyOn(document.body, 'appendChild').mockImplementation((node) => {
+      const result = originalAppend(node);
+      if (node instanceof HTMLIFrameElement) {
+        capturedSrcdoc = node.srcdoc;
+        Object.defineProperty(node, 'contentWindow', {
+          configurable: true,
+          value: {
+            print: printMock,
+          },
+        });
+        node.dispatchEvent(new Event('load'));
+      }
+      return result;
+    });
+
+    const ok = await printBulkConversationsAsPdf([first, second], new Date('2026-10-24T00:00:00Z'));
+
+    expect(ok).toBe(true);
+    expect(printMock).toHaveBeenCalledTimes(1);
+    expect(capturedSrcdoc).toContain('Alpha');
+    expect(capturedSrcdoc).toContain('Beta');
+    expect(capturedSrcdoc).toContain('page-break-before: always');
+    expect(document.querySelectorAll('iframe')).toHaveLength(0);
   });
 });
