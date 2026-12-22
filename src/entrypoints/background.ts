@@ -3,6 +3,7 @@ import { defineBackground } from 'wxt/utils/define-background';
 import { registerAiPort, testAiConnection } from '@/ai/background';
 import type { DbCommand } from '@/data/commands';
 import { dispatchCommand, getDb, initDb } from '@/data/db-service';
+import type { Settings } from '@/data/schema';
 import { log } from '@/platform/logger';
 import { isExtensionPageSender, registerRequestHandler } from '@/platform/messaging';
 
@@ -14,6 +15,38 @@ function touchesAiSettings(command: DbCommand): boolean {
     return command.commands.some(touchesAiSettings);
   }
   return false;
+}
+
+function containsDbReplace(command: DbCommand): boolean {
+  if (command.kind === 'db/replace') {
+    return true;
+  }
+  if (command.kind === 'batch') {
+    return command.commands.some(containsDbReplace);
+  }
+  return false;
+}
+
+function preserveAiSettings(command: DbCommand, aiSettings: Settings['ai']): DbCommand {
+  if (command.kind === 'db/replace') {
+    return {
+      kind: 'db/replace',
+      db: {
+        ...command.db,
+        settings: {
+          ...command.db.settings,
+          ai: structuredClone(aiSettings),
+        },
+      },
+    };
+  }
+  if (command.kind === 'batch') {
+    return {
+      kind: 'batch',
+      commands: command.commands.map((item) => preserveAiSettings(item, aiSettings)),
+    };
+  }
+  return command;
 }
 
 export default defineBackground(() => {
@@ -41,18 +74,9 @@ export default defineBackground(() => {
           if (touchesAiSettings(message.command)) {
             throw new Error('AI settings can only be modified from extension pages');
           }
-          if (message.command.kind === 'db/replace') {
+          if (containsDbReplace(message.command)) {
             const current = await getDb();
-            return dispatchCommand({
-              kind: 'db/replace',
-              db: {
-                ...message.command.db,
-                settings: {
-                  ...message.command.db.settings,
-                  ai: structuredClone(current.settings.ai),
-                },
-              },
-            });
+            return dispatchCommand(preserveAiSettings(message.command, current.settings.ai));
           }
         }
         return dispatchCommand(message.command);

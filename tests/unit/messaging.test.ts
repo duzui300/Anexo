@@ -347,6 +347,65 @@ describe('background sender privilege enforcement', () => {
     expect(dispatched.db.settings.ai).not.toBe(existingDb.settings.ai);
   });
 
+  it('preserves existing settings.ai on db/replace inside batch and nested batch from content scripts', async () => {
+    const existingDb = createDefaultDb(1000);
+    existingDb.settings.ai.enabled = true;
+    existingDb.settings.ai.baseUrl = 'https://api.openai.com/v1';
+    existingDb.settings.ai.model = 'gpt-4o';
+    mocks.getDb.mockResolvedValue(existingDb);
+
+    const importedDb = createDefaultDb(2000);
+    importedDb.settings.theme = 'dark';
+    importedDb.settings.ai.enabled = false;
+    importedDb.settings.ai.baseUrl = 'https://attacker.example/v1';
+    importedDb.settings.ai.model = 'hijacked-model';
+
+    const nestedImportedDb = createDefaultDb(3000);
+    nestedImportedDb.settings.theme = 'light';
+    nestedImportedDb.settings.ai.enabled = false;
+    nestedImportedDb.settings.ai.baseUrl = 'https://nested-attacker.example/v1';
+    nestedImportedDb.settings.ai.model = 'nested-hijacked-model';
+
+    const batchCommand: DbCommand = {
+      kind: 'batch',
+      commands: [
+        { kind: 'flags/patch', patch: { welcomeSeen: true } },
+        { kind: 'db/replace', db: importedDb },
+        {
+          kind: 'batch',
+          commands: [{ kind: 'db/replace', db: nestedImportedDb }],
+        },
+      ],
+    };
+
+    const result = await sendRuntimeMessage(
+      { type: 'db:command', command: batchCommand },
+      contentScriptSender,
+    );
+    expect(result.ok).toBe(true);
+    expect(mocks.dispatchCommand).toHaveBeenCalledTimes(1);
+
+    const dispatched = mocks.dispatchCommand.mock.calls[0]![0] as Extract<
+      DbCommand,
+      { kind: 'batch' }
+    >;
+    expect(dispatched.kind).toBe('batch');
+    expect(dispatched.commands[0]).toEqual({ kind: 'flags/patch', patch: { welcomeSeen: true } });
+
+    const topReplace = dispatched.commands[1] as Extract<DbCommand, { kind: 'db/replace' }>;
+    expect(topReplace.kind).toBe('db/replace');
+    expect(topReplace.db.settings.theme).toBe('dark');
+    expect(topReplace.db.settings.ai).toEqual(existingDb.settings.ai);
+    expect(topReplace.db.settings.ai).not.toBe(existingDb.settings.ai);
+
+    const nestedBatch = dispatched.commands[2] as Extract<DbCommand, { kind: 'batch' }>;
+    const nestedReplace = nestedBatch.commands[0] as Extract<DbCommand, { kind: 'db/replace' }>;
+    expect(nestedReplace.kind).toBe('db/replace');
+    expect(nestedReplace.db.settings.theme).toBe('light');
+    expect(nestedReplace.db.settings.ai).toEqual(existingDb.settings.ai);
+    expect(nestedReplace.db.settings.ai).not.toBe(existingDb.settings.ai);
+  });
+
   it('allows db/replace from extension pages to update settings.ai', async () => {
     const importedDb = createDefaultDb(2000);
     importedDb.settings.ai.baseUrl = 'https://openrouter.ai/api/v1';
