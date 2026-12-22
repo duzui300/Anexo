@@ -20,6 +20,7 @@
     "test:e2e": "playwright test",
     "mock:openai": "node scripts/mock-openai-server.mjs",
     "scan:forbidden": "node scripts/scan-forbidden.mjs",
+    "audit": "npm audit --omit=dev --audit-level=high",
     "icons": "node scripts/generate-icons.mjs",
     "check": "npm run format:check && npm run typecheck && npm run lint && npm run test && npm run build && npm run scan:forbidden"
   },
