@@ -375,4 +375,56 @@ describe('jumpToMessage', () => {
       expect(scrollIntoViewMock).not.toHaveBeenCalled();
     });
   });
+
+  describe('flash fallback and progressive loading', () => {
+    it('flashes the closest data-turn-key ancestor when the target height is zero', async () => {
+      document.body.innerHTML = `
+        <article id="turn" data-turn-key="u1">
+          <div id="zero-node" data-chatgpt-selection-message-id="a1">Hidden wrapper</div>
+        </article>
+      `;
+      const turn = document.getElementById('turn')!;
+      const zeroNode = document.getElementById('zero-node')!;
+      Object.defineProperty(turn, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({ height: 120 }),
+      });
+      Object.defineProperty(zeroNode, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({ height: 0 }),
+      });
+
+      expect(await jumpToMessage({ messageId: 'a1', index: 0, total: 1 })).toBe(true);
+      expect(turn.style.outline).toBe('2px solid #8b9d77');
+      expect(zeroNode.style.outline).toBe('');
+    });
+
+    it('discovers the thread scroll container and loads virtualized messages progressively', async () => {
+      vi.useFakeTimers();
+      const scroller = createScroller({ clientHeight: 400, scrollHeight: 2000 });
+      const existingTurn = document.createElement('article');
+      existingTurn.setAttribute('data-turn-key', 'u1');
+      const existingMsg = document.createElement('div');
+      existingMsg.setAttribute('data-chatgpt-selection-message-id', 'a1');
+      existingMsg.textContent = 'Loaded turn';
+      existingTurn.appendChild(existingMsg);
+      scroller.appendChild(existingTurn);
+
+      const pending = jumpToMessage({ messageId: 'late-a2', index: 0, total: 10 });
+
+      await vi.advanceTimersByTimeAsync(350);
+      const lateTurn = document.createElement('article');
+      lateTurn.setAttribute('data-turn-key', 'u2');
+      const lateMsg = document.createElement('div');
+      lateMsg.setAttribute('data-chatgpt-selection-message-id', 'late-a2');
+      lateMsg.textContent = 'Lazily loaded reply';
+      lateTurn.appendChild(lateMsg);
+      scroller.appendChild(lateTurn);
+
+      await vi.advanceTimersByTimeAsync(300);
+      expect(await pending).toBe(true);
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(lateMsg);
+    });
+  });
 });

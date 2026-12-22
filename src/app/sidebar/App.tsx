@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { LayoutGrid, Settings, X } from 'lucide-react';
 import { onLocationChange } from '@/chatgpt/navigation';
-import { getConversationId } from '@/chatgpt/selectors';
+import { findHeaderShareButton, getConversationId } from '@/chatgpt/selectors';
 import { t } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
@@ -25,24 +25,8 @@ interface DrawerAnchor {
   viewportHeight: number;
 }
 
-function findShareButton(): HTMLElement | null {
-  const header = document.querySelector<HTMLElement>('header');
-  if (!header) return null;
-
-  const tagged = header.querySelector<HTMLElement>('[data-testid="share-button"]');
-  if (tagged) return tagged;
-
-  return (
-    Array.from(header.querySelectorAll<HTMLElement>('button, a')).find((element) => {
-      const label =
-        `${element.getAttribute('aria-label') ?? ''} ${element.textContent ?? ''}`.trim();
-      return /^(share\b|分享)/i.test(label);
-    }) ?? null
-  );
-}
-
 function readAnchor(): DrawerAnchor {
-  const button = findShareButton();
+  const button = findHeaderShareButton();
   if (button) {
     const rect = button.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
