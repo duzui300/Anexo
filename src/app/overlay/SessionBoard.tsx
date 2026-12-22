@@ -17,6 +17,12 @@ import {
 import { ChatGptApiError } from '@/chatgpt/client';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { Folder as FolderRecord } from '@/data/schema';
+import {
+  retryFailedBulkItems,
+  runBulkQueue,
+  type BulkProgress,
+  type BulkRunHandle,
+} from '@/domain/bulk-runner';
 import { mergeConversationSummaries } from '@/domain/conversation-list';
 import { folderColor } from '@/domain/folder-colors';
 import { countAssignedConversations, folderDescendantIds } from '@/domain/folder-tree';
@@ -45,6 +51,7 @@ import { SessionAiDrawer } from './SessionAiDrawer';
 import { SessionMoveMenu } from './SessionMoveMenu';
 
 type BoardScope = 'all' | 'starred' | 'unfiled' | { folderId: string };
+type BulkActionKind = 'star' | 'unstar' | 'archive' | 'delete';
 
 interface MoveMenuState {
   conversationId: string;
@@ -273,13 +280,25 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkMoveTarget, setBulkMoveTarget] = useState('');
   const [bulkConfirm, setBulkConfirm] = useState(false);
-  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<BulkProgress | null>(null);
+  const [bulkAction, setBulkAction] = useState<BulkActionKind | null>(null);
+  const bulkHandleRef = useRef<BulkRunHandle | null>(null);
+  const mountedRef = useRef(true);
   const [draggingIds, setDraggingIds] = useState<Set<string>>(new Set());
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [moveMenu, setMoveMenu] = useState<MoveMenuState | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
   const selectionActive = settings.features.bulk && selecting;
+  const bulkBusy = bulkProgress?.status === 'running' || bulkProgress?.status === 'paused';
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      bulkHandleRef.current?.stop();
+    };
+  }, []);
 
   const closeMoveMenu = (restoreFocus: boolean) => {
     setMoveMenu(null);
@@ -360,6 +379,10 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     if (settings.features.bulk) return;
+    bulkHandleRef.current?.stop();
+    bulkHandleRef.current = null;
+    setBulkProgress(null);
+    setBulkAction(null);
     setSelecting(false);
     setSelectedIds(new Set());
     setBulkConfirm(false);
@@ -411,6 +434,10 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   // A scope or filter change makes a hidden selection dangerous, because the
   // bulk bar would act on chats the user can no longer see.
   useEffect(() => {
+    bulkHandleRef.current?.stop();
+    bulkHandleRef.current = null;
+    setBulkProgress(null);
+    setBulkAction(null);
     setMoveMenu(null);
     setSelecting(false);
     setSelectedIds(new Set());
@@ -462,6 +489,10 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   const deleteChat = useConversationDelete();
 
   const exitSelection = () => {
+    bulkHandleRef.current?.stop();
+    bulkHandleRef.current = null;
+    setBulkProgress(null);
+    setBulkAction(null);
     setSelecting(false);
     setSelectedIds(new Set());
     setBulkConfirm(false);
@@ -473,7 +504,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   };
 
   const toggleSelected = (id: string, checked: boolean) => {
-    if (!settings.features.bulk) return;
+    if (!settings.features.bulk || bulkBusy) return;
     setBulkConfirm(false);
     setSelectedIds((current) => {
       const next = new Set(current);
@@ -531,50 +562,83 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     void moveConversations([conversationId], folderId);
   };
 
+  const executeBulkItem = async (action: BulkActionKind, id: string) => {
+    if (action === 'star') {
+      await patch.mutateAsync({ id, patch: { isStarred: true } });
+    } else if (action === 'unstar') {
+      await patch.mutateAsync({ id, patch: { isStarred: false } });
+    } else if (action === 'archive') {
+      await patch.mutateAsync({ id, patch: { isArchived: true } });
+    } else {
+      await deleteChat.mutateAsync(id);
+    }
+  };
+
+  const finishBulkRun = async (action: BulkActionKind, handle: BulkRunHandle) => {
+    bulkHandleRef.current = handle;
+    setBulkAction(action);
+    setBulkConfirm(false);
+    const result = await handle.promise;
+    if (!mountedRef.current || bulkHandleRef.current !== handle) return;
+    bulkHandleRef.current = null;
+    if (result.status === 'stopped') {
+      setBulkProgress(result);
+      setSelectedIds(new Set([...result.failedIds, ...result.remainingIds]));
+    } else if (result.failedIds.length > 0) {
+      setBulkProgress(result);
+      setSelectedIds(new Set(result.failedIds));
+    } else {
+      exitSelection();
+    }
+  };
+
+  const runBulkAction = (action: BulkActionKind) => {
+    if (selectedIds.size === 0 || bulkBusy) return;
+    const handle = runBulkQueue({
+      ids: [...selectedIds],
+      runItem: (id) => executeBulkItem(action, id),
+      onProgress: (progress) => {
+        if (mountedRef.current) setBulkProgress(progress);
+      },
+    });
+    void finishBulkRun(action, handle);
+  };
+
+  const retryBulkFailed = () => {
+    if (!bulkAction || !bulkProgress || bulkProgress.failedIds.length === 0 || bulkBusy) return;
+    const handle = retryFailedBulkItems(bulkProgress, {
+      runItem: (id) => executeBulkItem(bulkAction, id),
+      onProgress: (progress) => {
+        if (mountedRef.current) setBulkProgress(progress);
+      },
+    });
+    void finishBulkRun(bulkAction, handle);
+  };
+
   const bulkStar = (isStarred: boolean) => {
-    if (selectedIds.size === 0) return;
-    for (const id of selectedIds) patch.mutate({ id, patch: { isStarred } });
-    exitSelection();
+    runBulkAction(isStarred ? 'star' : 'unstar');
   };
 
   const bulkArchive = () => {
-    if (selectedIds.size === 0) return;
-    for (const id of selectedIds) patch.mutate({ id, patch: { isArchived: true } });
-    exitSelection();
+    runBulkAction('archive');
   };
 
   const bulkMove = async () => {
-    if (selectedIds.size === 0 || !bulkMoveTarget) return;
+    if (selectedIds.size === 0 || !bulkMoveTarget || bulkBusy) return;
     const target = bulkMoveTarget === 'unfiled' ? null : bulkMoveTarget;
     await moveConversations([...selectedIds], target);
     setBulkMoveTarget('');
   };
 
-  const bulkDelete = async () => {
-    if (selectedIds.size === 0 || bulkDeleting) return;
+  const bulkDelete = () => {
+    if (selectedIds.size === 0 || bulkBusy) return;
     if (!bulkConfirm) {
       setBulkConfirm(true);
+      setBulkProgress(null);
+      setBulkAction(null);
       return;
     }
-
-    setBulkDeleting(true);
-    const failed: string[] = [];
-    for (const id of selectedIds) {
-      try {
-        await deleteChat.mutateAsync(id);
-      } catch {
-        failed.push(id);
-      }
-    }
-    setBulkDeleting(false);
-    setBulkConfirm(false);
-    if (failed.length > 0) {
-      setNotice({
-        text: t('sidebar.bulkDeleteFailed', { count: failed.length }),
-        error: true,
-      });
-    }
-    exitSelection();
+    runBulkAction('delete');
   };
 
   const openConversation = (id: string) => {
@@ -951,6 +1015,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                   <select
                     className="ax-select"
                     value={bulkMoveTarget}
+                    disabled={bulkBusy}
                     aria-label={t('sidebar.moveTo')}
                     onChange={(event) => {
                       setBulkMoveTarget(event.target.value);
@@ -970,7 +1035,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     className="ax-btn"
-                    disabled={selectedIds.size === 0 || !bulkMoveTarget}
+                    disabled={selectedIds.size === 0 || !bulkMoveTarget || bulkBusy}
                     onClick={() => void bulkMove()}
                   >
                     {t('sidebar.bulkMove')}
@@ -978,7 +1043,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     className="ax-btn"
-                    disabled={selectedIds.size === 0}
+                    disabled={selectedIds.size === 0 || bulkBusy}
                     onClick={() => bulkStar(true)}
                   >
                     {t('sidebar.bulkStar')}
@@ -986,7 +1051,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     className="ax-btn"
-                    disabled={selectedIds.size === 0}
+                    disabled={selectedIds.size === 0 || bulkBusy}
                     onClick={() => bulkStar(false)}
                   >
                     {t('sidebar.bulkUnstar')}
@@ -994,7 +1059,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     className="ax-btn"
-                    disabled={selectedIds.size === 0}
+                    disabled={selectedIds.size === 0 || bulkBusy}
                     onClick={bulkArchive}
                   >
                     {t('sidebar.bulkArchive')}
@@ -1002,16 +1067,72 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     className={`ax-btn${bulkConfirm ? ' ax-btn--danger' : ''}`}
-                    disabled={selectedIds.size === 0 || bulkDeleting}
-                    onClick={() => void bulkDelete()}
+                    disabled={selectedIds.size === 0 || bulkBusy}
+                    onClick={bulkDelete}
                   >
-                    {bulkDeleting
+                    {bulkBusy && bulkAction === 'delete'
                       ? t('sidebar.bulkDeleting')
                       : bulkConfirm
                         ? t('common.confirm')
                         : t('sidebar.bulkDelete')}
                   </button>
                 </div>
+                {bulkProgress ? (
+                  <div className="ax-bulk-bar__notice" role="status" aria-live="polite">
+                    <div>
+                      {bulkProgress.status === 'running'
+                        ? t('sidebar.bulkRunning', {
+                            completed: bulkProgress.completed,
+                            total: bulkProgress.total,
+                          })
+                        : bulkProgress.status === 'paused' &&
+                            bulkProgress.pausedReason === 'rate_limit'
+                          ? t('sidebar.bulkPausedRateLimit', {
+                              completed: bulkProgress.completed,
+                              total: bulkProgress.total,
+                            })
+                          : bulkProgress.status === 'stopped'
+                            ? t('sidebar.bulkStopped', {
+                                completed: bulkProgress.completed,
+                                total: bulkProgress.total,
+                              })
+                            : bulkAction === 'delete'
+                              ? t('sidebar.bulkDeleteFailed', {
+                                  count: bulkProgress.failedIds.length,
+                                })
+                              : t('sidebar.bulkFailed', {
+                                  count: bulkProgress.failedIds.length,
+                                })}
+                    </div>
+                    {bulkBusy || bulkProgress.failedIds.length > 0 ? (
+                      <div className="ax-board-bulk__actions" style={{ marginTop: 4 }}>
+                        {bulkProgress.status === 'paused' ? (
+                          <button
+                            type="button"
+                            className="ax-btn ax-btn--primary"
+                            onClick={() => bulkHandleRef.current?.resume()}
+                          >
+                            {t('sidebar.bulkResume')}
+                          </button>
+                        ) : null}
+                        {bulkBusy ? (
+                          <button
+                            type="button"
+                            className="ax-btn"
+                            onClick={() => bulkHandleRef.current?.stop()}
+                          >
+                            {t('common.stop')}
+                          </button>
+                        ) : null}
+                        {!bulkBusy && bulkProgress.failedIds.length > 0 ? (
+                          <button type="button" className="ax-btn" onClick={retryBulkFailed}>
+                            {t('sidebar.bulkRetryFailed', { count: bulkProgress.failedIds.length })}
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </main>

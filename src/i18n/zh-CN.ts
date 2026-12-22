@@ -88,6 +88,13 @@ export const zhCN: Record<MessageKey, string> = {
   'sidebar.bulkDelete': '删除',
   'sidebar.bulkDeleting': '正在删除…',
   'sidebar.bulkDeleteFailed': '有 {count} 个会话未能删除，请重试。',
+  'sidebar.bulkRunning': '正在处理 {completed} / {total}…',
+  'sidebar.bulkPausedRateLimit':
+    'ChatGPT 正在限流（{completed} / {total}）。请稍候再继续，或停止操作。',
+  'sidebar.bulkResume': '继续',
+  'sidebar.bulkStopped': '已停止（已完成 {completed} / {total}）。',
+  'sidebar.bulkFailed': '有 {count} 个会话操作失败。',
+  'sidebar.bulkRetryFailed': '重试失败项（{count}）',
   'sidebar.bulkMove': '移动',
   'sidebar.bulkExport': '导出 ZIP',
   'sidebar.bulkExporting': '正在导出…',
