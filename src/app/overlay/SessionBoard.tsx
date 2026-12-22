@@ -1,22 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
-import {
-  Bookmark,
-  CheckSquare,
-  ChevronDown,
-  Clock3,
-  Folder,
-  FolderInput,
-  Inbox,
-  Search,
-  Sparkles,
-  Square,
-  Star,
-  StickyNote,
-  X,
-} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { Bookmark, CheckSquare, Search, Sparkles, Square, StickyNote, X } from 'lucide-react';
 import { ChatGptApiError } from '@/chatgpt/client';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
-import type { Folder as FolderRecord } from '@/data/schema';
 import {
   retryFailedBulkItems,
   runBulkQueue,
@@ -24,13 +9,8 @@ import {
   type BulkRunHandle,
 } from '@/domain/bulk-runner';
 import { mergeConversationSummaries } from '@/domain/conversation-list';
-import { folderColor } from '@/domain/folder-colors';
 import { countAssignedConversations, folderDescendantIds } from '@/domain/folder-tree';
-import {
-  countByConversationId,
-  formatRelativeTimestamp,
-  listFolderPaths,
-} from '@/domain/session-board';
+import { countByConversationId, listFolderPaths } from '@/domain/session-board';
 import { groupByTimeBucket } from '@/domain/time-buckets';
 import {
   conversationItems,
@@ -40,45 +20,25 @@ import {
   useConversationSearch,
 } from '@/features/conversations/hooks';
 import { useDebouncedValue } from '@/features/conversations/use-debounced-value';
-import { getLocale, t } from '@/i18n';
+import { t } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { AnexoMark } from '@/ui/AnexoMark';
 import { useDialogFocus } from '@/ui/use-dialog-focus';
-import type { ConversationSummary } from '@/types/chatgpt';
 import { TIME_KEYS } from '../sidebar/ConversationSection';
 import { SessionAiDrawer } from './SessionAiDrawer';
+import {
+  SessionBoardCard,
+  computeMoveMenuPosition,
+  hasDraggedConversationIds,
+  readDraggedIds,
+  writeDraggedIds,
+  type MoveMenuState,
+} from './SessionBoardCard';
+import { SessionBoardRail, type BoardScope } from './SessionBoardRail';
 import { SessionMoveMenu } from './SessionMoveMenu';
 
-type BoardScope = 'all' | 'starred' | 'unfiled' | { folderId: string };
 type BulkActionKind = 'star' | 'unstar' | 'archive' | 'delete';
-
-interface MoveMenuState {
-  conversationId: string;
-  top: number;
-  left: number;
-  up: boolean;
-  maxHeight: number;
-}
-
-const DRAG_MIME = 'application/x-anexo-conversation-ids';
-
-function readDraggedIds(data: DataTransfer): string[] {
-  if (!data.types.includes(DRAG_MIME)) return [];
-  const serialized = data.getData(DRAG_MIME);
-  if (serialized) {
-    try {
-      const parsed: unknown = JSON.parse(serialized);
-      if (Array.isArray(parsed)) {
-        return parsed.filter((value): value is string => typeof value === 'string');
-      }
-    } catch {
-      // Fall back to the single id below.
-    }
-  }
-  const single = data.getData('text/plain');
-  return single ? [single] : [];
-}
 
 function errorMessage(error: unknown): string {
   if (error instanceof ChatGptApiError) {
@@ -86,179 +46,6 @@ function errorMessage(error: unknown): string {
     if (error.status === 429) return t('sidebar.rateLimited');
   }
   return t('sidebar.loadFailed');
-}
-
-function BoardCard({
-  conversation,
-  folder,
-  folderPath,
-  noteCount,
-  bookmarkCount,
-  selected,
-  selecting,
-  selectionEnabled,
-  menuOpen,
-  dragging,
-  onToggleSelected,
-  onToggleStar,
-  onOpen,
-  onOpenMoveMenu,
-  onDragStart,
-  onDragEnd,
-}: {
-  conversation: ConversationSummary;
-  folder: FolderRecord | null;
-  folderPath: string | null;
-  noteCount: number;
-  bookmarkCount: number;
-  selected: boolean;
-  selecting: boolean;
-  selectionEnabled: boolean;
-  menuOpen: boolean;
-  dragging: boolean;
-  onToggleSelected: (checked: boolean) => void;
-  onToggleStar: () => void;
-  onOpen: () => void;
-  onOpenMoveMenu: (anchor: HTMLElement) => void;
-  onDragStart: (event: DragEvent<HTMLElement>) => void;
-  onDragEnd: () => void;
-}) {
-  const relative = formatRelativeTimestamp(conversation.updateTime, getLocale());
-  const absolute =
-    conversation.updateTime === null
-      ? null
-      : new Intl.DateTimeFormat(getLocale(), {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-        }).format(conversation.updateTime);
-  const chipLabel = folder ? (folderPath ?? folder.name) : t('sidebar.unfiled');
-  const accent = folder ? folderColor(folder.color) : 'var(--ax-border-strong)';
-
-  return (
-    <article
-      className="ax-board-card"
-      data-selected={selected}
-      data-selecting={selecting}
-      data-dragging={dragging}
-      style={{ '--ax-board-accent': accent } as CSSProperties}
-      draggable
-      onDragStart={onDragStart}
-      onDragEnd={onDragEnd}
-      onClick={(event) => {
-        if (
-          event.target instanceof Element &&
-          event.target.closest('a, button, input, label, select')
-        ) {
-          return;
-        }
-        if (selecting) {
-          onToggleSelected(!selected);
-          return;
-        }
-        onOpen();
-      }}
-    >
-      <div className="ax-board-card__top">
-        {selectionEnabled ? (
-          <label className="ax-board-card__check" onClick={(event) => event.stopPropagation()}>
-            <input
-              type="checkbox"
-              checked={selected}
-              aria-label={conversation.title}
-              onChange={(event) => onToggleSelected(event.target.checked)}
-            />
-          </label>
-        ) : null}
-        <button
-          type="button"
-          className="ax-board-card__folder"
-          data-board-move-trigger
-          aria-expanded={menuOpen}
-          aria-controls="ax-board-move-menu"
-          aria-label={`${t('sidebar.moveTo')}: ${chipLabel}`}
-          title={chipLabel}
-          onClick={(event) => {
-            event.stopPropagation();
-            onOpenMoveMenu(event.currentTarget);
-          }}
-        >
-          <span
-            className="ax-folder-dot ax-folder-dot--small"
-            style={{ background: folder ? folderColor(folder.color) : 'var(--ax-border-strong)' }}
-          />
-          <span className="ax-board-card__folder-path">{chipLabel}</span>
-          <ChevronDown className="ax-board-card__folder-chevron" size={10} />
-        </button>
-        <span className="ax-spacer" />
-        <button
-          type="button"
-          className="ax-board-card__move"
-          data-board-move-trigger
-          aria-expanded={menuOpen}
-          aria-controls="ax-board-move-menu"
-          aria-label={t('sidebar.moveTo')}
-          title={t('sidebar.moveTo')}
-          onClick={(event) => {
-            event.stopPropagation();
-            onOpenMoveMenu(event.currentTarget);
-          }}
-        >
-          <FolderInput size={14} />
-        </button>
-        <button
-          type="button"
-          className="ax-board-card__star"
-          data-starred={conversation.isStarred}
-          aria-pressed={conversation.isStarred}
-          aria-label={conversation.isStarred ? t('sidebar.unstar') : t('sidebar.star')}
-          title={conversation.isStarred ? t('sidebar.unstar') : t('sidebar.star')}
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggleStar();
-          }}
-        >
-          <Star size={14} fill={conversation.isStarred ? 'currentColor' : 'none'} />
-        </button>
-      </div>
-
-      <a
-        className="ax-board-card__title"
-        href={`/c/${conversation.id}`}
-        title={conversation.title}
-        onClick={(event) => {
-          event.preventDefault();
-          if (selecting) {
-            onToggleSelected(!selected);
-            return;
-          }
-          onOpen();
-        }}
-      >
-        {conversation.title}
-      </a>
-
-      <div className="ax-board-card__meta">
-        {relative ? (
-          <span title={absolute ?? undefined}>
-            <Clock3 size={12} />
-            {relative}
-          </span>
-        ) : null}
-        {noteCount > 0 ? (
-          <span title={t('rail.notes')}>
-            <StickyNote size={12} />
-            {noteCount}
-          </span>
-        ) : null}
-        {bookmarkCount > 0 ? (
-          <span title={t('rail.bookmarks')}>
-            <Bookmark size={12} />
-            {bookmarkCount}
-          </span>
-        ) : null}
-      </div>
-    </article>
-  );
 }
 
 export function SessionBoard({ onClose }: { onClose: () => void }) {
@@ -273,7 +60,6 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState('');
   const debouncedQuery = useDebouncedValue(query.trim(), 220);
   const [scope, setScope] = useState<BoardScope>('all');
-  const [folderFilter, setFolderFilter] = useState('');
   const [notesOnly, setNotesOnly] = useState(false);
   const [bookmarksOnly, setBookmarksOnly] = useState(false);
   const [selecting, setSelecting] = useState(false);
@@ -353,15 +139,6 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   const unfiledCount = useMemo(
     () => items.filter((conversation) => !db.conversationFolders[conversation.id]).length,
     [items, db.conversationFolders],
-  );
-
-  const folderNeedle = folderFilter.trim().toLowerCase();
-  const visibleFolders = useMemo(
-    () =>
-      folderNeedle
-        ? folderRows.filter((row) => row.fullPath.toLowerCase().includes(folderNeedle))
-        : folderRows,
-    [folderRows, folderNeedle],
   );
 
   useEffect(() => {
@@ -539,19 +316,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     }
 
     moveTriggerRef.current = anchor;
-    const rect = anchor.getBoundingClientRect();
-    const margin = 8;
-    const width = 280;
-    const below = window.innerHeight - rect.bottom - margin * 2;
-    const above = rect.top - margin * 2;
-    const up = below < 260 && above > below;
-    setMoveMenu({
-      conversationId,
-      top: up ? rect.top - 6 : rect.bottom + 6,
-      left: Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin)),
-      up,
-      maxHeight: Math.max(200, Math.min(420, up ? above : below)),
-    });
+    setMoveMenu(computeMoveMenuPosition(conversationId, anchor));
   };
 
   const chooseMoveTarget = (folderId: string | null) => {
@@ -649,9 +414,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
 
   const startDrag = (event: DragEvent<HTMLElement>, id: string) => {
     const ids = selectedIds.has(id) ? [...selectedIds] : [id];
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', id);
-    event.dataTransfer.setData(DRAG_MIME, JSON.stringify(ids));
+    writeDraggedIds(event.dataTransfer, id, ids);
     setDraggingIds(new Set(ids));
   };
 
@@ -661,7 +424,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   };
 
   const dragOverTarget = (event: DragEvent<HTMLElement>, target: string) => {
-    if (!event.dataTransfer.types.includes(DRAG_MIME)) return;
+    if (!hasDraggedConversationIds(event.dataTransfer)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
     setDropTarget(target);
@@ -756,102 +519,19 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
         </header>
 
         <div className="ax-board__body">
-          <aside className="ax-board__rail">
-            <button
-              type="button"
-              className="ax-board-rail__row"
-              data-active={scope === 'all'}
-              onClick={() => setScope('all')}
-            >
-              <Inbox className="ax-board-rail__icon" size={15} />
-              <span className="ax-board-rail__label">{t('sidebar.allChats')}</span>
-              {total !== null && total > 0 ? <span className="ax-row-badge">{total}</span> : null}
-            </button>
-
-            <button
-              type="button"
-              className="ax-board-rail__row"
-              data-active={scope === 'starred'}
-              onClick={() => setScope('starred')}
-            >
-              <Star className="ax-board-rail__icon" size={15} />
-              <span className="ax-board-rail__label">{t('board.starred')}</span>
-              {starredCount > 0 ? <span className="ax-row-badge">{starredCount}</span> : null}
-            </button>
-
-            <button
-              type="button"
-              className="ax-board-rail__row"
-              data-active={scope === 'unfiled'}
-              data-drop-active={dropTarget === 'unfiled'}
-              onClick={() => setScope('unfiled')}
-              onDragOver={(event) => dragOverTarget(event, 'unfiled')}
-              onDragLeave={(event) => dragLeaveTarget(event, 'unfiled')}
-              onDrop={(event) => dropOnTarget(event, null)}
-            >
-              <Folder className="ax-board-rail__icon" size={15} />
-              <span className="ax-board-rail__label">{t('sidebar.unfiled')}</span>
-              {unfiledCount > 0 ? <span className="ax-row-badge">{unfiledCount}</span> : null}
-            </button>
-
-            <div className="ax-board-rail__label-title">{t('sidebar.folders')}</div>
-
-            {folderRows.length > 0 ? (
-              <input
-                className="ax-input ax-board-rail__filter"
-                value={folderFilter}
-                placeholder={t('board.folderFilter')}
-                aria-label={t('board.folderFilter')}
-                onChange={(event) => setFolderFilter(event.target.value)}
-              />
-            ) : null}
-
-            <div className="ax-board-rail__folders">
-              {visibleFolders.map(({ folder, parentPath, fullPath }) => {
-                const active = typeof scope === 'object' && scope.folderId === folder.id;
-                const count = folderCounts[folder.id] ?? 0;
-                return (
-                  <button
-                    key={folder.id}
-                    type="button"
-                    className="ax-board-rail__row ax-board-rail__folder"
-                    data-active={active}
-                    data-drop-active={dropTarget === folder.id}
-                    style={{ '--ax-folder-color': folderColor(folder.color) } as CSSProperties}
-                    title={fullPath}
-                    onClick={() => setScope({ folderId: folder.id })}
-                    onDragOver={(event) => dragOverTarget(event, folder.id)}
-                    onDragLeave={(event) => dragLeaveTarget(event, folder.id)}
-                    onDrop={(event) => dropOnTarget(event, folder.id)}
-                  >
-                    <span
-                      className="ax-folder-dot ax-folder-dot--small"
-                      style={{ background: folderColor(folder.color) }}
-                    />
-                    <span className="ax-board-rail__path">
-                      {parentPath ? (
-                        <span className="ax-board-rail__parent">{parentPath} / </span>
-                      ) : null}
-                      <span className="ax-board-rail__name">{folder.name}</span>
-                    </span>
-                    {count > 0 ? <span className="ax-row-badge">{count}</span> : null}
-                  </button>
-                );
-              })}
-
-              {folderRows.length > 0 && visibleFolders.length === 0 ? (
-                <div className="ax-board-rail__empty">{t('board.noFolders')}</div>
-              ) : null}
-
-              {folderRows.length === 0 ? (
-                <div className="ax-board-rail__empty">
-                  {t('sidebar.emptyFolders')}
-                  <br />
-                  {t('sidebar.emptyHint')}
-                </div>
-              ) : null}
-            </div>
-          </aside>
+          <SessionBoardRail
+            scope={scope}
+            total={total}
+            starredCount={starredCount}
+            unfiledCount={unfiledCount}
+            folderRows={folderRows}
+            folderCounts={folderCounts}
+            dropTarget={dropTarget}
+            onSelectScope={setScope}
+            onDragOverTarget={dragOverTarget}
+            onDragLeaveTarget={dragLeaveTarget}
+            onDropOnTarget={dropOnTarget}
+          />
 
           <main className="ax-board__main">
             <div className="ax-board-main__toolbar">
@@ -950,7 +630,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                     const assignedId = db.conversationFolders[conversation.id] ?? null;
                     const folder = assignedId ? (db.folders[assignedId] ?? null) : null;
                     return (
-                      <BoardCard
+                      <SessionBoardCard
                         key={conversation.id}
                         conversation={conversation}
                         folder={folder}
