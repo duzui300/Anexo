@@ -1,16 +1,5 @@
 import { getChatGptAccessToken, invalidateChatGptAccessToken } from './auth';
-
-function getBaseUrl(): string {
-  if (
-    typeof location !== 'undefined' &&
-    (location.protocol === 'https:' || location.protocol === 'http:') &&
-    location.origin &&
-    location.origin !== 'null'
-  ) {
-    return `${location.origin}/backend-api`;
-  }
-  return 'https://chatgpt.com/backend-api';
-}
+import { buildChatGptBackendUrl } from './origin';
 
 export class ChatGptApiError extends Error {
   readonly status: number;
@@ -44,6 +33,7 @@ export async function chatGptFetch(
     controller.abort();
     throw new DOMException('The operation was aborted.', 'AbortError');
   }
+  const url = buildChatGptBackendUrl(path);
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs); // NOSONAR: timeout cleanup below
   const onAbort = () => controller.abort();
   options.signal?.addEventListener('abort', onAbort, { once: true });
@@ -58,7 +48,7 @@ export async function chatGptFetch(
       }
       if (token) headers.set('Authorization', `Bearer ${token}`);
 
-      const response = await fetch(`${getBaseUrl()}${path}`, {
+      const response = await fetch(url, {
         ...init,
         credentials: 'include',
         headers,
@@ -66,9 +56,9 @@ export async function chatGptFetch(
         redirect: 'error',
       });
 
-      if (response.status === 401 && attempt === 0) {
+      if (response.status === 401) {
         invalidateChatGptAccessToken(token);
-        continue;
+        if (attempt === 0) continue;
       }
 
       if (!response.ok) {

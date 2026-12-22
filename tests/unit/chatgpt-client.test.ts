@@ -21,9 +21,11 @@ function makeResponse(body: unknown, status = 200): Response {
 describe('chatgpt HTTP client', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal('location', { origin: 'https://chatgpt.com' });
   });
 
   afterEach(() => {
+    document.head.querySelectorAll('base').forEach((el) => el.remove());
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -155,8 +157,9 @@ describe('chatgpt HTTP client', () => {
         return true;
       });
 
-      expect(mockedInvalidateToken).toHaveBeenCalledTimes(1);
-      expect(mockedInvalidateToken).toHaveBeenCalledWith('stale-token');
+      expect(mockedInvalidateToken).toHaveBeenCalledTimes(2);
+      expect(mockedInvalidateToken).toHaveBeenNthCalledWith(1, 'stale-token');
+      expect(mockedInvalidateToken).toHaveBeenNthCalledWith(2, 'still-bad-token');
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
   });
@@ -260,6 +263,50 @@ describe('chatgpt HTTP client', () => {
       const rejection = expect(request).rejects.toMatchObject({ name: 'AbortError' });
       await vi.advanceTimersByTimeAsync(250);
       await rejection;
+    });
+  });
+
+  describe('origin and path hardening', () => {
+    it('resolves backend URLs from allowlisted location.origin and ignores mutated document.baseURI', async () => {
+      vi.stubGlobal('location', { origin: 'https://chat.openai.com' });
+      const base = document.createElement('base');
+      base.href = 'https://evil.example/phish/';
+      document.head.appendChild(base);
+
+      mockedGetToken.mockResolvedValueOnce('token-1');
+      const fetchMock = vi.fn().mockResolvedValueOnce(makeResponse({ ok: true }, 200));
+      vi.stubGlobal('fetch', fetchMock);
+
+      await chatGptFetch('/conversations?offset=0');
+
+      const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('https://chat.openai.com/backend-api/conversations?offset=0');
+    });
+
+    it('rejects non-allowlisted origins without fetching or requesting a token', async () => {
+      vi.stubGlobal('location', { origin: 'https://evil.example' });
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+
+      await expect(chatGptFetch('/conversations')).rejects.toThrow(/Disallowed ChatGPT origin/);
+      expect(mockedGetToken).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      'conversations',
+      '//evil.example/steal',
+      '/../api/auth/session',
+      '/conversations/../secret',
+      '/%2e%2e/api/auth/session',
+      '/\\evil.example/steal',
+    ])('rejects invalid path %s without fetching or requesting a token', async (invalidPath) => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+
+      await expect(chatGptFetch(invalidPath)).rejects.toThrow(/Invalid ChatGPT API path/);
+      expect(mockedGetToken).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 });

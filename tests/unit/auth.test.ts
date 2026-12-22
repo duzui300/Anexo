@@ -4,6 +4,59 @@ import {
   hasCachedAccessToken,
   invalidateChatGptAccessToken,
 } from '../../src/chatgpt/auth';
+import { conversationQueryClient } from '../../src/features/conversations/query-client';
+
+const runtimeMessageListeners = new Set<(message: unknown) => void>();
+
+vi.mock('wxt/browser', () => ({
+  browser: {
+    runtime: {
+      onMessage: {
+        addListener: vi.fn((fn: (message: unknown) => void) => runtimeMessageListeners.add(fn)),
+        removeListener: vi.fn((fn: (message: unknown) => void) =>
+          runtimeMessageListeners.delete(fn),
+        ),
+      },
+    },
+  },
+}));
+
+vi.mock('@/data/repository', () => ({
+  watchDb: vi.fn(() => vi.fn()),
+  fetchDbSnapshot: vi.fn(async () => ({
+    revision: 0,
+    settings: {
+      locale: 'en',
+      theme: 'system',
+      features: { sidebar: true, rightRail: true },
+    },
+  })),
+}));
+
+vi.mock('@/app/surface-host', () => ({
+  applyTheme: vi.fn(),
+  createSurface: vi.fn((name: string) => {
+    const host = document.createElement('div');
+    host.id = `anexo-${name}-host`;
+    const root = document.createElement('div');
+    return {
+      host,
+      root,
+      reactRoot: { render: vi.fn(), unmount: vi.fn() },
+      destroy: vi.fn(() => host.remove()),
+    };
+  }),
+}));
+
+vi.mock('@/app/theme', () => ({
+  resolveTheme: vi.fn(() => 'light'),
+  observeTheme: vi.fn(() => vi.fn()),
+}));
+
+vi.mock('@/app/overlay/App', () => ({ OverlayApp: () => null }));
+vi.mock('@/app/rail/App', () => ({ RailApp: () => null }));
+vi.mock('@/app/sidebar/App', () => ({ SidebarApp: () => null }));
+vi.mock('@/app/turn-decorations', () => ({ TurnDecorations: () => null }));
 
 function toBase64Url(input: string): string {
   return btoa(input).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -42,11 +95,14 @@ function createDeferred<T>(): Deferred<T> {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+  vi.stubGlobal('location', { origin: 'https://chatgpt.com' });
   invalidateChatGptAccessToken();
 });
 
 afterEach(() => {
   invalidateChatGptAccessToken();
+  conversationQueryClient.clear();
+  document.head.querySelectorAll('base').forEach((el) => el.remove());
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -346,5 +402,100 @@ describe('chatgpt auth token lifecycle', () => {
 
     await expect(refreshPromise).resolves.toBeNull();
     expect(hasCachedAccessToken()).toBe(false);
+  });
+
+  it('aborts an in-flight session fetch when invalidated and does not repopulate cache', async () => {
+    let capturedSignal: AbortSignal | undefined;
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      capturedSignal = init?.signal ?? undefined;
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          const err = new Error('Aborted');
+          err.name = 'AbortError';
+          reject(err);
+        });
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const request = getChatGptAccessToken();
+    expect(capturedSignal?.aborted).toBe(false);
+
+    invalidateChatGptAccessToken();
+    expect(capturedSignal?.aborted).toBe(true);
+    await expect(request).resolves.toBeNull();
+    expect(hasCachedAccessToken()).toBe(false);
+  });
+
+  it('fetches absolute session URL from allowlisted origin regardless of document.baseURI', async () => {
+    const base = document.createElement('base');
+    base.href = 'https://evil.example/redirect/';
+    document.head.appendChild(base);
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ accessToken: 'origin-safe-token' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await getChatGptAccessToken()).toBe('origin-safe-token');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://chatgpt.com/api/auth/session',
+      expect.objectContaining({
+        credentials: 'include',
+        cache: 'no-store',
+        redirect: 'error',
+      }),
+    );
+  });
+
+  it('rejects non-allowlisted origins without issuing a session fetch', async () => {
+    vi.stubGlobal('location', { origin: 'https://evil.example' });
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(getChatGptAccessToken()).rejects.toThrow(/Disallowed ChatGPT origin/);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(hasCachedAccessToken()).toBe(false);
+  });
+});
+
+describe('lifecycle token and query-client teardown', () => {
+  it('invalidates cached token on bfcache pagehide and clears token + query client on teardown', async () => {
+    vi.useRealTimers();
+    const { boot } = await import('../../src/app/lifecycle');
+
+    let onInvalidatedCb: (() => void) | undefined;
+    await boot({
+      onInvalidated: (cb) => {
+        onInvalidatedCb = cb;
+      },
+    });
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ accessToken: 'token-before-bfcache' }))
+      .mockResolvedValueOnce(jsonResponse({ accessToken: 'token-before-teardown' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await getChatGptAccessToken()).toBe('token-before-bfcache');
+    expect(hasCachedAccessToken()).toBe(true);
+    conversationQueryClient.setQueryData(['conversations'], ['c1']);
+
+    // bfcache pagehide (event.persisted === true) must clear the bearer token.
+    const bfcacheEvent = new Event('pagehide');
+    Object.defineProperty(bfcacheEvent, 'persisted', { value: true });
+    window.dispatchEvent(bfcacheEvent);
+    expect(hasCachedAccessToken()).toBe(false);
+    expect(conversationQueryClient.getQueryData(['conversations'])).toEqual(['c1']);
+
+    // Re-populate token, then trigger extension invalidation teardown.
+    expect(await getChatGptAccessToken()).toBe('token-before-teardown');
+    expect(hasCachedAccessToken()).toBe(true);
+
+    expect(onInvalidatedCb).toBeTypeOf('function');
+    onInvalidatedCb?.();
+
+    expect(hasCachedAccessToken()).toBe(false);
+    expect(conversationQueryClient.getQueryData(['conversations'])).toBeUndefined();
   });
 });
