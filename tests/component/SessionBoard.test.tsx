@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionBoard } from '@/app/overlay/SessionBoard';
 import { createDefaultDb } from '@/data/defaults';
@@ -127,5 +127,101 @@ describe('SessionBoard external drag targets', () => {
     fireDrag(folder, 'dragover', ['text/plain']);
     fireDrag(folder, 'drop', ['text/plain']);
     expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe('SessionBoard rail and card parity', () => {
+  it('filters folders in the rail and switches active folder scope', () => {
+    const db = useDbStore.getState().db;
+    useDbStore.setState({
+      db: {
+        ...db,
+        folders: {
+          ...db.folders,
+          f2: {
+            id: 'f2',
+            name: 'Personal',
+            color: '#c27c5c',
+            parentId: null,
+            order: 200,
+            createdAt: 2,
+            updatedAt: 2,
+          },
+        },
+      },
+    });
+
+    const { container } = render(<SessionBoard onClose={vi.fn()} />);
+    const filterInput = container.querySelector<HTMLInputElement>('.ax-board-rail__filter')!;
+    expect(container.querySelectorAll('.ax-board-rail__folder')).toHaveLength(2);
+
+    fireEvent.change(filterInput, { target: { value: 'pers' } });
+    const visibleFolders = container.querySelectorAll<HTMLElement>('.ax-board-rail__folder');
+    expect(visibleFolders).toHaveLength(1);
+    const personalFolder = visibleFolders[0]!;
+    expect(personalFolder.textContent).toContain('Personal');
+
+    fireEvent.click(personalFolder);
+    expect(personalFolder).toHaveAttribute('data-active', 'true');
+    expect(container.querySelector('.ax-board-main__title')?.textContent).toBe('Personal');
+  });
+
+  it('moves a dragged card when dropped onto a folder in the rail', async () => {
+    const { container } = render(<SessionBoard onClose={vi.fn()} />);
+    const card = container.querySelector<HTMLElement>('.ax-board-card')!;
+    const folder = container.querySelector<HTMLElement>('.ax-board-rail__folder')!;
+    const store = new Map<string, string>();
+    const dataTransfer = {
+      get types() {
+        return [...store.keys()];
+      },
+      getData: (type: string) => store.get(type) ?? '',
+      setData: (type: string, value: string) => {
+        store.set(type, value);
+      },
+      dropEffect: 'none',
+      effectAllowed: 'all',
+    };
+
+    const dragStart = new Event('dragstart', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragStart, 'dataTransfer', { value: dataTransfer });
+    fireEvent(card, dragStart);
+    expect(card).toHaveAttribute('data-dragging', 'true');
+
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, 'dataTransfer', { value: dataTransfer });
+    fireEvent(folder, drop);
+
+    await waitFor(() => {
+      expect(mocks.dispatch).toHaveBeenCalledWith({
+        kind: 'conversation/move',
+        conversationId: 'conv-1',
+        folderId: 'f1',
+      });
+      expect(container.querySelector('.ax-board__notice')).toBeTruthy();
+    });
+  });
+
+  it('opens the move menu from a card folder chip and moves the conversation', async () => {
+    const { container } = render(<SessionBoard onClose={vi.fn()} />);
+    const trigger = container.querySelector<HTMLButtonElement>('.ax-board-card__folder')!;
+    fireEvent.click(trigger);
+
+    const menu = container.querySelector<HTMLElement>('#ax-board-move-menu');
+    expect(menu).toBeTruthy();
+
+    const targetOption = Array.from(menu!.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.includes('Work'),
+    )!;
+    fireEvent.click(targetOption);
+
+    await waitFor(() => {
+      expect(mocks.dispatch).toHaveBeenCalledWith({
+        kind: 'conversation/move',
+        conversationId: 'conv-1',
+        folderId: 'f1',
+      });
+      expect(container.querySelector('.ax-board__notice')).toBeTruthy();
+    });
   });
 });
