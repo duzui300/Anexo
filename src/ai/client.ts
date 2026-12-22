@@ -1,5 +1,5 @@
 import { chatCompletionsUrl, modelsUrl } from './config';
-import { AiError, asAiError, mapHttpStatus } from './errors';
+import { AiError, asAiError, mapHttpStatus, redactSecrets } from './errors';
 import { extractChatChunk, parseSseJson, SSE_DONE, SseDecoder } from './sse';
 import type { ChatMessage, ProviderConfig } from './types';
 
@@ -45,11 +45,11 @@ function requestBody(config: ProviderConfig, options: CompletionOptions): Record
   return body;
 }
 
-function providerErrorMessage(value: unknown): string {
-  if (typeof value === 'string') return value.slice(0, 500);
+function providerErrorMessage(value: unknown, secret?: string): string {
+  if (typeof value === 'string') return redactSecrets(value, secret).slice(0, 500);
   if (value && typeof value === 'object') {
     const message = (value as { message?: unknown }).message;
-    if (typeof message === 'string') return message.slice(0, 500);
+    if (typeof message === 'string') return redactSecrets(message, secret).slice(0, 500);
   }
   return 'The provider returned an error.';
 }
@@ -62,6 +62,7 @@ async function consumeStream(
   body: ReadableStream<Uint8Array>,
   onDelta: ((text: string) => void) | undefined,
   onActivity?: () => void,
+  secret?: string,
 ): Promise<CompletionResult> {
   const reader = body.getReader();
   const decoder = new SseDecoder();
@@ -80,7 +81,7 @@ async function consumeStream(
 
       const record = parsed as Record<string, unknown>;
       if (record.error) {
-        throw new AiError('provider_error', providerErrorMessage(record.error));
+        throw new AiError('provider_error', providerErrorMessage(record.error, secret));
       }
 
       const chunk = extractChatChunk(parsed);
@@ -166,7 +167,7 @@ export async function completeChat(
 
     if (!response.ok) {
       const detail = await response.text().catch(() => '');
-      throw mapHttpStatus(response.status, detail);
+      throw mapHttpStatus(response.status, detail, config.apiKey);
     }
 
     const contentType = response.headers.get('content-type') ?? '';
@@ -183,11 +184,15 @@ export async function completeChat(
       return { text: chunk.text, usage: chunk.usage };
     }
 
-    return await consumeStream(response.body, options.onDelta, armIdle);
+    return await consumeStream(response.body, options.onDelta, armIdle, config.apiKey);
   } catch (error) {
     if (options.signal?.aborted) throw new AiError('aborted', 'The request was aborted.');
     if (timedOut) throw new AiError('timeout', 'The provider did not respond in time.');
-    throw asAiError(error);
+    const aiError = asAiError(error);
+    const redacted = redactSecrets(aiError.message, config.apiKey);
+    throw redacted === aiError.message
+      ? aiError
+      : new AiError(aiError.code, redacted, aiError.status);
   } finally {
     clearTimer(totalTimer);
     clearTimer(connectTimer);
@@ -233,12 +238,16 @@ export async function testProvider(config: ProviderConfig): Promise<ConnectionTe
     }
 
     if (response.status !== 404 && response.status !== 405) {
-      throw mapHttpStatus(response.status, await response.text().catch(() => ''));
+      throw mapHttpStatus(response.status, await response.text().catch(() => ''), config.apiKey);
     }
   } catch (error) {
     if (error instanceof AiError) throw error;
     if (timedOut) throw new AiError('timeout', 'The provider did not respond in time.');
-    throw asAiError(error);
+    const aiError = asAiError(error);
+    const redacted = redactSecrets(aiError.message, config.apiKey);
+    throw redacted === aiError.message
+      ? aiError
+      : new AiError(aiError.code, redacted, aiError.status);
   } finally {
     globalThis.clearTimeout(timeout);
   }
