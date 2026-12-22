@@ -44,17 +44,17 @@ export function conversationToMarkdown(detail: ConversationDetail): string {
   return lines.join('\n');
 }
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-export function conversationToHtml(detail: ConversationDetail): string {
-  const title = escapeHtml(detail.title || 'Untitled');
-  const blocks = messagesOf(detail)
+export function renderConversationMessagesHtml(detail: ConversationDetail): string {
+  return messagesOf(detail)
     .map((message) => {
       const role = message.role === 'user' ? 'User' : 'Assistant';
       const paragraphs = message.text
@@ -64,6 +64,23 @@ export function conversationToHtml(detail: ConversationDetail): string {
       return `<section class="message ${message.role}">\n<h2>${role}</h2>\n${paragraphs}\n</section>`;
     })
     .join('\n');
+}
+
+export const PRINT_BASE_CSS = `
+  @page { margin: 16mm; }
+  @media print {
+    body { max-width: none; margin: 0; padding: 0; color: #000; background: #fff; }
+    h1, h2, h3, footer { break-inside: avoid; page-break-inside: avoid; }
+    h1, h2, h3 { break-after: avoid; page-break-after: avoid; }
+    .message.user { border-left-color: #111; }
+    .message.assistant { border-left-color: #666; }
+    p { orphans: 3; widows: 3; overflow-wrap: anywhere; }
+    a { color: inherit; text-decoration: none; }
+  }`;
+
+export function conversationToHtml(detail: ConversationDetail): string {
+  const title = escapeHtml(detail.title || 'Untitled');
+  const blocks = renderConversationMessagesHtml(detail);
 
   return `<!doctype html>
 <html lang="en">
@@ -81,7 +98,7 @@ export function conversationToHtml(detail: ConversationDetail): string {
   .message.user { border-left: 3px solid #10a37f; padding-left: 12px; }
   .message.assistant { border-left: 3px solid #0d9488; padding-left: 12px; }
   p { margin: 8px 0; overflow-wrap: anywhere; }
-  footer { margin-top: 32px; color: #94a3b8; font-size: 12px; }
+  footer { margin-top: 32px; color: #94a3b8; font-size: 12px; }${PRINT_BASE_CSS}
 </style>
 </head>
 <body>
@@ -92,4 +109,73 @@ ${blocks}
 </body>
 </html>
 `;
+}
+
+/**
+ * Renders an HTML document inside a hidden, sandboxed iframe (`srcdoc`), triggers
+ * `contentWindow.print()`, and removes the iframe afterwards.
+ */
+export function printHtmlDocument(html: string): Promise<boolean> {
+  if (typeof document === 'undefined' || !document.body) {
+    return Promise.resolve(false);
+  }
+
+  return new Promise<boolean>((resolve) => {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.setAttribute('sandbox', 'allow-modals allow-same-origin');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.style.visibility = 'hidden';
+
+    let settled = false;
+    let fallbackTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (fallbackTimer !== null) {
+        globalThis.clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+      iframe.remove();
+      resolve(ok);
+    };
+
+    iframe.addEventListener(
+      'load',
+      () => {
+        const win = iframe.contentWindow;
+        if (!win || typeof win.print !== 'function') {
+          finish(false);
+          return;
+        }
+
+        win.addEventListener?.('afterprint', () => finish(true), { once: true });
+
+        try {
+          win.focus?.();
+          win.print();
+          fallbackTimer = globalThis.setTimeout(() => finish(true), 0);
+        } catch {
+          finish(false);
+        }
+      },
+      { once: true },
+    );
+
+    iframe.addEventListener('error', () => finish(false), { once: true });
+
+    iframe.srcdoc = html;
+    document.body.appendChild(iframe);
+  });
+}
+
+/** Prints a single conversation as a PDF via the browser's native print dialog. */
+export function printConversationAsPdf(detail: ConversationDetail): Promise<boolean> {
+  return printHtmlDocument(conversationToHtml(detail));
 }
