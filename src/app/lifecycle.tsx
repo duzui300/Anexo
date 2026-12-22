@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { browser } from 'wxt/browser';
+import { invalidateChatGptAccessToken } from '@/chatgpt/auth';
 import { getConversationId } from '@/chatgpt/selectors';
 import { fetchDbSnapshot, watchDb } from '@/data/repository';
 import { conversationQueryClient } from '@/features/conversations/query-client';
@@ -134,6 +135,7 @@ export async function boot(ctx?: BootContext): Promise<void> {
 
     let cleaned = false;
     const onPageHide = (event: PageTransitionEvent) => {
+      invalidateChatGptAccessToken();
       if (event.persisted) return;
       cleanup();
     };
@@ -141,6 +143,8 @@ export async function boot(ctx?: BootContext): Promise<void> {
       if (cleaned) return;
       cleaned = true;
       booted = false;
+      invalidateChatGptAccessToken();
+      conversationQueryClient.clear();
       window.removeEventListener('pagehide', onPageHide);
       unsubscribeDb();
       unsubscribeStore();

@@ -1,4 +1,4 @@
-const SESSION_URL = '/api/auth/session';
+import { buildChatGptSessionUrl } from './origin';
 
 interface SessionPayload {
   accessToken?: unknown;
@@ -12,6 +12,7 @@ interface CachedToken {
 
 let cached: CachedToken | null = null;
 let pending: Promise<string | null> | null = null;
+let activeController: AbortController | null = null;
 let generation = 0;
 
 /**
@@ -44,11 +45,15 @@ function sessionExpiry(expires: unknown): number | null {
   return null;
 }
 
-async function fetchSessionToken(fetchGeneration: number): Promise<string | null> {
+async function fetchSessionToken(
+  fetchGeneration: number,
+  sessionUrl: string,
+): Promise<string | null> {
   const controller = new AbortController();
+  activeController = controller;
   const timeout = globalThis.setTimeout(() => controller.abort(), 10_000);
   try {
-    const response = await fetch(SESSION_URL, {
+    const response = await fetch(sessionUrl, {
       credentials: 'include',
       cache: 'no-store',
       redirect: 'error',
@@ -80,18 +85,24 @@ async function fetchSessionToken(fetchGeneration: number): Promise<string | null
     return null;
   } finally {
     globalThis.clearTimeout(timeout);
+    if (activeController === controller) {
+      activeController = null;
+    }
   }
 }
 
 export async function getChatGptAccessToken(force = false): Promise<string | null> {
+  const sessionUrl = buildChatGptSessionUrl();
   if (!force && cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
   if (force) {
     generation += 1;
     pending = null;
+    activeController?.abort();
+    activeController = null;
   }
   if (!pending) {
     const fetchGeneration = generation;
-    const request = fetchSessionToken(fetchGeneration).finally(() => {
+    const request = fetchSessionToken(fetchGeneration, sessionUrl).finally(() => {
       if (pending === request) {
         pending = null;
       }
@@ -106,6 +117,8 @@ export function invalidateChatGptAccessToken(token?: string | null): void {
     cached = null;
     generation += 1;
     pending = null;
+    activeController?.abort();
+    activeController = null;
   }
 }
 

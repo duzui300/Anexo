@@ -198,9 +198,10 @@ describe('normalizeConversationDetail', () => {
 
 describe('backend calls', () => {
   it('lists conversations with the expected query', async () => {
+    vi.stubGlobal('location', { origin: 'https://chatgpt.com' });
     const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
-      const url = String(input);
-      if (url === '/api/auth/session') {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/auth/session') {
         return jsonResponse({
           accessToken: 'session-token',
           expires: new Date(Date.now() + 3_600_000).toISOString(),
@@ -227,6 +228,7 @@ describe('backend calls', () => {
   });
 
   it('deletes through the id endpoint and tolerates an already-deleted chat', async () => {
+    vi.stubGlobal('location', { origin: 'https://chatgpt.com' });
     const calls: { path: string; method: string | undefined }[] = [];
     let status = 204;
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -250,6 +252,7 @@ describe('backend calls', () => {
   });
 
   it('maps an unauthorized response to ChatGptApiError', async () => {
+    vi.stubGlobal('location', { origin: 'https://chatgpt.com' });
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => jsonResponse({ detail: 'unauthorized' }, 401)),
@@ -258,6 +261,7 @@ describe('backend calls', () => {
   });
 
   it('parses the ChatGPT plan', async () => {
+    vi.stubGlobal('location', { origin: 'https://chatgpt.com' });
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
