@@ -7,87 +7,19 @@ import {
   compileLocalActionsToCommands,
   createLocalUndoCheckpoint,
   extractSessionAgentOutput,
+  SessionActionSchema,
   type LocalUndoCheckpoint,
   type SessionAction,
 } from '@/ai/session-agent';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { getConversation, type ConversationPatch } from '@/chatgpt/conversations';
 import { t } from '@/i18n';
-import { browser } from 'wxt/browser';
 import { request } from '@/platform/messaging';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
+import { useSessionAiStore, type SessionAiTurn } from '@/stores/session-ai-store';
 import type { ConversationSummary } from '@/types/chatgpt';
 import { Markdown } from '@/ui/Markdown';
-
-const STORAGE_KEY = 'anexo:sessionAiHistory';
-const MAX_MESSAGES = 30;
-
-async function readStoredHistory(): Promise<StoredHistory | undefined> {
-  try {
-    const local = browser?.storage?.local;
-    if (local && typeof local.get === 'function') {
-      const res = (await local.get(STORAGE_KEY)) as Record<string, unknown> | undefined;
-      return res?.[STORAGE_KEY] as StoredHistory | undefined;
-    }
-  } catch {
-    // Fall back to sessionStorage below.
-  }
-  try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw) as StoredHistory;
-  } catch {
-    // Ignore storage access errors.
-  }
-  return undefined;
-}
-
-async function writeStoredHistory(data: StoredHistory): Promise<void> {
-  try {
-    const local = browser?.storage?.local;
-    if (local && typeof local.set === 'function') {
-      await local.set({ [STORAGE_KEY]: data });
-      return;
-    }
-  } catch {
-    // Fall back to sessionStorage below.
-  }
-  try {
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  } catch {
-    // Ignore quota/access errors.
-  }
-}
-
-async function removeStoredHistory(): Promise<void> {
-  try {
-    const local = browser?.storage?.local;
-    if (local && typeof local.remove === 'function') {
-      await local.remove(STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage access errors.
-  }
-  try {
-    window.sessionStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Ignore storage access errors.
-  }
-}
-
-interface AiTurn {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  actions?: SessionAction[];
-  truncated?: boolean;
-  appliedSummary?: string | null;
-  appliedError?: string | null;
-}
-
-interface StoredHistory {
-  messages: AiTurn[];
-}
 
 const STARTERS = [
   'boardAi.starterOrganize',
@@ -100,14 +32,14 @@ function makeId(): string {
   return `turn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function isStoredTurn(value: unknown): value is AiTurn {
-  if (!value || typeof value !== 'object') return false;
-  const rec = value as Record<string, unknown>;
-  return (
-    typeof rec.id === 'string' &&
-    (rec.role === 'user' || rec.role === 'assistant') &&
-    typeof rec.content === 'string'
-  );
+function parseValidActions(actions: readonly unknown[] | undefined): SessionAction[] {
+  if (!Array.isArray(actions)) return [];
+  const valid: SessionAction[] = [];
+  for (const item of actions) {
+    const parsed = SessionActionSchema.safeParse(item);
+    if (parsed.success) valid.push(parsed.data);
+  }
+  return valid;
 }
 
 function formatActionLabel(
@@ -245,10 +177,13 @@ function SessionAiDrawerInner({
   const settings = useSettings();
   const stream = useAiStream();
 
-  const [messages, setMessages] = useState<AiTurn[]>([]);
-  const [hydrated, setHydrated] = useState(false);
+  const messages = useSessionAiStore((state) => state.messages);
+  const checkedByTurn = useSessionAiStore((state) => state.checkedByTurn);
+  const appendTurn = useSessionAiStore((state) => state.appendTurn);
+  const updateTurn = useSessionAiStore((state) => state.updateTurn);
+  const setChecked = useSessionAiStore((state) => state.setChecked);
+  const clearSessionAi = useSessionAiStore((state) => state.clear);
   const [input, setInput] = useState('');
-  const [checkedByTurn, setCheckedByTurn] = useState<Record<string, Record<number, boolean>>>({});
   const [confirmDeleteTurn, setConfirmDeleteTurn] = useState<string | null>(null);
   const [executingTurn, setExecutingTurn] = useState<string | null>(null);
   const [inspectingTurn, setInspectingTurn] = useState<string | null>(null);
@@ -272,46 +207,13 @@ function SessionAiDrawerInner({
   );
 
   useEffect(() => {
-    let active = true;
-    void readStoredHistory()
-      .then((stored) => {
-        if (!active) return;
-        if (stored && Array.isArray(stored.messages)) {
-          const valid = stored.messages.filter(isStoredTurn).slice(-MAX_MESSAGES);
-          setMessages(valid);
-          const initialChecked: Record<string, Record<number, boolean>> = {};
-          for (const turn of valid) {
-            if (turn.actions && turn.actions.length > 0) {
-              initialChecked[turn.id] = defaultCheckedMap(turn.actions);
-            }
-          }
-          setCheckedByTurn(initialChecked);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setHydrated(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    const trimmed = messages.slice(-MAX_MESSAGES);
-    void writeStoredHistory({ messages: trimmed });
-  }, [hydrated, messages]);
-
-  useEffect(() => {
     if (stream.status !== 'done' || !pendingRef.current) return;
     pendingRef.current = false;
     const parsed = extractSessionAgentOutput(stream.text);
     const turnId = makeId();
     const content = parsed.displayText || (parsed.actions.length > 0 ? t('boardAi.planReady') : '');
     if (content || parsed.actions.length > 0) {
-      setMessages((prev) => [
-        ...prev,
+      appendTurn(
         {
           id: turnId,
           role: 'assistant',
@@ -319,15 +221,10 @@ function SessionAiDrawerInner({
           actions: parsed.actions.length > 0 ? parsed.actions : undefined,
           truncated: parsed.truncated,
         },
-      ]);
-      if (parsed.actions.length > 0) {
-        setCheckedByTurn((prev) => ({
-          ...prev,
-          [turnId]: defaultCheckedMap(parsed.actions),
-        }));
-      }
+        parsed.actions.length > 0 ? defaultCheckedMap(parsed.actions) : undefined,
+      );
     }
-  }, [stream.status, stream.text]);
+  }, [stream.status, stream.text, appendTurn]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'nearest' });
@@ -351,7 +248,7 @@ function SessionAiDrawerInner({
     const text = value.trim();
     if (!text || stream.status === 'streaming' || Boolean(inspectingTurn)) return;
     setInput('');
-    setMessages((prev) => [...prev, { id: makeId(), role: 'user', content: text }]);
+    appendTurn({ id: makeId(), role: 'user', content: text });
     startTurn(text);
   };
 
@@ -362,8 +259,7 @@ function SessionAiDrawerInner({
     const parsed = extractSessionAgentOutput(raw);
     if (parsed.displayText || parsed.actions.length > 0) {
       const turnId = makeId();
-      setMessages((prev) => [
-        ...prev,
+      appendTurn(
         {
           id: turnId,
           role: 'assistant',
@@ -371,21 +267,17 @@ function SessionAiDrawerInner({
           actions: parsed.actions.length > 0 ? parsed.actions : undefined,
           truncated: parsed.truncated,
         },
-      ]);
-      if (parsed.actions.length > 0) {
-        setCheckedByTurn((prev) => ({ ...prev, [turnId]: defaultCheckedMap(parsed.actions) }));
-      }
+        parsed.actions.length > 0 ? defaultCheckedMap(parsed.actions) : undefined,
+      );
     }
   };
 
   const clearHistory = () => {
     stream.cancel();
     pendingRef.current = false;
-    setMessages([]);
-    setCheckedByTurn({});
+    clearSessionAi();
     setConfirmDeleteTurn(null);
     setUndoSnapshot(null);
-    void removeStoredHistory();
   };
 
   const inspectChats = async (turnId: string, conversationIds: readonly string[]) => {
@@ -414,22 +306,30 @@ function SessionAiDrawerInner({
     }
   };
 
-  const toggleAction = (turnId: string, index: number, checked: boolean) => {
+  const toggleAction = (
+    turnId: string,
+    actions: readonly SessionAction[],
+    index: number,
+    checked: boolean,
+  ) => {
     setConfirmDeleteTurn(null);
-    setCheckedByTurn((prev) => ({
-      ...prev,
-      [turnId]: { ...(prev[turnId] ?? {}), [index]: checked },
-    }));
+    const base = checkedByTurn[turnId] ?? defaultCheckedMap(actions);
+    setChecked(turnId, { ...base, [index]: checked });
   };
 
-  const applyTurnActions = async (turn: AiTurn) => {
+  const applyTurnActions = async (turn: SessionAiTurn) => {
     if (busyRef.current) return;
-    const actions = turn.actions ?? [];
-    const checked = checkedByTurn[turn.id] ?? {};
-    const selected = actions.filter((action, index) => {
-      const risk = actionRisk(action);
-      return risk !== 'read' && Boolean(checked[index]);
-    });
+    const validActions = parseValidActions(turn.actions);
+    const checked = checkedByTurn[turn.id] ?? defaultCheckedMap(validActions);
+    const selected: SessionAction[] = [];
+    for (const [index, action] of validActions.entries()) {
+      if (!checked[index]) continue;
+      const parsed = SessionActionSchema.safeParse(action);
+      if (!parsed.success) continue;
+      if (actionRisk(parsed.data) !== 'read') {
+        selected.push(parsed.data);
+      }
+    }
     if (selected.length === 0) return;
 
     const hasDelete = selected.some((action) => action.type === 'delete_conversations');
@@ -518,16 +418,10 @@ function SessionAiDrawerInner({
       const appliedError =
         failedRemote > 0 ? t('boardAi.partialFailure', { count: failedRemote }) : null;
 
-      setMessages((prev) =>
-        prev.map((item) =>
-          item.id === turn.id ? { ...item, appliedSummary, appliedError } : item,
-        ),
-      );
+      updateTurn(turn.id, { appliedSummary, appliedError });
     } catch (error) {
       const message = error instanceof Error ? error.message : t('boardAi.applyFailed');
-      setMessages((prev) =>
-        prev.map((item) => (item.id === turn.id ? { ...item, appliedError: message } : item)),
-      );
+      updateTurn(turn.id, { appliedError: message });
     } finally {
       busyRef.current = false;
       setExecutingTurn(null);
@@ -545,11 +439,7 @@ function SessionAiDrawerInner({
         await dispatchAndCommit({ kind: 'batch', commands });
       }
       setUndoSnapshot(null);
-      setMessages((prev) =>
-        prev.map((item) =>
-          item.id === turnId ? { ...item, appliedSummary: t('boardAi.undone') } : item,
-        ),
-      );
+      updateTurn(turnId, { appliedSummary: t('boardAi.undone') });
     } finally {
       busyRef.current = false;
       setExecutingTurn(null);
@@ -627,7 +517,7 @@ function SessionAiDrawerInner({
             ) : null}
 
             {messages.map((turn) => {
-              const actions = turn.actions ?? [];
+              const actions = parseValidActions(turn.actions);
               const inspectActions = actions.filter(
                 (action): action is Extract<SessionAction, { type: 'inspect_conversations' }> =>
                   action.type === 'inspect_conversations',
@@ -635,7 +525,7 @@ function SessionAiDrawerInner({
               const mutatingActions = actions
                 .map((action, index) => ({ action, index }))
                 .filter(({ action }) => actionRisk(action) !== 'read');
-              const checkedMap = checkedByTurn[turn.id] ?? {};
+              const checkedMap = checkedByTurn[turn.id] ?? defaultCheckedMap(actions);
               const selectedCount = mutatingActions.filter(({ index }) =>
                 Boolean(checkedMap[index]),
               ).length;
@@ -690,7 +580,7 @@ function SessionAiDrawerInner({
                                   checked={isChecked}
                                   disabled={anyBusy}
                                   onChange={(event) =>
-                                    toggleAction(turn.id, index, event.target.checked)
+                                    toggleAction(turn.id, actions, index, event.target.checked)
                                   }
                                 />
                                 <span className="ax-board-ai__plan-text">

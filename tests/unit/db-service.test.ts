@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DbCommand } from '@/data/commands';
 import { createDefaultDb } from '@/data/defaults';
-import { BACKUP_PREFIX, DB_KEY, MAX_BACKUPS } from '@/data/keys';
+import { BACKUP_PREFIX, DB_KEY, LEGACY_SESSION_AI_HISTORY_KEY, MAX_BACKUPS } from '@/data/keys';
 import { DbTooNewError } from '@/data/migrations';
 import { SCHEMA_VERSION, type Folder } from '@/data/schema';
 
@@ -387,5 +387,22 @@ describe('db-service replace and reset commands', () => {
       'Failed to clear API key during db/reset',
       expect.any(Error),
     );
+  });
+
+  it('removes legacy anexo:sessionAiHistory during initDb and db/reset', async () => {
+    storage.store.set(LEGACY_SESSION_AI_HISTORY_KEY, {
+      messages: [{ id: 't1', role: 'assistant', content: 'Secret response' }],
+    });
+
+    await initDb();
+    expect(storage.store.has(LEGACY_SESSION_AI_HISTORY_KEY)).toBe(false);
+    expect(mocks.storageLocal.remove).toHaveBeenCalledWith(LEGACY_SESSION_AI_HISTORY_KEY);
+
+    storage.store.set(LEGACY_SESSION_AI_HISTORY_KEY, {
+      messages: [{ id: 't2', role: 'assistant', content: 'Another response' }],
+    });
+    await dispatchCommand({ kind: 'db/reset' });
+    expect(storage.store.has(LEGACY_SESSION_AI_HISTORY_KEY)).toBe(false);
+    expect(mocks.storageLocal.remove).toHaveBeenCalledWith(LEGACY_SESSION_AI_HISTORY_KEY);
   });
 });

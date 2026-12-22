@@ -22,17 +22,8 @@ import { FollowupsPanel } from './FollowupsPanel';
 import { jumpToMessage } from './jump';
 import { MinimapPanel } from './MinimapPanel';
 import { NotesPanel } from './NotesPanel';
+import { takePendingJump } from './pending-jump';
 import { SideChatPanel } from './SideChatPanel';
-
-const PENDING_JUMP = 'anexo:pendingJump';
-
-interface PendingJump {
-  conversationId: string;
-  messageId?: string | null;
-  messageIndex: number;
-  preview: string;
-  role?: string | null;
-}
 
 type RailTab = UiSettings['railTab'];
 
@@ -61,25 +52,25 @@ export function RailApp({ host }: { host: HTMLElement }) {
 
   useEffect(() => {
     if (!detail.data || !conversationId) return;
-    const raw = sessionStorage.getItem(PENDING_JUMP);
-    if (!raw) return;
-    try {
-      const pending = JSON.parse(raw) as PendingJump;
-      if (pending.conversationId !== conversationId) return;
-      sessionStorage.removeItem(PENDING_JUMP);
-      const visibleCount = detail.data.messages.filter(
-        (message) => message.role === 'user' || message.role === 'assistant',
-      ).length;
-      void jumpToMessage({
-        messageId: pending.messageId ?? null,
-        index: pending.messageIndex,
-        total: visibleCount || pending.messageIndex + 1,
-        preview: pending.preview,
-        role: pending.role ?? null,
-      });
-    } catch {
-      sessionStorage.removeItem(PENDING_JUMP);
-    }
+    let active = true;
+    const visibleCount = detail.data.messages.filter(
+      (message) => message.role === 'user' || message.role === 'assistant',
+    ).length;
+    void takePendingJump(conversationId)
+      .then((pending) => {
+        if (!active || !pending) return;
+        void jumpToMessage({
+          messageId: pending.messageId ?? null,
+          index: pending.messageIndex,
+          total: visibleCount || pending.messageIndex + 1,
+          preview: pending.preview,
+          role: pending.role ?? null,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [detail.data, conversationId]);
   const availableTabs = TABS.filter((tab) => {
     if (tab.id === 'minimap') return settings.features.minimap;

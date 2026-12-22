@@ -3,7 +3,7 @@ import { log } from '@/platform/logger';
 import { clearApiKey } from '@/platform/secrets';
 import { applyCommand, type DbCommand } from './commands';
 import { createDefaultDb } from './defaults';
-import { BACKUP_PREFIX, DB_KEY, MAX_BACKUPS } from './keys';
+import { BACKUP_PREFIX, DB_KEY, LEGACY_SESSION_AI_HISTORY_KEY, MAX_BACKUPS } from './keys';
 import { DbTooNewError, normalizeDb } from './migrations';
 import { DbSchema, type AnexoDb } from './schema';
 
@@ -54,12 +54,21 @@ async function pruneBackups(): Promise<void> {
   if (excess.length > 0) await browser.storage.local.remove(excess);
 }
 
+async function removeLegacySessionAiHistory(): Promise<void> {
+  try {
+    await browser.storage.local.remove(LEGACY_SESSION_AI_HISTORY_KEY);
+  } catch (error) {
+    log.error('Failed to remove legacy Session AI history', error);
+  }
+}
+
 export async function initDb(): Promise<AnexoDb> {
   return enqueue(async () => {
     const { db, existed } = await readStored();
     if (!existed) {
       await browser.storage.local.set({ [DB_KEY]: db });
     }
+    await removeLegacySessionAiHistory();
     cached = db;
     return db;
   });
@@ -83,6 +92,7 @@ export async function dispatchCommand(command: DbCommand): Promise<AnexoDb> {
     await browser.storage.local.set({ [DB_KEY]: validated });
     cached = validated;
     if (command.kind === 'db/reset') {
+      await removeLegacySessionAiHistory();
       await clearApiKey().catch((error) => {
         log.error('Failed to clear API key during db/reset', error);
       });

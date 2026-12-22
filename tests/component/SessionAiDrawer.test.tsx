@@ -5,10 +5,13 @@ import { applyCommand, type DbCommand } from '@/data/commands';
 import { createDefaultDb } from '@/data/defaults';
 import type { AnexoDb } from '@/data/schema';
 import { useDbStore } from '@/stores/db-store';
+import { useSessionAiStore, type SessionAiTurn } from '@/stores/session-ai-store';
 
 const mocks = vi.hoisted(() => ({
   dispatch: vi.fn(),
-  history: { messages: [] as unknown[] },
+  storageLocalGet: vi.fn(async () => ({})),
+  storageLocalSet: vi.fn(async () => {}),
+  storageLocalRemove: vi.fn(async () => {}),
 }));
 
 vi.mock('@/stores/actions', () => ({
@@ -30,9 +33,9 @@ vi.mock('wxt/browser', () => ({
     },
     storage: {
       local: {
-        get: vi.fn(async () => ({ 'anexo:sessionAiHistory': mocks.history })),
-        set: vi.fn(async () => {}),
-        remove: vi.fn(async () => {}),
+        get: mocks.storageLocalGet,
+        set: mocks.storageLocalSet,
+        remove: mocks.storageLocalRemove,
       },
       session: {
         set: vi.fn(async () => {}),
@@ -68,7 +71,10 @@ function makeDb(): AnexoDb {
   return db;
 }
 
-function renderDrawer() {
+function renderDrawer(overrides?: {
+  onPatchConversation?: (id: string, patch: unknown) => Promise<void>;
+  onDeleteConversation?: (id: string) => Promise<void>;
+}) {
   return render(
     <SessionAiDrawer
       conversations={[
@@ -83,8 +89,8 @@ function renderDrawer() {
         },
       ]}
       scopeLabel="All chats"
-      onPatchConversation={vi.fn(async () => {})}
-      onDeleteConversation={vi.fn(async () => {})}
+      onPatchConversation={overrides?.onPatchConversation ?? vi.fn(async () => {})}
+      onDeleteConversation={overrides?.onDeleteConversation ?? vi.fn(async () => {})}
       onClose={vi.fn()}
     />,
   );
@@ -93,7 +99,11 @@ function renderDrawer() {
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   mocks.dispatch.mockReset();
-  mocks.history.messages = [];
+  mocks.storageLocalGet.mockClear();
+  mocks.storageLocalSet.mockClear();
+  mocks.storageLocalRemove.mockClear();
+  sessionStorage.clear();
+  useSessionAiStore.getState().clear();
   useDbStore.setState({ db: makeDb(), hydrated: true, error: null });
 });
 
@@ -103,20 +113,22 @@ afterEach(() => {
 
 describe('SessionAiDrawer applying turns', () => {
   it('disables other turns while one turn is applying', async () => {
-    mocks.history.messages = [
-      {
-        id: 'turn-a',
-        role: 'assistant',
-        content: 'Plan A',
-        actions: [{ type: 'create_folder', name: 'Alpha' }],
-      },
-      {
-        id: 'turn-b',
-        role: 'assistant',
-        content: 'Plan B',
-        actions: [{ type: 'create_folder', name: 'Beta' }],
-      },
-    ];
+    useSessionAiStore.setState({
+      messages: [
+        {
+          id: 'turn-a',
+          role: 'assistant',
+          content: 'Plan A',
+          actions: [{ type: 'create_folder', name: 'Alpha' }],
+        },
+        {
+          id: 'turn-b',
+          role: 'assistant',
+          content: 'Plan B',
+          actions: [{ type: 'create_folder', name: 'Beta' }],
+        },
+      ],
+    });
     let resolveFirst: ((db: AnexoDb) => void) | null = null;
     let calls = 0;
     mocks.dispatch.mockImplementation((command: DbCommand) => {
@@ -158,17 +170,19 @@ describe('SessionAiDrawer applying turns', () => {
   });
 
   it('undoes local actions without reverting later local changes', async () => {
-    mocks.history.messages = [
-      {
-        id: 'turn-local',
-        role: 'assistant',
-        content: 'Plan',
-        actions: [
-          { type: 'create_folder', name: 'Work' },
-          { type: 'move_conversations', conversationIds: ['c1'], folderName: 'Work' },
-        ],
-      },
-    ];
+    useSessionAiStore.setState({
+      messages: [
+        {
+          id: 'turn-local',
+          role: 'assistant',
+          content: 'Plan',
+          actions: [
+            { type: 'create_folder', name: 'Work' },
+            { type: 'move_conversations', conversationIds: ['c1'], folderName: 'Work' },
+          ],
+        },
+      ],
+    });
     mocks.dispatch.mockImplementation(async (command: DbCommand) => applyToStore(command));
 
     renderDrawer();
@@ -213,17 +227,19 @@ describe('SessionAiDrawer applying turns', () => {
   });
 
   it('does not restore folder metadata for a conversation deleted after applying', async () => {
-    mocks.history.messages = [
-      {
-        id: 'turn-delete',
-        role: 'assistant',
-        content: 'Plan',
-        actions: [
-          { type: 'create_folder', name: 'Work' },
-          { type: 'move_conversations', conversationIds: ['c1'], folderName: 'Work' },
-        ],
-      },
-    ];
+    useSessionAiStore.setState({
+      messages: [
+        {
+          id: 'turn-delete',
+          role: 'assistant',
+          content: 'Plan',
+          actions: [
+            { type: 'create_folder', name: 'Work' },
+            { type: 'move_conversations', conversationIds: ['c1'], folderName: 'Work' },
+          ],
+        },
+      ],
+    });
     mocks.dispatch.mockImplementation(async (command: DbCommand) => applyToStore(command));
 
     renderDrawer();
@@ -250,14 +266,16 @@ describe('SessionAiDrawer applying turns', () => {
   });
 
   it('undoes a folder rename when the stored timestamp differs from a replay', async () => {
-    mocks.history.messages = [
-      {
-        id: 'turn-rename',
-        role: 'assistant',
-        content: 'Plan',
-        actions: [{ type: 'rename_folder', folderId: 'f0', name: 'Renamed' }],
-      },
-    ];
+    useSessionAiStore.setState({
+      messages: [
+        {
+          id: 'turn-rename',
+          role: 'assistant',
+          content: 'Plan',
+          actions: [{ type: 'rename_folder', folderId: 'f0', name: 'Renamed' }],
+        },
+      ],
+    });
     mocks.dispatch.mockImplementation(async (command: DbCommand) => {
       const current = useDbStore.getState().db;
       const next = applyCommand(current, command);
@@ -284,5 +302,59 @@ describe('SessionAiDrawer applying turns', () => {
     });
 
     expect(useDbStore.getState().db.folders.f0!.name).toBe('Inbox');
+  });
+
+  it('keeps prompts strictly in memory and writes zero keys to browser.storage.local or sessionStorage', async () => {
+    const sessionSetSpy = vi.spyOn(Storage.prototype, 'setItem');
+    renderDrawer();
+
+    const textarea = screen.getByRole('textbox');
+    fireEvent.change(textarea, { target: { value: 'Organize my work chats' } });
+    fireEvent.submit(textarea.closest('form')!);
+
+    expect(await screen.findByText('Organize my work chats')).toBeInTheDocument();
+    expect(mocks.storageLocalGet).not.toHaveBeenCalled();
+    expect(mocks.storageLocalSet).not.toHaveBeenCalled();
+    expect(mocks.storageLocalRemove).not.toHaveBeenCalled();
+    expect(sessionSetSpy).not.toHaveBeenCalled();
+    expect(sessionStorage.length).toBe(0);
+    sessionSetSpy.mockRestore();
+  });
+
+  it('ignores malformed SessionAction items via SessionActionSchema before executing mutations', async () => {
+    const onPatch = vi.fn(async () => {});
+    const onDelete = vi.fn(async () => {});
+    useSessionAiStore.setState({
+      messages: [
+        {
+          id: 'turn-malformed',
+          role: 'assistant',
+          content: 'Mixed plan',
+          actions: [
+            { type: 'delete_conversations', conversationIds: [] },
+            { type: 'rename_conversation', conversationId: '', title: 'Bad' },
+            { type: 'create_folder', name: 'Valid Folder' },
+          ] as unknown as SessionAiTurn['actions'],
+        },
+      ],
+    });
+    mocks.dispatch.mockImplementation(async (command: DbCommand) => applyToStore(command));
+
+    renderDrawer({ onPatchConversation: onPatch, onDeleteConversation: onDelete });
+    expect(await screen.findByText('Mixed plan')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apply selected (1)' }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onPatch).not.toHaveBeenCalled();
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(
+      Object.values(useDbStore.getState().db.folders).some(
+        (folder) => folder.name === 'Valid Folder',
+      ),
+    ).toBe(true);
   });
 });
