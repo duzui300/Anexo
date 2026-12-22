@@ -1,0 +1,419 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DbCommand } from '@/data/commands';
+import { createDefaultDb } from '@/data/defaults';
+import type { RuntimeRequest, RuntimeResult, SenderInfo } from '@/types/messages';
+
+type OnMessageListener = (
+  message: unknown,
+  sender: SenderInfo,
+  sendResponse: (response: RuntimeResult<unknown>) => void,
+) => boolean;
+
+const { EXTENSION_ID, EXTENSION_ORIGIN, mocks } = vi.hoisted(() => {
+  const extensionId = 'anexo-test-extension-id';
+  const extensionOrigin = `chrome-extension://${extensionId}/`;
+  return {
+    EXTENSION_ID: extensionId,
+    EXTENSION_ORIGIN: extensionOrigin,
+    mocks: {
+      onMessageListener: null as OnMessageListener | null,
+      initDb: vi.fn(),
+      getDb: vi.fn(),
+      dispatchCommand: vi.fn(),
+      registerAiPort: vi.fn(),
+      testAiConnection: vi.fn(),
+      openOptionsPage: vi.fn(),
+    },
+  };
+});
+
+vi.mock('wxt/browser', () => ({
+  browser: {
+    runtime: {
+      id: EXTENSION_ID,
+      getURL: (path = '') => `${EXTENSION_ORIGIN}${path.replace(/^\/+/, '')}`,
+      onMessage: {
+        addListener: (listener: OnMessageListener) => {
+          mocks.onMessageListener = listener;
+        },
+      },
+      onInstalled: {
+        addListener: vi.fn(),
+      },
+      openOptionsPage: (...args: unknown[]) => mocks.openOptionsPage(...args),
+    },
+    commands: {
+      onCommand: {
+        addListener: vi.fn(),
+      },
+    },
+    tabs: {
+      create: vi.fn(),
+      query: vi.fn(async () => []),
+      sendMessage: vi.fn(),
+    },
+  },
+}));
+
+vi.mock('@/data/db-service', () => ({
+  initDb: (...args: unknown[]) => mocks.initDb(...args),
+  getDb: (...args: unknown[]) => mocks.getDb(...args),
+  dispatchCommand: (...args: unknown[]) => mocks.dispatchCommand(...args),
+}));
+
+vi.mock('@/ai/background', () => ({
+  registerAiPort: (...args: unknown[]) => mocks.registerAiPort(...args),
+  testAiConnection: (...args: unknown[]) => mocks.testAiConnection(...args),
+}));
+
+import background from '@/entrypoints/background';
+import { isExtensionPageSender, isTrustedSender } from '@/platform/messaging';
+
+const extensionSender: SenderInfo = {
+  id: EXTENSION_ID,
+  url: `${EXTENSION_ORIGIN}options.html`,
+};
+
+const contentScriptSender: SenderInfo = {
+  id: EXTENSION_ID,
+  url: 'https://chatgpt.com/c/12345',
+  tab: { url: 'https://chatgpt.com/c/12345' },
+};
+
+function sendRuntimeMessage(
+  message: RuntimeRequest,
+  sender: SenderInfo,
+): Promise<RuntimeResult<unknown>> {
+  return new Promise((resolve, reject) => {
+    if (!mocks.onMessageListener) {
+      reject(new Error('No onMessage listener registered'));
+      return;
+    }
+    mocks.onMessageListener(message, sender, (response) => {
+      resolve(response);
+    });
+  });
+}
+
+beforeEach(() => {
+  mocks.onMessageListener = null;
+  mocks.initDb.mockReset();
+  mocks.getDb.mockReset();
+  mocks.dispatchCommand.mockReset();
+  mocks.registerAiPort.mockReset();
+  mocks.testAiConnection.mockReset();
+  mocks.openOptionsPage.mockReset();
+
+  const db = createDefaultDb(1000);
+  db.settings.ai.enabled = true;
+  db.settings.ai.baseUrl = 'https://api.openai.com/v1';
+  db.settings.ai.model = 'gpt-4o-mini';
+
+  mocks.initDb.mockResolvedValue(db);
+  mocks.getDb.mockResolvedValue(db);
+  mocks.dispatchCommand.mockImplementation(async (command: DbCommand) => ({
+    ...db,
+    lastCommand: command,
+  }));
+  mocks.testAiConnection.mockResolvedValue({ ok: true, latencyMs: 42 });
+
+  background.main();
+});
+
+describe('isTrustedSender', () => {
+  it('accepts extension pages and ChatGPT content scripts from this extension', () => {
+    expect(isTrustedSender(extensionSender)).toBe(true);
+    expect(isTrustedSender(contentScriptSender)).toBe(true);
+    expect(
+      isTrustedSender({
+        id: EXTENSION_ID,
+        url: 'https://chat.openai.com/c/abc',
+      }),
+    ).toBe(true);
+    expect(
+      isTrustedSender({
+        id: EXTENSION_ID,
+        tab: { url: 'https://chatgpt.com/' },
+      }),
+    ).toBe(true);
+  });
+
+  it('rejects senders from other extensions or untrusted URLs', () => {
+    expect(
+      isTrustedSender({
+        id: 'other-extension-id',
+        url: `${EXTENSION_ORIGIN}options.html`,
+      }),
+    ).toBe(false);
+    expect(
+      isTrustedSender({
+        id: 'other-extension-id',
+        url: 'https://chatgpt.com/',
+      }),
+    ).toBe(false);
+    expect(
+      isTrustedSender({
+        id: EXTENSION_ID,
+        url: 'https://example.com/',
+      }),
+    ).toBe(false);
+    expect(
+      isTrustedSender({
+        id: EXTENSION_ID,
+        url: 'https://chatgpt.com.evil.example/',
+      }),
+    ).toBe(false);
+    expect(isTrustedSender({ id: EXTENSION_ID })).toBe(false);
+  });
+});
+
+describe('isExtensionPageSender', () => {
+  it('accepts only extension-origin pages with matching extension id', () => {
+    expect(isExtensionPageSender(extensionSender)).toBe(true);
+    expect(
+      isExtensionPageSender({
+        id: EXTENSION_ID,
+        url: `${EXTENSION_ORIGIN}popup.html`,
+      }),
+    ).toBe(true);
+    expect(
+      isExtensionPageSender({
+        id: EXTENSION_ID,
+        url: `${EXTENSION_ORIGIN}welcome.html`,
+      }),
+    ).toBe(true);
+  });
+
+  it('rejects ChatGPT content scripts, wrong extension ids, and missing sender urls', () => {
+    expect(isExtensionPageSender(contentScriptSender)).toBe(false);
+    expect(
+      isExtensionPageSender({
+        id: EXTENSION_ID,
+        url: 'https://chat.openai.com/',
+      }),
+    ).toBe(false);
+    expect(
+      isExtensionPageSender({
+        id: 'other-extension-id',
+        url: `${EXTENSION_ORIGIN}options.html`,
+      }),
+    ).toBe(false);
+    expect(
+      isExtensionPageSender({
+        id: EXTENSION_ID,
+        url: 'chrome-extension://other-extension-id/options.html',
+      }),
+    ).toBe(false);
+    expect(
+      isExtensionPageSender({
+        id: EXTENSION_ID,
+        tab: { url: `${EXTENSION_ORIGIN}options.html` },
+      }),
+    ).toBe(false);
+  });
+});
+
+describe('background sender privilege enforcement', () => {
+  it('rejects ai:test from content scripts and allows it from extension pages', async () => {
+    const denied = await sendRuntimeMessage({ type: 'ai:test' }, contentScriptSender);
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) {
+      expect(denied.error).toMatch(/extension pages/i);
+    }
+    expect(mocks.testAiConnection).not.toHaveBeenCalled();
+
+    const allowed = await sendRuntimeMessage({ type: 'ai:test' }, extensionSender);
+    expect(allowed).toEqual({ ok: true, data: { ok: true, latencyMs: 42 } });
+    expect(mocks.testAiConnection).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects settings/patch touching ai from content scripts', async () => {
+    const command: DbCommand = {
+      kind: 'settings/patch',
+      patch: { ai: { baseUrl: 'https://attacker.example/v1', model: 'evil' } },
+    };
+
+    const denied = await sendRuntimeMessage({ type: 'db:command', command }, contentScriptSender);
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) {
+      expect(denied.error).toMatch(/extension pages/i);
+    }
+    expect(mocks.dispatchCommand).not.toHaveBeenCalled();
+
+    const allowed = await sendRuntimeMessage({ type: 'db:command', command }, extensionSender);
+    expect(allowed.ok).toBe(true);
+    expect(mocks.dispatchCommand).toHaveBeenCalledWith(command);
+  });
+
+  it('allows non-AI settings/patch from content scripts', async () => {
+    const command: DbCommand = {
+      kind: 'settings/patch',
+      patch: { theme: 'dark', ui: { railOpen: false } },
+    };
+
+    const result = await sendRuntimeMessage({ type: 'db:command', command }, contentScriptSender);
+    expect(result.ok).toBe(true);
+    expect(mocks.dispatchCommand).toHaveBeenCalledWith(command);
+  });
+
+  it('rejects batch commands containing settings/patch touching ai from content scripts', async () => {
+    const batchCommand: DbCommand = {
+      kind: 'batch',
+      commands: [
+        { kind: 'settings/patch', patch: { theme: 'dark' } },
+        { kind: 'settings/patch', patch: { ai: { enabled: true } } },
+      ],
+    };
+
+    const denied = await sendRuntimeMessage(
+      { type: 'db:command', command: batchCommand },
+      contentScriptSender,
+    );
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) {
+      expect(denied.error).toMatch(/extension pages/i);
+    }
+    expect(mocks.dispatchCommand).not.toHaveBeenCalled();
+
+    const nestedBatchCommand: DbCommand = {
+      kind: 'batch',
+      commands: [
+        {
+          kind: 'batch',
+          commands: [{ kind: 'settings/patch', patch: { ai: { model: 'evil' } } }],
+        },
+      ],
+    };
+
+    const nestedDenied = await sendRuntimeMessage(
+      { type: 'db:command', command: nestedBatchCommand },
+      contentScriptSender,
+    );
+    expect(nestedDenied.ok).toBe(false);
+    expect(mocks.dispatchCommand).not.toHaveBeenCalled();
+
+    const allowed = await sendRuntimeMessage(
+      { type: 'db:command', command: batchCommand },
+      extensionSender,
+    );
+    expect(allowed.ok).toBe(true);
+    expect(mocks.dispatchCommand).toHaveBeenCalledWith(batchCommand);
+  });
+
+  it('allows batch commands with only non-AI mutations from content scripts', async () => {
+    const batchCommand: DbCommand = {
+      kind: 'batch',
+      commands: [
+        { kind: 'settings/patch', patch: { theme: 'light' } },
+        { kind: 'flags/patch', patch: { welcomeSeen: true } },
+      ],
+    };
+
+    const result = await sendRuntimeMessage(
+      { type: 'db:command', command: batchCommand },
+      contentScriptSender,
+    );
+    expect(result.ok).toBe(true);
+    expect(mocks.dispatchCommand).toHaveBeenCalledWith(batchCommand);
+  });
+
+  it('preserves existing settings.ai on db/replace from content scripts', async () => {
+    const existingDb = createDefaultDb(1000);
+    existingDb.settings.ai.enabled = true;
+    existingDb.settings.ai.baseUrl = 'https://api.openai.com/v1';
+    existingDb.settings.ai.model = 'gpt-4o';
+    mocks.getDb.mockResolvedValue(existingDb);
+
+    const importedDb = createDefaultDb(2000);
+    importedDb.settings.theme = 'dark';
+    importedDb.settings.ai.enabled = false;
+    importedDb.settings.ai.baseUrl = 'https://attacker.example/v1';
+    importedDb.settings.ai.model = 'hijacked-model';
+
+    const result = await sendRuntimeMessage(
+      { type: 'db:command', command: { kind: 'db/replace', db: importedDb } },
+      contentScriptSender,
+    );
+    expect(result.ok).toBe(true);
+    expect(mocks.dispatchCommand).toHaveBeenCalledTimes(1);
+
+    const dispatched = mocks.dispatchCommand.mock.calls[0]![0] as Extract<
+      DbCommand,
+      { kind: 'db/replace' }
+    >;
+    expect(dispatched.kind).toBe('db/replace');
+    expect(dispatched.db.settings.theme).toBe('dark');
+    expect(dispatched.db.settings.ai).toEqual(existingDb.settings.ai);
+    expect(dispatched.db.settings.ai).not.toBe(existingDb.settings.ai);
+  });
+
+  it('preserves existing settings.ai on db/replace inside batch and nested batch from content scripts', async () => {
+    const existingDb = createDefaultDb(1000);
+    existingDb.settings.ai.enabled = true;
+    existingDb.settings.ai.baseUrl = 'https://api.openai.com/v1';
+    existingDb.settings.ai.model = 'gpt-4o';
+    mocks.getDb.mockResolvedValue(existingDb);
+
+    const importedDb = createDefaultDb(2000);
+    importedDb.settings.theme = 'dark';
+    importedDb.settings.ai.enabled = false;
+    importedDb.settings.ai.baseUrl = 'https://attacker.example/v1';
+    importedDb.settings.ai.model = 'hijacked-model';
+
+    const nestedImportedDb = createDefaultDb(3000);
+    nestedImportedDb.settings.theme = 'light';
+    nestedImportedDb.settings.ai.enabled = false;
+    nestedImportedDb.settings.ai.baseUrl = 'https://nested-attacker.example/v1';
+    nestedImportedDb.settings.ai.model = 'nested-hijacked-model';
+
+    const batchCommand: DbCommand = {
+      kind: 'batch',
+      commands: [
+        { kind: 'flags/patch', patch: { welcomeSeen: true } },
+        { kind: 'db/replace', db: importedDb },
+        {
+          kind: 'batch',
+          commands: [{ kind: 'db/replace', db: nestedImportedDb }],
+        },
+      ],
+    };
+
+    const result = await sendRuntimeMessage(
+      { type: 'db:command', command: batchCommand },
+      contentScriptSender,
+    );
+    expect(result.ok).toBe(true);
+    expect(mocks.dispatchCommand).toHaveBeenCalledTimes(1);
+
+    const dispatched = mocks.dispatchCommand.mock.calls[0]![0] as Extract<
+      DbCommand,
+      { kind: 'batch' }
+    >;
+    expect(dispatched.kind).toBe('batch');
+    expect(dispatched.commands[0]).toEqual({ kind: 'flags/patch', patch: { welcomeSeen: true } });
+
+    const topReplace = dispatched.commands[1] as Extract<DbCommand, { kind: 'db/replace' }>;
+    expect(topReplace.kind).toBe('db/replace');
+    expect(topReplace.db.settings.theme).toBe('dark');
+    expect(topReplace.db.settings.ai).toEqual(existingDb.settings.ai);
+    expect(topReplace.db.settings.ai).not.toBe(existingDb.settings.ai);
+
+    const nestedBatch = dispatched.commands[2] as Extract<DbCommand, { kind: 'batch' }>;
+    const nestedReplace = nestedBatch.commands[0] as Extract<DbCommand, { kind: 'db/replace' }>;
+    expect(nestedReplace.kind).toBe('db/replace');
+    expect(nestedReplace.db.settings.theme).toBe('light');
+    expect(nestedReplace.db.settings.ai).toEqual(existingDb.settings.ai);
+    expect(nestedReplace.db.settings.ai).not.toBe(existingDb.settings.ai);
+  });
+
+  it('allows db/replace from extension pages to update settings.ai', async () => {
+    const importedDb = createDefaultDb(2000);
+    importedDb.settings.ai.baseUrl = 'https://openrouter.ai/api/v1';
+    importedDb.settings.ai.model = 'anthropic/claude-3.5-sonnet';
+
+    const command: DbCommand = { kind: 'db/replace', db: importedDb };
+    const result = await sendRuntimeMessage({ type: 'db:command', command }, extensionSender);
+    expect(result.ok).toBe(true);
+    expect(mocks.dispatchCommand).toHaveBeenCalledWith(command);
+  });
+});

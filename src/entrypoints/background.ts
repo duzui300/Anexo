@@ -1,9 +1,53 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { registerAiPort, testAiConnection } from '@/ai/background';
+import type { DbCommand } from '@/data/commands';
 import { dispatchCommand, getDb, initDb } from '@/data/db-service';
+import type { Settings } from '@/data/schema';
 import { log } from '@/platform/logger';
-import { registerRequestHandler } from '@/platform/messaging';
+import { isExtensionPageSender, registerRequestHandler } from '@/platform/messaging';
+
+function touchesAiSettings(command: DbCommand): boolean {
+  if (command.kind === 'settings/patch') {
+    return command.patch != null && command.patch.ai !== undefined;
+  }
+  if (command.kind === 'batch') {
+    return command.commands.some(touchesAiSettings);
+  }
+  return false;
+}
+
+function containsDbReplace(command: DbCommand): boolean {
+  if (command.kind === 'db/replace') {
+    return true;
+  }
+  if (command.kind === 'batch') {
+    return command.commands.some(containsDbReplace);
+  }
+  return false;
+}
+
+function preserveAiSettings(command: DbCommand, aiSettings: Settings['ai']): DbCommand {
+  if (command.kind === 'db/replace') {
+    return {
+      kind: 'db/replace',
+      db: {
+        ...command.db,
+        settings: {
+          ...command.db.settings,
+          ai: structuredClone(aiSettings),
+        },
+      },
+    };
+  }
+  if (command.kind === 'batch') {
+    return {
+      kind: 'batch',
+      commands: command.commands.map((item) => preserveAiSettings(item, aiSettings)),
+    };
+  }
+  return command;
+}
 
 export default defineBackground(() => {
   void initDb().catch((error) => log.error('Failed to initialize Anexo data', error));
@@ -21,13 +65,26 @@ export default defineBackground(() => {
     }
   });
 
-  registerRequestHandler(async (message) => {
+  registerRequestHandler(async (message, sender) => {
     switch (message.type) {
       case 'db:snapshot':
         return getDb();
-      case 'db:command':
+      case 'db:command': {
+        if (!isExtensionPageSender(sender)) {
+          if (touchesAiSettings(message.command)) {
+            throw new Error('AI settings can only be modified from extension pages');
+          }
+          if (containsDbReplace(message.command)) {
+            const current = await getDb();
+            return dispatchCommand(preserveAiSettings(message.command, current.settings.ai));
+          }
+        }
         return dispatchCommand(message.command);
+      }
       case 'ai:test':
+        if (!isExtensionPageSender(sender)) {
+          throw new Error('AI connection tests are only allowed from extension pages');
+        }
         return testAiConnection();
       case 'ui:openOptions':
         await browser.runtime.openOptionsPage();
