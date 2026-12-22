@@ -14,6 +14,7 @@ import { RailApp } from './rail/App';
 import { SidebarApp } from './sidebar/App';
 import { applyTheme, createSurface } from './surface-host';
 import { observeTheme, resolveTheme } from './theme';
+import { TurnDecorations } from './turn-decorations';
 
 let booted = false;
 
@@ -70,6 +71,7 @@ export async function boot(ctx?: BootContext): Promise<void> {
     overlay.reactRoot.render(
       <QueryClientProvider client={conversationQueryClient}>
         <OverlayApp />
+        <TurnDecorations />
       </QueryClientProvider>,
     );
 
