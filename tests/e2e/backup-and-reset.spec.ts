@@ -41,18 +41,18 @@ test('exports JSON backup, performs two-step factory reset, and imports backup',
     Object.values(parsedBackup.db?.folders ?? {}).some((f) => f.name === 'Backup Folder'),
   ).toBe(true);
 
-  // 2. Two-step factory reset: first click asks for confirmation, Cancel aborts.
-  await command.getByRole('button', { name: 'Clear all data' }).click();
+  // 2. Two-step workspace reset: first click asks for confirmation, Cancel aborts.
+  await command.getByRole('button', { name: 'Clear workspace data' }).click();
   const confirmResetButton = command.getByRole('button', { name: 'Confirm', exact: true });
   const cancelResetButton = command.getByRole('button', { name: 'Cancel', exact: true });
   await expect(confirmResetButton).toBeVisible();
   await cancelResetButton.click();
-  await expect(command.getByRole('button', { name: 'Clear all data' })).toBeVisible();
+  await expect(command.getByRole('button', { name: 'Clear workspace data' })).toBeVisible();
 
   // Confirm reset on second attempt.
-  await command.getByRole('button', { name: 'Clear all data' }).click();
+  await command.getByRole('button', { name: 'Clear workspace data' }).click();
   await confirmResetButton.click();
-  await expect(command.getByRole('button', { name: 'Clear all data' })).toBeVisible();
+  await expect(command.getByRole('button', { name: 'Clear workspace data' })).toBeVisible();
 
   // Verify the folder was cleared.
   await closeCommandCenter(page);

@@ -115,4 +115,61 @@ describe('BackupList', () => {
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(onRestore).toHaveBeenCalledWith('anexo:backup:1700000000000');
   });
+
+  it('supports deleting single backups (including invalid ones) and clearing all backups with inline confirmation', async () => {
+    const user = userEvent.setup();
+    const onRestore = vi.fn(async () => {});
+    const onDelete = vi.fn(async () => {});
+    const onClearAll = vi.fn(async () => {});
+    const backups: BackupSummary[] = [
+      {
+        key: 'anexo:backup:1700000002000',
+        timestamp: 1_700_000_002_000,
+        folders: 0,
+        bookmarks: 0,
+        notes: 0,
+        prompts: 0,
+        valid: false,
+      },
+      {
+        key: 'anexo:backup:1700000001000',
+        timestamp: 1_700_000_001_000,
+        folders: 1,
+        bookmarks: 0,
+        notes: 0,
+        prompts: 0,
+        valid: true,
+      },
+    ];
+
+    render(
+      <BackupList
+        backups={backups}
+        restoringKey={null}
+        onRestore={onRestore}
+        onDelete={onDelete}
+        onClearAll={onClearAll}
+      />,
+    );
+
+    const restoreButtons = screen.getAllByRole('button', { name: 'Restore' });
+    expect(restoreButtons[0]).toBeDisabled();
+
+    const deleteButtons = screen.getAllByRole('button', { name: 'Delete' });
+    expect(deleteButtons[0]).toBeEnabled();
+
+    await user.click(deleteButtons[0]!);
+    expect(onDelete).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(onDelete).toHaveBeenCalledWith('anexo:backup:1700000002000');
+
+    await user.click(screen.getByRole('button', { name: 'Clear all backups' }));
+    expect(onClearAll).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClearAll).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Clear all backups' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(onClearAll).toHaveBeenCalledTimes(1);
+  });
 });

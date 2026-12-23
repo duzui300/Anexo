@@ -6,6 +6,8 @@ export type RuntimeRequest =
   | { type: 'db:command'; command: DbCommand }
   | { type: 'db:backups:list' }
   | { type: 'db:backups:restore'; key: string }
+  | { type: 'db:backups:delete'; key: string }
+  | { type: 'db:backups:clear' }
   | { type: 'ui:openCommandCenter' }
   | { type: 'ui:openOptions' }
   | { type: 'ai:test' }

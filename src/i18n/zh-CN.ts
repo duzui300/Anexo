@@ -239,10 +239,14 @@ export const zhCN: Record<MessageKey, string> = {
   'settings.promptOptimizer': '提示词优化',
   'settings.promptOptimizerDesc': '启用 BYOK 提示词优化器。',
   'settings.data': '数据',
-  'settings.dataDesc': 'Anexo 将所有内容保存在本机。清除数据前建议先导出备份。',
+  'settings.dataDesc':
+    'Anexo 将所有内容保存在本机。在这里清除工作区数据只会重置文件夹、书签、笔记、提示词和非 AI 设置，并保留你的 AI 服务商配置和 API 密钥。如需完全重置，请前往设置页。',
   'settings.exportData': '导出数据',
   'settings.importData': '导入数据',
   'settings.resetData': '清除所有数据',
+  'settings.resetWorkspace': '清除工作区数据',
+  'settings.resetWorkspaceConfirm':
+    '仅清除工作区数据和非 AI 设置（会先自动保存一份备份）。AI 设置与 API 密钥将保持不变，如需完全重置请前往设置页。',
   'settings.storage': '存储',
   'settings.ai': 'AI 服务商',
   'settings.aiDesc': '使用你自己的 OpenAI-compatible 接口，在设置页中配置。',
@@ -379,7 +383,10 @@ export const zhCN: Record<MessageKey, string> = {
   'options.saved': '已保存',
   'options.test': '测试连接',
   'options.dataTitle': '数据',
-  'options.dataDesc': '所有内容都通过 chrome.storage 保存在本地。清除数据前请先导出备份。',
+  'options.dataDesc':
+    '所有内容都通过 chrome.storage 保存在本地。清除所有数据还会删除自动备份、AI 设置、已保存的 API 密钥和可选站点权限，若未手动导出 JSON 备份将无法撤销。',
+  'options.resetConfirm':
+    '此操作会永久删除所有工作区数据、AI 设置、API 密钥、站点权限和自动备份，若未手动导出 JSON 备份将无法撤销。',
   'options.aboutTitle': '关于',
   'options.aboutDesc': 'Anexo 使用 MIT 许可证，与 OpenAI 无关联。',
   'options.version': '版本',
@@ -495,10 +502,15 @@ export const zhCN: Record<MessageKey, string> = {
   'dataTransfer.confirmReplace': '替换全部数据',
   'dataTransfer.importing': '正在导入…',
   'dataTransfer.backupsTitle': '自动备份',
-  'dataTransfer.backupsDesc': 'Anexo 会在导入、恢复和重置前自动保留最多 3 份快照。',
+  'dataTransfer.backupsDesc':
+    'Anexo 会在导入、恢复和重置工作区前自动保留最多 3 份快照。备份中不包含 AI 设置。',
   'dataTransfer.backupsEmpty': '还没有自动备份。',
   'dataTransfer.backupRestore': '恢复',
   'dataTransfer.backupRestoring': '正在恢复…',
+  'dataTransfer.backupDelete': '删除',
+  'dataTransfer.backupDeleting': '正在删除…',
+  'dataTransfer.backupsClearAll': '清除所有备份',
+  'dataTransfer.backupsClearing': '正在清除…',
   'dataTransfer.backupInvalid': '无法读取的备份',
   'dataTransfer.backupCounts':
     '{folders} 个文件夹 · {bookmarks} 个书签 · {notes} 条笔记 · {prompts} 条提示词',

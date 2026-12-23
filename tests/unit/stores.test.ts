@@ -82,7 +82,7 @@ describe('stores/actions', () => {
     expect(useDbStore.getState().hydrated).toBe(true);
   });
 
-  it('resetData dispatches db/reset and commits to db-store', async () => {
+  it('resetData dispatches db/resetWorkspace and commits to db-store', async () => {
     const resetDb = createDefaultDb(5_000);
     resetDb.revision = 5;
     mocks.dispatchDbCommand.mockResolvedValue(resetDb);
@@ -90,7 +90,7 @@ describe('stores/actions', () => {
     await resetData();
 
     expect(mocks.dispatchDbCommand).toHaveBeenCalledTimes(1);
-    expect(mocks.dispatchDbCommand).toHaveBeenCalledWith({ kind: 'db/reset' });
+    expect(mocks.dispatchDbCommand).toHaveBeenCalledWith({ kind: 'db/resetWorkspace' });
     expect(useDbStore.getState().db).toBe(resetDb);
     expect(useDbStore.getState().hydrated).toBe(true);
   });
