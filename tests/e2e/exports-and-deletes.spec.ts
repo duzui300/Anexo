@@ -59,6 +59,97 @@ test('selects multiple conversations for bulk actions', async ({ openChatGptPage
   await page.close();
 });
 
+test('exports single and bulk conversations as PDF via hidden print iframe', async ({
+  extensionContext,
+  extensionId,
+  openChatGptPage,
+}) => {
+  const page = await openChatGptPage();
+  const sidebar = page.locator('#anexo-sidebar-host');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(2, { timeout: 20_000 });
+
+  // Stub iframe.contentWindow.print inside the extension content script's isolated world
+  // via CDP so printHtmlDocument invokes our spy and never triggers a native OS print dialog.
+  const cdp = await extensionContext.newCDPSession(page);
+  let extensionContextId: number | null = null;
+  cdp.on('Runtime.executionContextCreated', ({ context }) => {
+    if (extensionContextId === null && context.origin === `chrome-extension://${extensionId}`) {
+      extensionContextId = context.id;
+    }
+  });
+  await cdp.send('Runtime.enable');
+  await expect.poll(() => extensionContextId).not.toBeNull();
+
+  await cdp.send('Runtime.evaluate', {
+    contextId: extensionContextId!,
+    expression: `(() => {
+      const records = [];
+      globalThis.__anexoPrintCalls = records;
+      document.addEventListener(
+        'load',
+        (event) => {
+          const target = event.target;
+          if (!(target instanceof HTMLIFrameElement)) return;
+          if (target.getAttribute('aria-hidden') !== 'true') return;
+          const win = target.contentWindow;
+          if (!win) return;
+          const entry = { html: target.srcdoc, printed: false };
+          records.push(entry);
+          Object.defineProperty(win, 'print', {
+            configurable: true,
+            value: () => {
+              entry.printed = true;
+              win.dispatchEvent(new Event('afterprint'));
+            },
+          });
+        },
+        true,
+      );
+    })()`,
+  });
+
+  const readPrintCalls = async (): Promise<Array<{ html: string; printed: boolean }>> => {
+    const result = await cdp.send('Runtime.evaluate', {
+      contextId: extensionContextId!,
+      expression: 'globalThis.__anexoPrintCalls ?? []',
+      returnByValue: true,
+    });
+    return (result.result.value as Array<{ html: string; printed: boolean }>) ?? [];
+  };
+
+  // 1. Single conversation Export PDF from the row menu.
+  const firstRow = sidebar
+    .locator('.ax-conv-row')
+    .filter({ hasText: 'Designing a local-first bookmark system' });
+  await firstRow.hover();
+  await firstRow.locator('.ax-conv-row__menu-btn').click();
+  await sidebar.locator('.ax-conv-menu button').filter({ hasText: 'Export PDF' }).click();
+
+  await expect.poll(async () => (await readPrintCalls()).length).toBe(1);
+  const [singleCall] = await readPrintCalls();
+  expect(singleCall?.printed).toBe(true);
+  expect(singleCall?.html).toContain('Designing a local-first bookmark system');
+  expect(singleCall?.html).toContain('How should I design bookmarks that survive DOM changes?');
+  await expect(page.locator('iframe[aria-hidden="true"]')).toHaveCount(0);
+
+  // 2. Bulk Export PDF for both selected conversations.
+  await sidebar.locator('button[title="Select"]').click();
+  await sidebar.locator('.ax-conv-check input').nth(0).check();
+  await sidebar.locator('.ax-conv-check input').nth(1).check();
+  await sidebar.locator('.ax-bulk-bar').getByRole('button', { name: 'Export PDF' }).click();
+
+  await expect.poll(async () => (await readPrintCalls()).length).toBe(2);
+  const callsAfterBulk = await readPrintCalls();
+  const bulkCall = callsAfterBulk[1];
+  expect(bulkCall?.printed).toBe(true);
+  expect(bulkCall?.html).toContain('Designing a local-first bookmark system');
+  expect(bulkCall?.html).toContain('Chrome MV3 service worker notes');
+  await expect(page.locator('iframe[aria-hidden="true"]')).toHaveCount(0);
+
+  await cdp.detach();
+  await page.close();
+});
+
 test('deletes conversations on ChatGPT as well as locally', async ({
   openChatGptPage,
   chatGptMock,

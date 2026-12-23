@@ -276,3 +276,91 @@ test('opens the session board from quick switch', async ({ openChatGptPage }) =>
   await expect(board).toBeHidden();
   await page.close();
 });
+
+test('filters native ChatGPT Projects in the sidebar and session board', async ({
+  openChatGptPage,
+}) => {
+  const page = await openChatGptPage();
+  const sidebar = page.locator('#anexo-sidebar-host');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(2, { timeout: 20_000 });
+
+  // Sidebar project filter strip and project badges on matching conversations.
+  const projectsStrip = sidebar.locator('.ax-projects-strip');
+  await expect(projectsStrip).toBeVisible();
+  const allChip = projectsStrip.locator('.ax-project-chip').filter({ hasText: /^All$/ });
+  const researchChip = projectsStrip.locator('.ax-project-chip').filter({
+    hasText: 'Research Hub',
+  });
+  const releaseChip = projectsStrip.locator('.ax-project-chip').filter({
+    hasText: 'Release Ops',
+  });
+  await expect(allChip).toHaveAttribute('aria-pressed', 'true');
+  await expect(researchChip).toBeVisible();
+  await expect(releaseChip).toBeVisible();
+
+  const bookmarkRow = sidebar
+    .locator('.ax-conv-row')
+    .filter({ hasText: 'Designing a local-first bookmark system' });
+  const mv3Row = sidebar
+    .locator('.ax-conv-row')
+    .filter({ hasText: 'Chrome MV3 service worker notes' });
+  await expect(bookmarkRow.locator('.ax-project-badge')).toHaveText('Research Hub');
+  await expect(mv3Row.locator('.ax-project-badge')).toHaveCount(0);
+
+  await researchChip.click();
+  await expect(researchChip).toHaveAttribute('aria-pressed', 'true');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(1);
+  await expect(sidebar.locator('.ax-conv-row__link').first()).toContainText(
+    'Designing a local-first bookmark system',
+  );
+
+  await releaseChip.click();
+  await expect(releaseChip).toHaveAttribute('aria-pressed', 'true');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(0);
+  await expect(sidebar.getByText('No conversations yet.')).toBeVisible();
+
+  await allChip.click();
+  await expect(allChip).toHaveAttribute('aria-pressed', 'true');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(2);
+
+  // Session Board rail projects section, card badge, and project filtering.
+  await sidebar.getByRole('button', { name: 'Open session board' }).click();
+  const board = page.locator('#anexo-overlay-host .ax-board');
+  await expect(board).toBeVisible();
+  await expect(board.locator('.ax-board-card')).toHaveCount(2);
+
+  const boardProjects = board.locator('.ax-board-rail__projects');
+  await expect(boardProjects).toBeVisible();
+  const boardResearchRow = boardProjects.locator('.ax-board-rail__project', {
+    hasText: 'Research Hub',
+  });
+  const boardReleaseRow = boardProjects.locator('.ax-board-rail__project', {
+    hasText: 'Release Ops',
+  });
+  await expect(boardResearchRow.locator('.ax-row-badge')).toHaveText('1');
+  await expect(boardReleaseRow.locator('.ax-row-badge')).toHaveCount(0);
+
+  const boardBookmarkCard = board
+    .locator('.ax-board-card')
+    .filter({ hasText: 'Designing a local-first bookmark system' });
+  await expect(boardBookmarkCard.locator('.ax-board-card__project')).toHaveText('Research Hub');
+
+  await boardResearchRow.click();
+  await expect(boardResearchRow).toHaveAttribute('data-active', 'true');
+  await expect(board.locator('.ax-board-card')).toHaveCount(1);
+  await expect(board.locator('.ax-board-card')).toContainText(
+    'Designing a local-first bookmark system',
+  );
+
+  await boardReleaseRow.click();
+  await expect(boardReleaseRow).toHaveAttribute('data-active', 'true');
+  await expect(board.locator('.ax-board-card')).toHaveCount(0);
+  await expect(board.getByText('No chats match this view.')).toBeVisible();
+
+  await board.locator('.ax-board-rail__row').filter({ hasText: 'All chats' }).click();
+  await expect(board.locator('.ax-board-card')).toHaveCount(2);
+
+  await page.keyboard.press('Escape');
+  await expect(board).toBeHidden();
+  await page.close();
+});
