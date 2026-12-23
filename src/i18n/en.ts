@@ -143,9 +143,16 @@ export const en = {
   'rail.minimapLoading': 'Loading messages…',
   'rail.addBookmark': 'Bookmark message',
   'rail.removeBookmark': 'Remove bookmark',
+  'rail.bookmarkTarget': 'Message to bookmark',
+  'rail.roleUser': 'You',
+  'rail.roleAssistant': 'Assistant',
   'rail.addNote': 'Add note',
   'rail.editNote': 'Edit note',
-  'rail.bookmarksHow': 'Use the minimap to bookmark or annotate a message.',
+  'rail.bookmarksHow':
+    'Pick a message above, highlight text, or use the minimap to bookmark a message.',
+  'rail.bookmarksHowDirect': 'Pick a message above or highlight text in a reply to bookmark it.',
+  'rail.bookmarksNoTarget':
+    'Open a chat with messages to add a bookmark. Stored on this device only.',
   'rail.untitled': 'Untitled',
   'rail.noteOnMessage': 'Note on message #{index}',
   'rail.notesNoTarget': 'Open a chat with messages to add a note.',
@@ -432,6 +439,8 @@ export const en = {
   'palette.searching': 'Searching…',
 
   'selection.title': 'Selection actions',
+  'selection.bookmark': 'Bookmark',
+  'selection.removeBookmark': 'Remove bookmark',
   'selection.note': 'Note',
   'selection.prompt': 'Save prompt',
   'selection.copy': 'Copy',
