@@ -3621,12 +3621,31 @@ textarea.ax-input {
 
 .ax-board-ai__plan-head {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 6px;
+  gap: 2px 6px;
   font-size: 11px;
   font-weight: 600;
   color: var(--ax-text-subtle);
+}
+
+.ax-board-ai__plan-head > span {
+  white-space: nowrap;
+}
+
+.ax-board-ai__plan-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ax-board-ai__plan-excluded {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--ax-text-subtle);
+  white-space: nowrap;
 }
 
 .ax-board-ai__plan-list {
@@ -3636,6 +3655,46 @@ textarea.ax-input {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.ax-board-ai__plan-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ax-board-ai__plan-previews {
+  list-style: none;
+  margin: 0 0 0 20px;
+  padding: 0 0 0 10px;
+  border-left: 1px solid var(--ax-border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ax-board-ai__plan-preview-item {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ax-text-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ax-board-ai__plan-more {
+  align-self: flex-start;
+  padding: 1px 0 0;
+  border: 0;
+  background: transparent;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ax-text-subtle);
+  cursor: pointer;
+}
+
+.ax-board-ai__plan-more:hover {
+  color: var(--ax-text);
 }
 
 .ax-board-ai__plan-label {
