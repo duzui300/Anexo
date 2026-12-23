@@ -27,7 +27,15 @@ import {
   revokeAllOptionalHostPermissions,
   revokeOptionalHostPermissions,
 } from '@/platform/permissions';
-import { apiKeyHint, clearApiKey, getApiKey, saveApiKey } from '@/platform/secrets';
+import {
+  apiKeyHint,
+  clearApiKey,
+  getApiKey,
+  getApiKeyStatus,
+  normalizeSecretOrigin,
+  saveApiKey,
+  type ApiKeyStatus,
+} from '@/platform/secrets';
 import { applyPageTheme, watchPageTheme } from '@/ui/page-theme';
 import { Toggle } from '@/ui/primitives/Toggle';
 import { AnexoMark } from '@/ui/AnexoMark';
@@ -91,14 +99,14 @@ function toAiForm(ai: AiSettings): AiForm {
   };
 }
 
-function Options() {
+export function Options() {
   const [db, setDb] = useState<AnexoDb | null>(null);
   const [form, setForm] = useState<AiForm | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [keyInput, setKeyInput] = useState('');
-  const [hasKey, setHasKey] = useState(false);
+  const [keyStatus, setKeyStatus] = useState<ApiKeyStatus>({ state: 'none', origin: null });
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
@@ -157,8 +165,11 @@ function Options() {
         setForm(toAiForm(value.settings.ai));
         stopTheme();
         stopTheme = watchPageTheme(value.settings.theme);
-        const key = await getApiKey(value.settings.ai.keyStorage);
-        if (live) setHasKey(Boolean(key));
+        const status = await getApiKeyStatus(
+          value.settings.ai.keyStorage,
+          value.settings.ai.baseUrl,
+        );
+        if (live) setKeyStatus(status);
       })
       .catch((loadError: unknown) => {
         if (live) setError(loadError instanceof Error ? loadError.message : String(loadError));
@@ -172,6 +183,16 @@ function Options() {
     };
   }, []);
 
+  const formOrigin = form ? normalizeSecretOrigin(form.baseUrl) : null;
+  const hasKey = Boolean(
+    keyStatus.state === 'bound' && formOrigin && keyStatus.origin === formOrigin,
+  );
+  const hasLegacyKey = keyStatus.state === 'legacy';
+  const hasOriginMismatch = Boolean(
+    (keyStatus.state === 'bound' && keyStatus.origin !== formOrigin) ||
+    keyStatus.state === 'mismatch',
+  );
+
   const update = (patch: Partial<AiForm>) => {
     setForm((current) => (current ? { ...current, ...patch } : current));
     setSaved(false);
@@ -184,27 +205,55 @@ function Options() {
       setTestError(null);
       setTestResult(null);
 
-      let hint = db?.settings.ai.keyHint ?? null;
-      let storedNewKey = false;
+      let hint: string | null = null;
+      let hasBoundKey = false;
+      const targetOrigin = normalizeSecretOrigin(form.baseUrl);
+      const savedOrigin = db ? normalizeSecretOrigin(db.settings.ai.baseUrl) : null;
+      const originChanged = savedOrigin !== targetOrigin;
 
       if (keyInput.trim()) {
-        await saveApiKey(keyInput.trim(), form.keyStorage);
+        await saveApiKey(keyInput.trim(), form.keyStorage, form.baseUrl);
         hint = apiKeyHint(keyInput);
-        storedNewKey = true;
-        setHasKey(true);
+        hasBoundKey = true;
+        setKeyStatus(
+          targetOrigin ? { state: 'bound', origin: targetOrigin } : { state: 'none', origin: null },
+        );
         setKeyInput('');
-      } else if (hasKey && db && form.keyStorage !== db.settings.ai.keyStorage) {
-        const existing = await getApiKey(db.settings.ai.keyStorage);
-        if (existing) {
-          await saveApiKey(existing, form.keyStorage);
-          hint = apiKeyHint(existing);
+      } else if (originChanged) {
+        if (keyStatus.state !== 'none' || db?.settings.ai.keyHint) {
+          await clearApiKey();
         }
+        hint = null;
+        hasBoundKey = false;
+        setKeyStatus({ state: 'none', origin: null });
+      } else if (hasKey && db) {
+        const existing = await getApiKey(db.settings.ai.keyStorage, form.baseUrl);
+        if (existing) {
+          if (form.keyStorage !== db.settings.ai.keyStorage) {
+            await saveApiKey(existing, form.keyStorage, form.baseUrl);
+          }
+          hint = apiKeyHint(existing);
+          hasBoundKey = true;
+          setKeyStatus(
+            targetOrigin
+              ? { state: 'bound', origin: targetOrigin }
+              : { state: 'none', origin: null },
+          );
+        } else {
+          await clearApiKey();
+          hint = null;
+          hasBoundKey = false;
+          setKeyStatus({ state: 'none', origin: null });
+        }
+      } else if (keyStatus.state !== 'none' || db?.settings.ai.keyHint) {
+        await clearApiKey();
+        hint = null;
+        hasBoundKey = false;
+        setKeyStatus({ state: 'none', origin: null });
       }
 
       const enabled = Boolean(
-        form.baseUrl.trim() &&
-        form.model.trim() &&
-        (storedNewKey || hasKey || isLocalProvider(form)),
+        form.baseUrl.trim() && form.model.trim() && (hasBoundKey || isLocalProvider(form)),
       );
       const next = await dispatchDbCommand({
         kind: 'settings/patch',
@@ -283,7 +332,7 @@ function Options() {
       setTestResult(null);
       setTestError(null);
       await clearApiKey();
-      setHasKey(false);
+      setKeyStatus({ state: 'none', origin: null });
       setKeyInput('');
       const next = await dispatchDbCommand({
         kind: 'settings/patch',
@@ -324,8 +373,8 @@ function Options() {
   const syncDbState = async (next: AnexoDb) => {
     setDb(next);
     setForm(toAiForm(next.settings.ai));
-    const key = await getApiKey(next.settings.ai.keyStorage);
-    setHasKey(Boolean(key));
+    const status = await getApiKeyStatus(next.settings.ai.keyStorage, next.settings.ai.baseUrl);
+    setKeyStatus(status);
     await refreshBackups();
     await refreshGrantedOrigins();
   };
@@ -414,7 +463,7 @@ function Options() {
       const next = await dispatchDbCommand({ kind: 'db/reset' });
       setDb(next);
       setForm(toAiForm(next.settings.ai));
-      setHasKey(false);
+      setKeyStatus({ state: 'none', origin: null });
       setKeyInput('');
       setConfirmReset(false);
       await refreshBackups();
@@ -577,7 +626,7 @@ function Options() {
                       onChange={(event) => setKeyInput(event.target.value)}
                       placeholder={hasKey ? t('options.apiKeyStored') : t('options.apiKeyHint')}
                     />
-                    {hasKey ? (
+                    {hasKey || hasLegacyKey ? (
                       <button type="button" className="ax-btn" onClick={() => void onClearKey()}>
                         {t('options.clearKey')}
                       </button>
@@ -586,7 +635,11 @@ function Options() {
                   <small className="ax-options__hint">
                     {hasKey && db?.settings.ai.keyHint
                       ? t('options.apiKeyHintSaved', { hint: db.settings.ai.keyHint })
-                      : t('options.apiKeyHint')}
+                      : hasLegacyKey
+                        ? t('options.apiKeyLegacy')
+                        : hasOriginMismatch
+                          ? t('options.apiKeyOriginChanged')
+                          : t('options.apiKeyHint')}
                   </small>
                 </label>
 
@@ -781,8 +834,11 @@ function Options() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <Options />
-  </StrictMode>,
-);
+const rootEl = document.getElementById('root');
+if (rootEl) {
+  createRoot(rootEl).render(
+    <StrictMode>
+      <Options />
+    </StrictMode>,
+  );
+}

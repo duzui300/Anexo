@@ -12,6 +12,7 @@ export interface ProviderConfig {
   baseUrl: string;
   model: string;
   apiKey: string;
+  apiKeyOrigin?: string | null;
   temperature: number;
   maxOutputTokens: number;
   stream: boolean;
