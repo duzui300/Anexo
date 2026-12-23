@@ -7,7 +7,6 @@ import {
 } from 'react';
 import { CheckSquare, Download, Plus, Square, Star, MoreHorizontal } from 'lucide-react';
 import { addOutsidePointerDownListener } from '@/app/surface-host';
-import { ChatGptApiError } from '@/chatgpt/client';
 import { getConversation } from '@/chatgpt/conversations';
 import { getConversationId } from '@/chatgpt/selectors';
 import type { Folder } from '@/data/schema';
@@ -20,21 +19,17 @@ import {
   conversationToMarkdown,
 } from '@/domain/export-conversation';
 import { buildConversationZip } from '@/domain/export-bulk';
-import {
-  retryFailedBulkItems,
-  runBulkQueue,
-  type BulkProgress,
-  type BulkRunHandle,
-} from '@/domain/bulk-runner';
 import { groupByTimeBucket, type TimeBucket } from '@/domain/time-buckets';
 import type { ConversationDetail, ConversationSummary } from '@/types/chatgpt';
 import { t, type MessageKey } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
+import { formatConversationError } from '@/features/conversations/format-conversation-error';
 import { useConversationDelete, useConversationPatch } from '@/features/conversations/hooks';
+import { useBulkConversationActions } from '@/features/conversations/use-bulk-conversation-actions';
+import { computeFloatingMenuPlacement } from '@/ui/floating-menu-placement';
+import { useInfiniteScrollSentinel } from '@/ui/use-infinite-scroll-sentinel';
 import type { FolderSelection } from './FolderSection';
 import { clearPendingFolderForNewChat, rememberFolderForNewChat } from './pending-folder';
-
-type BulkActionKind = 'star' | 'unstar' | 'archive' | 'delete';
 
 export const TIME_KEYS: Record<TimeBucket, MessageKey> = {
   today: 'time.today',
@@ -81,22 +76,6 @@ function ChatRenameInput({
       }}
     />
   );
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof ChatGptApiError) {
-    if (error.status === 401) return t('sidebar.signIn');
-    if (error.status === 429) return t('sidebar.rateLimited');
-  }
-  return t('sidebar.loadFailed');
-}
-
-function deleteErrorMessage(error: unknown): string {
-  if (error instanceof ChatGptApiError) {
-    if (error.status === 401) return t('sidebar.signIn');
-    if (error.status === 429) return t('sidebar.rateLimited');
-  }
-  return t('sidebar.deleteFailed');
 }
 
 interface ConversationSectionProps {
@@ -148,50 +127,46 @@ export function ConversationSection({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [bulkProgress, setBulkProgress] = useState<BulkProgress | null>(null);
-  const [bulkAction, setBulkAction] = useState<BulkActionKind | null>(null);
-  const bulkHandleRef = useRef<BulkRunHandle | null>(null);
-  const mountedRef = useRef(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
-  const [selecting, setSelecting] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [bulkMoveTarget, setBulkMoveTarget] = useState('unfiled');
-  const [bulkConfirm, setBulkConfirm] = useState(false);
   const [bulkExporting, setBulkExporting] = useState(false);
   const [bulkExportNotice, setBulkExportNotice] = useState<string | null>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const loadMoreRef = useRef(onLoadMore);
-  loadMoreRef.current = onLoadMore;
-  const bulkBusy = bulkProgress?.status === 'running' || bulkProgress?.status === 'paused';
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      bulkHandleRef.current?.stop();
-    };
-  }, []);
+  const sentinelRef = useInfiniteScrollSentinel({ enabled: hasNextPage, onLoadMore });
+  const {
+    selecting,
+    selectedIds,
+    bulkMoveTarget,
+    setBulkMoveTarget,
+    bulkConfirm,
+    bulkProgress,
+    bulkAction,
+    bulkBusy,
+    toggleSelectMode,
+    toggleSelected,
+    bulkStar,
+    bulkArchive,
+    bulkDelete,
+    bulkMove,
+    retryBulkFailed,
+    resumeBulk,
+    stopBulk,
+  } = useBulkConversationActions({
+    enabled: bulkEnabled,
+    initialMoveTarget: 'unfiled',
+    autoEnterSelection: false,
+    exitOnComplete: false,
+    awaitMove: false,
+    resetMoveTargetAfterMove: false,
+    patchConversation: (input) => patch.mutateAsync(input),
+    deleteConversation: (id) => deleteChat.mutateAsync(id),
+  });
 
   const folderOptions = useMemo(
     () => flattenFolderTree(buildFolderTree(folders), new Set()),
     [folders],
   );
   const groups = useMemo(() => groupByTimeBucket(items, (item) => item.updateTime), [items]);
-
-  useEffect(() => {
-    const node = sentinelRef.current;
-    if (!node || !hasNextPage) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) loadMoreRef.current();
-      },
-      { rootMargin: '240px' },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [hasNextPage]);
 
   useEffect(() => {
     if (!copiedId) return;
@@ -240,18 +215,13 @@ export function ConversationSection({
       setMenuId(null);
       return;
     }
-    const rect = button.getBoundingClientRect();
-    const margin = 8;
-    const width = 240;
-    const below = window.innerHeight - rect.bottom - margin * 2;
-    const above = rect.top - margin * 2;
-    const up = below < 300 && above > below;
-    setMenuPlacement({
-      top: up ? rect.top - 6 : rect.bottom + 6,
-      left: Math.max(margin, Math.min(rect.right - width, window.innerWidth - width - margin)),
-      up,
-      maxHeight: Math.max(200, Math.min(460, up ? above : below)),
-    });
+    setMenuPlacement(
+      computeFloatingMenuPlacement(
+        button.getBoundingClientRect(),
+        { width: window.innerWidth, height: window.innerHeight },
+        { width: 240, flipThreshold: 300, maxHeightCap: 460, align: 'end' },
+      ),
+    );
     menuButtonRef.current = button;
     setMenuId(conversationId);
     setConfirmDeleteId(null);
@@ -301,101 +271,6 @@ export function ConversationSection({
     }
   };
 
-  const toggleSelectMode = () => {
-    bulkHandleRef.current?.stop();
-    bulkHandleRef.current = null;
-    setBulkProgress(null);
-    setBulkAction(null);
-    setSelecting((current) => !current);
-    setSelectedIds(new Set());
-    setBulkConfirm(false);
-  };
-
-  const toggleSelected = (id: string, checked: boolean) => {
-    if (bulkBusy) return;
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-    setBulkConfirm(false);
-  };
-
-  const executeBulkItem = async (action: BulkActionKind, id: string) => {
-    if (action === 'star') {
-      await patch.mutateAsync({ id, patch: { isStarred: true } });
-    } else if (action === 'unstar') {
-      await patch.mutateAsync({ id, patch: { isStarred: false } });
-    } else if (action === 'archive') {
-      await patch.mutateAsync({ id, patch: { isArchived: true } });
-    } else {
-      await deleteChat.mutateAsync(id);
-    }
-  };
-
-  const finishBulkRun = async (action: BulkActionKind, handle: BulkRunHandle) => {
-    bulkHandleRef.current = handle;
-    setBulkAction(action);
-    setBulkConfirm(false);
-    const result = await handle.promise;
-    if (!mountedRef.current || bulkHandleRef.current !== handle) return;
-    bulkHandleRef.current = null;
-    if (result.status === 'stopped') {
-      setBulkProgress(result);
-      setSelectedIds(new Set([...result.failedIds, ...result.remainingIds]));
-    } else if (result.failedIds.length > 0) {
-      setBulkProgress(result);
-      setSelectedIds(new Set(result.failedIds));
-    } else {
-      setSelectedIds(new Set());
-      setBulkProgress(null);
-      setBulkAction(null);
-    }
-  };
-
-  const runBulkAction = (action: BulkActionKind) => {
-    if (selectedIds.size === 0 || bulkBusy) return;
-    const handle = runBulkQueue({
-      ids: [...selectedIds],
-      runItem: (id) => executeBulkItem(action, id),
-      onProgress: (progress) => {
-        if (mountedRef.current) setBulkProgress(progress);
-      },
-    });
-    void finishBulkRun(action, handle);
-  };
-
-  const retryBulkFailed = () => {
-    if (!bulkAction || !bulkProgress || bulkProgress.failedIds.length === 0 || bulkBusy) return;
-    const handle = retryFailedBulkItems(bulkProgress, {
-      runItem: (id) => executeBulkItem(bulkAction, id),
-      onProgress: (progress) => {
-        if (mountedRef.current) setBulkProgress(progress);
-      },
-    });
-    void finishBulkRun(bulkAction, handle);
-  };
-
-  const bulkStar = (starred: boolean) => {
-    runBulkAction(starred ? 'star' : 'unstar');
-  };
-
-  const bulkArchive = () => {
-    runBulkAction('archive');
-  };
-
-  const bulkDelete = () => {
-    if (selectedIds.size === 0 || bulkBusy) return;
-    if (!bulkConfirm) {
-      setBulkConfirm(true);
-      setBulkProgress(null);
-      setBulkAction(null);
-      return;
-    }
-    runBulkAction('delete');
-  };
-
   const removeConversation = async (id: string) => {
     if (deletingId) return;
     setDeletingId(id);
@@ -405,18 +280,10 @@ export function ConversationSection({
       setConfirmDeleteId(null);
       setMenuId(null);
     } catch (error) {
-      setDeleteError(deleteErrorMessage(error));
+      setDeleteError(formatConversationError(error, 'sidebar.deleteFailed'));
     } finally {
       setDeletingId(null);
     }
-  };
-
-  const bulkMove = () => {
-    const target = bulkMoveTarget === 'unfiled' ? null : bulkMoveTarget;
-    for (const id of selectedIds) {
-      void dispatchAndCommit({ kind: 'conversation/move', conversationId: id, folderId: target });
-    }
-    setSelectedIds(new Set());
   };
 
   const bulkExport = async () => {
@@ -515,7 +382,7 @@ export function ConversationSection({
 
       {error && items.length === 0 ? (
         <div className="ax-stack">
-          <div className="ax-empty">{errorMessage(error)}</div>
+          <div className="ax-empty">{formatConversationError(error)}</div>
           <button type="button" className="ax-btn" onClick={onRetry}>
             {t('sidebar.retry')}
           </button>
@@ -800,7 +667,7 @@ export function ConversationSection({
               type="button"
               className="ax-btn"
               disabled={selectedIds.size === 0 || bulkBusy}
-              onClick={bulkMove}
+              onClick={() => void bulkMove()}
             >
               {t('sidebar.bulkMove')}
             </button>
@@ -847,20 +714,12 @@ export function ConversationSection({
               {bulkBusy || bulkProgress.failedIds.length > 0 ? (
                 <div className="ax-bulk-bar__actions" style={{ marginTop: 4 }}>
                   {bulkProgress.status === 'paused' ? (
-                    <button
-                      type="button"
-                      className="ax-btn ax-btn--primary"
-                      onClick={() => bulkHandleRef.current?.resume()}
-                    >
+                    <button type="button" className="ax-btn ax-btn--primary" onClick={resumeBulk}>
                       {t('sidebar.bulkResume')}
                     </button>
                   ) : null}
                   {bulkBusy ? (
-                    <button
-                      type="button"
-                      className="ax-btn"
-                      onClick={() => bulkHandleRef.current?.stop()}
-                    >
+                    <button type="button" className="ax-btn" onClick={stopBulk}>
                       {t('common.stop')}
                     </button>
                   ) : null}

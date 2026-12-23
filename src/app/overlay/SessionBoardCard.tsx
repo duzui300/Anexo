@@ -5,6 +5,7 @@ import { folderColor } from '@/domain/folder-colors';
 import { formatRelativeTimestamp } from '@/domain/session-board';
 import { getLocale, t } from '@/i18n';
 import type { ConversationSummary } from '@/types/chatgpt';
+import { computeFloatingMenuPlacement } from '@/ui/floating-menu-placement';
 
 export const BOARD_DRAG_MIME = 'application/x-anexo-conversation-ids';
 
@@ -47,18 +48,13 @@ export function computeMoveMenuPosition(
   conversationId: string,
   anchor: HTMLElement,
 ): MoveMenuState {
-  const rect = anchor.getBoundingClientRect();
-  const margin = 8;
-  const width = 280;
-  const below = window.innerHeight - rect.bottom - margin * 2;
-  const above = rect.top - margin * 2;
-  const up = below < 260 && above > below;
   return {
     conversationId,
-    top: up ? rect.top - 6 : rect.bottom + 6,
-    left: Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin)),
-    up,
-    maxHeight: Math.max(200, Math.min(420, up ? above : below)),
+    ...computeFloatingMenuPlacement(
+      anchor.getBoundingClientRect(),
+      { width: window.innerWidth, height: window.innerHeight },
+      { width: 280, flipThreshold: 260, maxHeightCap: 420, align: 'start' },
+    ),
   };
 }
 

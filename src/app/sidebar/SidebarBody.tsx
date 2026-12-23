@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { FolderPlus, Search, Star, X } from 'lucide-react';
-import { mergeConversationSummaries } from '@/domain/conversation-list';
 import { newId } from '@/domain/id';
 import { FOLDER_COLORS, folderColor } from '@/domain/folder-colors';
 import { folderDescendantIds, nextFolderOrder } from '@/domain/folder-tree';
@@ -8,12 +7,7 @@ import { t, type MessageKey } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
-import {
-  conversationItems,
-  useConversationIndex,
-  useConversationSearch,
-} from '@/features/conversations/hooks';
-import { useDebouncedValue } from '@/features/conversations/use-debounced-value';
+import { useConversationFeed } from '@/features/conversations/use-conversation-feed';
 import { ConversationSection } from './ConversationSection';
 import { FolderSection, type FolderSelection } from './FolderSection';
 
@@ -37,7 +31,6 @@ export function SidebarBody({ open }: { open: boolean }) {
   const settings = useSettings();
   const organizerRequest = useUiStore((state) => state.organizerRequest);
   const [search, setSearch] = useState('');
-  const query = useDebouncedValue(search.trim(), 220);
   const [selected, setSelected] = useState<FolderSelection>('all');
   const [starredOnly, setStarredOnly] = useState(false);
   const [folderForm, setFolderForm] = useState<{ parentId: string | null } | null>(null);
@@ -45,20 +38,19 @@ export function SidebarBody({ open }: { open: boolean }) {
   const [folderColorDraft, setFolderColorDraft] = useState<string>(FOLDER_COLORS[0]);
   const [creating, setCreating] = useState(false);
 
-  const index = useConversationIndex(open);
-  const items = useMemo(() => conversationItems(index.data), [index.data]);
-  const total = index.data?.pages[0]?.total ?? null;
-  const serverSearch = useConversationSearch(open ? query : '');
-  const searchItems = useMemo(() => conversationItems(serverSearch.data), [serverSearch.data]);
-  const localMatches = useMemo(() => {
-    const needle = query.toLowerCase();
-    if (!needle) return items;
-    return items.filter((conversation) => conversation.title.toLowerCase().includes(needle));
-  }, [items, query]);
-  const sourceItems = useMemo(
-    () => (query ? mergeConversationSummaries(searchItems, localMatches) : items),
-    [items, localMatches, query, searchItems],
-  );
+  const {
+    items,
+    sourceItems,
+    total,
+    searchTotal,
+    debouncedQuery: query,
+    loading,
+    error,
+    hasNextPage,
+    isFetchingNextPage,
+    loadMore,
+    retry,
+  } = useConversationFeed({ query: search, enabled: open, debounceMode: 'settled' });
   const knownConversationIds = useMemo(() => items.map((item) => item.id), [items]);
 
   useEffect(() => {
@@ -129,25 +121,12 @@ export function SidebarBody({ open }: { open: boolean }) {
   };
 
   const parentName = folderForm?.parentId ? db.folders[folderForm.parentId]?.name : null;
-  const searchTotal = serverSearch.data?.pages[0]?.total ?? null;
   const viewTotal =
     starredOnly || selected !== 'all'
       ? filtered.length
       : query
         ? Math.max(searchTotal ?? 0, filtered.length)
         : (total ?? filtered.length);
-  const loading = query ? serverSearch.isPending : index.isPending;
-  const error = query ? serverSearch.error : index.error;
-  const hasNextPage = query ? serverSearch.hasNextPage : index.hasNextPage;
-  const isFetchingNextPage = query ? serverSearch.isFetchingNextPage : index.isFetchingNextPage;
-  const loadMore = () => {
-    if (query) void serverSearch.fetchNextPage();
-    else void index.fetchNextPage();
-  };
-  const retry = () => {
-    if (query) void serverSearch.refetch();
-    else void index.refetch();
-  };
 
   return (
     <>
