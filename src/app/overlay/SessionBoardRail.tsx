@@ -1,10 +1,12 @@
 import { useMemo, useState, type CSSProperties, type DragEvent } from 'react';
-import { Folder, Inbox, Star } from 'lucide-react';
+import { Folder, FolderKanban, Inbox, Lock, Star } from 'lucide-react';
 import { folderColor } from '@/domain/folder-colors';
 import type { FolderPathRow } from '@/domain/session-board';
+import type { ProjectSummary } from '@/types/chatgpt';
 import { t } from '@/i18n';
 
-export type BoardScope = 'all' | 'starred' | 'unfiled' | { folderId: string };
+export type BoardScope =
+  'all' | 'starred' | 'unfiled' | { folderId: string } | { projectId: string };
 
 export interface SessionBoardRailProps {
   scope: BoardScope;
@@ -13,6 +15,8 @@ export interface SessionBoardRailProps {
   unfiledCount: number;
   folderRows: FolderPathRow[];
   folderCounts: Record<string, number>;
+  projects?: ProjectSummary[];
+  projectCounts?: Record<string, number>;
   dropTarget: string | null;
   onSelectScope: (scope: BoardScope) => void;
   onDragOverTarget: (event: DragEvent<HTMLElement>, target: string) => void;
@@ -27,6 +31,8 @@ export function SessionBoardRail({
   unfiledCount,
   folderRows,
   folderCounts,
+  projects = [],
+  projectCounts = {},
   dropTarget,
   onSelectScope,
   onDragOverTarget,
@@ -96,7 +102,8 @@ export function SessionBoardRail({
 
       <div className="ax-board-rail__folders">
         {visibleFolders.map(({ folder, parentPath, fullPath }) => {
-          const active = typeof scope === 'object' && scope.folderId === folder.id;
+          const active =
+            typeof scope === 'object' && 'folderId' in scope && scope.folderId === folder.id;
           const count = folderCounts[folder.id] ?? 0;
           return (
             <button
@@ -137,6 +144,42 @@ export function SessionBoardRail({
           </div>
         ) : null}
       </div>
+
+      {projects.length > 0 ? (
+        <div className="ax-board-rail__projects" aria-label={t('board.projects')}>
+          <div className="ax-board-rail__label-title ax-board-rail__label-title--projects">
+            <span>{t('board.projects')}</span>
+            <span
+              className="ax-board-rail__lock"
+              title={t('sidebar.projectsReadOnly')}
+              aria-label={t('sidebar.projectsReadOnly')}
+            >
+              <Lock size={11} />
+            </span>
+          </div>
+          <div className="ax-board-rail__folders">
+            {projects.map((project) => {
+              const active =
+                typeof scope === 'object' && 'projectId' in scope && scope.projectId === project.id;
+              const count = projectCounts[project.id] ?? 0;
+              return (
+                <button
+                  key={project.id}
+                  type="button"
+                  className="ax-board-rail__row ax-board-rail__project"
+                  data-active={active}
+                  title={project.name}
+                  onClick={() => onSelectScope({ projectId: project.id })}
+                >
+                  <FolderKanban className="ax-board-rail__icon" size={14} />
+                  <span className="ax-board-rail__label">{project.name}</span>
+                  {count > 0 ? <span className="ax-row-badge">{count}</span> : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
     </aside>
   );
 }

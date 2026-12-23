@@ -20,7 +20,7 @@ import {
 } from '@/domain/export-conversation';
 import { buildConversationZip } from '@/domain/export-bulk';
 import { groupByTimeBucket, type TimeBucket } from '@/domain/time-buckets';
-import type { ConversationDetail, ConversationSummary } from '@/types/chatgpt';
+import type { ConversationDetail, ConversationSummary, ProjectSummary } from '@/types/chatgpt';
 import { t, type MessageKey } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { formatConversationError } from '@/features/conversations/format-conversation-error';
@@ -92,6 +92,7 @@ interface ConversationSectionProps {
   knownConversationIds: string[];
   folders: Record<string, Folder>;
   assignments: Record<string, string>;
+  projectsById?: ReadonlyMap<string, ProjectSummary>;
   bulkEnabled: boolean;
   exportEnabled: boolean;
 }
@@ -110,6 +111,7 @@ export function ConversationSection({
   knownConversationIds,
   folders,
   assignments,
+  projectsById,
   bulkEnabled,
   exportEnabled,
 }: ConversationSectionProps) {
@@ -399,6 +401,9 @@ export function ConversationSection({
           {group.items.map((conversation) => {
             const assignedId = assignments[conversation.id] ?? null;
             const assigned = assignedId ? folders[assignedId] : null;
+            const project = conversation.gizmoId
+              ? (projectsById?.get(conversation.gizmoId) ?? null)
+              : null;
             const open = menuId === conversation.id;
             const renaming = renamingId === conversation.id;
             const confirmingDelete = confirmDeleteId === conversation.id;
@@ -427,6 +432,11 @@ export function ConversationSection({
                       />
                     ) : null}
                     {renaming ? null : <span className="ax-row-label">{conversation.title}</span>}
+                    {!renaming && project ? (
+                      <span className="ax-project-badge" title={project.name}>
+                        {project.name}
+                      </span>
+                    ) : null}
                     {conversation.isStarred ? (
                       <Star className="ax-conv-row__star" size={13} fill="currentColor" />
                     ) : null}

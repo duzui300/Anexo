@@ -5,7 +5,11 @@ import { countAssignedConversations, folderDescendantIds } from '@/domain/folder
 import { countByConversationId, listFolderPaths } from '@/domain/session-board';
 import { groupByTimeBucket } from '@/domain/time-buckets';
 import { formatConversationError } from '@/features/conversations/format-conversation-error';
-import { useConversationDelete, useConversationPatch } from '@/features/conversations/hooks';
+import {
+  useConversationDelete,
+  useConversationPatch,
+  useProjects,
+} from '@/features/conversations/hooks';
 import { useBulkConversationActions } from '@/features/conversations/use-bulk-conversation-actions';
 import { useConversationFeed } from '@/features/conversations/use-conversation-feed';
 import { t } from '@/i18n';
@@ -75,6 +79,20 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
 
   const patch = useConversationPatch();
   const deleteChat = useConversationDelete();
+  const projectsQuery = useProjects(true);
+  const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
+  const projectsById = useMemo(
+    () => new Map(projects.map((project) => [project.id, project])),
+    [projects],
+  );
+  const projectCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const conversation of items) {
+      if (!conversation.gizmoId) continue;
+      counts[conversation.gizmoId] = (counts[conversation.gizmoId] ?? 0) + 1;
+    }
+    return counts;
+  }, [items]);
   const {
     selecting,
     selectedIds,
@@ -156,8 +174,12 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   }, [exitSelection, settings.features.bulk]);
 
   useEffect(() => {
-    if (typeof scope === 'object' && !db.folders[scope.folderId]) setScope('all');
-  }, [db.folders, scope]);
+    if (typeof scope !== 'object') return;
+    if ('folderId' in scope && !db.folders[scope.folderId]) setScope('all');
+    if ('projectId' in scope && projects.length > 0 && !projectsById.has(scope.projectId)) {
+      setScope('all');
+    }
+  }, [db.folders, projects.length, projectsById, scope]);
 
   useEffect(() => {
     if (!notice) return;
@@ -166,7 +188,10 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   }, [notice]);
 
   const selectedFolderIds = useMemo(
-    () => (typeof scope === 'object' ? folderDescendantIds(db.folders, scope.folderId) : null),
+    () =>
+      typeof scope === 'object' && 'folderId' in scope
+        ? folderDescendantIds(db.folders, scope.folderId)
+        : null,
     [db.folders, scope],
   );
 
@@ -176,7 +201,11 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
       if (scope === 'starred' && !conversation.isStarred) return false;
       if (scope === 'unfiled' && assigned !== null) return false;
       if (typeof scope === 'object') {
-        if (assigned === null || selectedFolderIds?.has(assigned) !== true) return false;
+        if ('folderId' in scope) {
+          if (assigned === null || selectedFolderIds?.has(assigned) !== true) return false;
+        } else if (conversation.gizmoId !== scope.projectId) {
+          return false;
+        }
       }
       if (notesOnly && !noteCounts.has(conversation.id)) return false;
       if (bookmarksOnly && !bookmarkCounts.has(conversation.id)) return false;
@@ -283,9 +312,11 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
         ? t('board.starred')
         : scope === 'unfiled'
           ? t('sidebar.unfiled')
-          : (pathById.get(scope.folderId) ??
-            db.folders[scope.folderId]?.name ??
-            t('sidebar.unfiled'));
+          : 'folderId' in scope
+            ? (pathById.get(scope.folderId) ??
+              db.folders[scope.folderId]?.name ??
+              t('sidebar.unfiled'))
+            : (projectsById.get(scope.projectId)?.name ?? t('board.projects'));
 
   const hasActiveFilters = immediateQuery.length > 0 || notesOnly || bookmarksOnly;
   const clearFilters = () => {
@@ -359,6 +390,8 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
             unfiledCount={unfiledCount}
             folderRows={folderRows}
             folderCounts={folderCounts}
+            projects={projects}
+            projectCounts={projectCounts}
             dropTarget={dropTarget}
             onSelectScope={setScope}
             onDragOverTarget={dragOverTarget}
@@ -462,12 +495,16 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                   {group.items.map((conversation) => {
                     const assignedId = db.conversationFolders[conversation.id] ?? null;
                     const folder = assignedId ? (db.folders[assignedId] ?? null) : null;
+                    const projectName = conversation.gizmoId
+                      ? (projectsById.get(conversation.gizmoId)?.name ?? null)
+                      : null;
                     return (
                       <SessionBoardCard
                         key={conversation.id}
                         conversation={conversation}
                         folder={folder}
                         folderPath={folder ? (pathById.get(folder.id) ?? null) : null}
+                        projectName={projectName}
                         noteCount={
                           settings.features.notes ? (noteCounts.get(conversation.id) ?? 0) : 0
                         }

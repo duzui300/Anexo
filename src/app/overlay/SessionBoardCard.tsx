@@ -62,6 +62,7 @@ export interface SessionBoardCardProps {
   conversation: ConversationSummary;
   folder: FolderRecord | null;
   folderPath: string | null;
+  projectName?: string | null;
   noteCount: number;
   bookmarkCount: number;
   selected: boolean;
@@ -81,6 +82,7 @@ export function SessionBoardCard({
   conversation,
   folder,
   folderPath,
+  projectName,
   noteCount,
   bookmarkCount,
   selected,
@@ -210,6 +212,11 @@ export function SessionBoardCard({
       </a>
 
       <div className="ax-board-card__meta">
+        {projectName ? (
+          <span className="ax-project-badge ax-board-card__project" title={projectName}>
+            {projectName}
+          </span>
+        ) : null}
         {relative ? (
           <span title={absolute ?? undefined}>
             <Clock3 size={12} />
