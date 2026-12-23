@@ -41,6 +41,17 @@ const { storage, mocks } = vi.hoisted(() => {
     remove: vi.fn(removeImpl),
   };
 
+  const permissions = {
+    getAll: vi.fn<() => Promise<{ origins?: string[] }>>(async () => ({ origins: [] })),
+    remove: vi.fn<(perms: { origins?: string[] }) => Promise<boolean>>(async () => true),
+  };
+
+  const runtime = {
+    getManifest: vi.fn(() => ({
+      host_permissions: ['https://chatgpt.com/*', 'https://chat.openai.com/*'],
+    })),
+  };
+
   return {
     storage: {
       store,
@@ -50,7 +61,10 @@ const { storage, mocks } = vi.hoisted(() => {
     },
     mocks: {
       storageLocal,
+      permissions,
+      runtime,
       clearApiKey: vi.fn(async () => {}),
+      logWarn: vi.fn(),
       logError: vi.fn(),
     },
   };
@@ -61,6 +75,8 @@ vi.mock('wxt/browser', () => ({
     storage: {
       local: mocks.storageLocal,
     },
+    permissions: mocks.permissions,
+    runtime: mocks.runtime,
   },
 }));
 
@@ -72,7 +88,7 @@ vi.mock('@/platform/logger', () => ({
   log: {
     debug: vi.fn(),
     info: vi.fn(),
-    warn: vi.fn(),
+    warn: (...args: unknown[]) => mocks.logWarn(...args),
     error: (...args: unknown[]) => mocks.logError(...args),
   },
 }));
@@ -117,6 +133,15 @@ beforeEach(() => {
   mocks.storageLocal.remove.mockImplementation(storage.removeImpl);
   mocks.clearApiKey.mockReset();
   mocks.clearApiKey.mockResolvedValue(undefined);
+  mocks.permissions.getAll.mockReset();
+  mocks.permissions.getAll.mockResolvedValue({ origins: [] });
+  mocks.permissions.remove.mockReset();
+  mocks.permissions.remove.mockResolvedValue(true);
+  mocks.runtime.getManifest.mockReset();
+  mocks.runtime.getManifest.mockReturnValue({
+    host_permissions: ['https://chatgpt.com/*', 'https://chat.openai.com/*'],
+  });
+  mocks.logWarn.mockReset();
   mocks.logError.mockReset();
 });
 
@@ -517,5 +542,143 @@ describe('db-service replace and reset commands', () => {
     await dispatchCommand({ kind: 'db/reset' });
     expect(storage.store.has(LEGACY_SESSION_AI_HISTORY_KEY)).toBe(false);
     expect(mocks.storageLocal.remove).toHaveBeenCalledWith(LEGACY_SESSION_AI_HISTORY_KEY);
+  });
+});
+
+describe('db-service optional host permission reconciliation', () => {
+  it('revokes stale provider origin on settings/patch when switching providers', async () => {
+    await initDb();
+    mocks.permissions.getAll.mockResolvedValue({
+      origins: [
+        'https://chatgpt.com/*',
+        'https://chat.openai.com/*',
+        'https://api.openai.com/*',
+        'https://api.anthropic.com/*',
+      ],
+    });
+
+    await dispatchCommand({
+      kind: 'settings/patch',
+      patch: {
+        ai: {
+          enabled: true,
+          preset: 'anthropic',
+          baseUrl: 'https://api.anthropic.com/v1',
+          model: 'claude-sonnet-4',
+        },
+      },
+    });
+
+    expect(mocks.permissions.remove).toHaveBeenCalledTimes(1);
+    expect(mocks.permissions.remove).toHaveBeenCalledWith({
+      origins: ['https://api.openai.com/*'],
+    });
+  });
+
+  it('preserves local provider origin on settings/patch without an API key', async () => {
+    await initDb();
+    mocks.permissions.getAll.mockResolvedValue({
+      origins: ['https://chatgpt.com/*', 'https://api.openai.com/*', 'http://localhost/*'],
+    });
+
+    await dispatchCommand({
+      kind: 'settings/patch',
+      patch: {
+        ai: {
+          enabled: true,
+          preset: 'ollama',
+          baseUrl: 'http://localhost:11434/v1',
+          model: 'llama3',
+          keyHint: null,
+        },
+      },
+    });
+
+    expect(mocks.permissions.remove).toHaveBeenCalledWith({
+      origins: ['https://api.openai.com/*'],
+    });
+  });
+
+  it('revokes all optional origins on settings/patch when AI is disabled (key cleared)', async () => {
+    await initDb();
+    mocks.permissions.getAll.mockResolvedValue({
+      origins: ['https://chatgpt.com/*', 'https://api.openai.com/*'],
+    });
+
+    await dispatchCommand({
+      kind: 'settings/patch',
+      patch: {
+        ai: {
+          enabled: false,
+          keyHint: null,
+        },
+      },
+    });
+
+    expect(mocks.permissions.remove).toHaveBeenCalledWith({
+      origins: ['https://api.openai.com/*'],
+    });
+  });
+
+  it('reconciles stale optional origins on db/replace while keeping active local AI origin', async () => {
+    await initDb();
+    await dispatchCommand({
+      kind: 'settings/patch',
+      patch: {
+        ai: {
+          enabled: true,
+          preset: 'openai',
+          baseUrl: 'https://api.openai.com/v1',
+          model: 'gpt-5',
+        },
+      },
+    });
+    mocks.permissions.remove.mockClear();
+    mocks.permissions.getAll.mockResolvedValue({
+      origins: ['https://chatgpt.com/*', 'https://api.openai.com/*', 'https://stale.example.com/*'],
+    });
+
+    await dispatchCommand({ kind: 'db/replace', db: createDefaultDb(1_700_000_002_000) });
+
+    expect(mocks.permissions.remove).toHaveBeenCalledWith({
+      origins: ['https://stale.example.com/*'],
+    });
+  });
+
+  it('revokes all optional origins on db/reset while preserving required ChatGPT origins', async () => {
+    await initDb();
+    mocks.permissions.getAll.mockResolvedValue({
+      origins: [
+        'https://chatgpt.com/*',
+        'https://chat.openai.com/*',
+        'https://api.openai.com/*',
+        'https://openrouter.ai/*',
+      ],
+    });
+
+    await dispatchCommand({ kind: 'db/reset' });
+
+    expect(mocks.clearApiKey).toHaveBeenCalledTimes(1);
+    expect(mocks.permissions.remove).toHaveBeenCalledWith({
+      origins: ['https://api.openai.com/*', 'https://openrouter.ai/*'],
+    });
+  });
+
+  it('treats permission revocation failures as non-fatal during settings/patch and db/reset', async () => {
+    await initDb();
+    mocks.permissions.getAll.mockResolvedValue({
+      origins: ['https://api.openai.com/*'],
+    });
+    mocks.permissions.remove.mockRejectedValue(new Error('Permission removal failed'));
+
+    const patched = await dispatchCommand({
+      kind: 'settings/patch',
+      patch: { ai: { enabled: false } },
+    });
+    expect(patched.settings.ai.enabled).toBe(false);
+
+    const reset = await dispatchCommand({ kind: 'db/reset' });
+    expect(reset.settings.ai.enabled).toBe(false);
+    expect(mocks.logWarn).toHaveBeenCalled();
   });
 });

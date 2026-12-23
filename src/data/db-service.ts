@@ -1,5 +1,9 @@
 import { browser } from 'wxt/browser';
 import { log } from '@/platform/logger';
+import {
+  reconcileOptionalHostPermissions,
+  revokeAllOptionalHostPermissions,
+} from '@/platform/permissions';
 import { clearApiKey } from '@/platform/secrets';
 import { applyCommand, type DbCommand } from './commands';
 import { createDefaultDb } from './defaults';
@@ -108,6 +112,9 @@ export async function dispatchCommand(command: DbCommand): Promise<AnexoDb> {
     if (command.kind === 'db/reset') {
       await removeLegacySessionAiHistory();
       await clearApiKey();
+      await revokeAllOptionalHostPermissions();
+    } else if (command.kind === 'settings/patch' || command.kind === 'db/replace') {
+      await reconcileOptionalHostPermissions(validated.settings.ai);
     }
     return validated;
   });
