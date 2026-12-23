@@ -3827,6 +3827,31 @@ textarea.ax-input {
   margin-top: 8px;
 }
 
+.ax-board-ai__inspect-reason {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ax-text);
+  word-break: break-word;
+}
+
+.ax-board-ai__inspect-notice {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ax-text-subtle);
+}
+
+.ax-board-ai__inspect-folder {
+  flex-shrink: 0;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--ax-text-subtle);
+}
+
 .ax-board-ai__plan {
   margin-top: 8px;
   padding: 9px 10px;
@@ -3951,6 +3976,7 @@ textarea.ax-input {
   color: var(--ax-text-subtle);
 }
 
+.ax-board-ai__tag--read,
 .ax-board-ai__tag--remote {
   background: color-mix(in srgb, var(--ax-brand-600) 12%, transparent);
   color: var(--ax-brand-700);
