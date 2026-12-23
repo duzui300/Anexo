@@ -6,6 +6,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { CheckSquare, Download, Plus, Square, Star, MoreHorizontal } from 'lucide-react';
+import { addOutsidePointerDownListener } from '@/app/surface-host';
 import { ChatGptApiError } from '@/chatgpt/client';
 import { getConversation } from '@/chatgpt/conversations';
 import { getConversationId } from '@/chatgpt/selectors';
@@ -201,18 +202,18 @@ export function ConversationSection({
   useEffect(() => {
     if (!menuId) return;
     const close = () => setMenuId(null);
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0) return;
-      const inside = event
-        .composedPath()
-        .some(
+    const root = menuButtonRef.current?.getRootNode();
+    const removePointerDown = addOutsidePointerDownListener(
+      [root instanceof ShadowRoot ? root : null],
+      (path) =>
+        path.some(
           (node) =>
             node instanceof Element &&
             (node.classList.contains('ax-conv-menu') ||
               node.classList.contains('ax-conv-row__menu-btn')),
-        );
-      if (!inside) close();
-    };
+        ),
+      close,
+    );
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       // The organizer also listens for Escape on the document. Consume the
@@ -224,13 +225,12 @@ export function ConversationSection({
     scroller?.addEventListener('scroll', close, { passive: true });
     window.addEventListener('scroll', close, { passive: true });
     window.addEventListener('resize', close);
-    document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown, true);
     return () => {
       scroller?.removeEventListener('scroll', close);
       window.removeEventListener('scroll', close);
       window.removeEventListener('resize', close);
-      document.removeEventListener('pointerdown', onPointerDown, true);
+      removePointerDown();
       document.removeEventListener('keydown', onKeyDown, true);
     };
   }, [menuId]);

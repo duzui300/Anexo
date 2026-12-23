@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Check } from 'lucide-react';
+import { addOutsidePointerDownListener } from '@/app/surface-host';
 import { folderColor } from '@/domain/folder-colors';
 import type { FolderPathRow } from '@/domain/session-board';
 import { t } from '@/i18n';
@@ -39,20 +40,6 @@ export function SessionMoveMenu({
 
   useEffect(() => {
     const close = () => closeRef.current();
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0) return;
-      const path = event.composedPath();
-      if (
-        path.some(
-          (node) =>
-            node instanceof Element &&
-            (node.classList.contains(MENU_CLASS) || node.hasAttribute('data-board-move-trigger')),
-        )
-      ) {
-        return;
-      }
-      close();
-    };
     const onScroll = (event: Event) => {
       const target = event.target;
       if (target instanceof Element && target.closest(`.${MENU_CLASS}`)) return;
@@ -61,12 +48,21 @@ export function SessionMoveMenu({
     const onResize = () => close();
 
     const root = menuRef.current?.getRootNode();
-    document.addEventListener('pointerdown', onPointerDown, true);
+    const removePointerDown = addOutsidePointerDownListener(
+      [root instanceof ShadowRoot ? root : null],
+      (path) =>
+        path.some(
+          (node) =>
+            node instanceof Element &&
+            (node.classList.contains(MENU_CLASS) || node.hasAttribute('data-board-move-trigger')),
+        ),
+      close,
+    );
     document.addEventListener('scroll', onScroll, true);
     if (root instanceof ShadowRoot) root.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', onResize);
     return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true);
+      removePointerDown();
       document.removeEventListener('scroll', onScroll, true);
       if (root instanceof ShadowRoot) root.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onResize);

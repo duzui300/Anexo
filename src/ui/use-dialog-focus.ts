@@ -1,12 +1,16 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { getSurfaceShadowRoot } from '@/app/surface-host';
 
 const FOCUSABLE =
   'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
-function getDeepActiveElement(): HTMLElement | null {
+export function getDeepActiveElement(): HTMLElement | null {
   let active: Element | null = document.activeElement;
-  while (active instanceof HTMLElement && active.shadowRoot?.activeElement) {
-    active = active.shadowRoot.activeElement;
+  while (active instanceof HTMLElement) {
+    const shadow = getSurfaceShadowRoot(active) ?? active.shadowRoot;
+    const next = shadow?.activeElement ?? null;
+    if (!next || next === active) break;
+    active = next;
   }
   return active instanceof HTMLElement ? active : null;
 }
