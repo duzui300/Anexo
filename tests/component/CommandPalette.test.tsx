@@ -2,11 +2,20 @@ import { useRef } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommandPalette } from '@/app/overlay/CommandPalette';
+import { PromptVariableDialog } from '@/app/overlay/PromptVariableDialog';
 import { createDefaultDb } from '@/data/defaults';
 import { useDbStore } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 import { useDialogFocus } from '@/ui/use-dialog-focus';
 import { resetUiStore } from '../helpers/test-harness';
+
+const composerMocks = vi.hoisted(() => ({
+  setComposerText: vi.fn((_text: string) => true),
+}));
+
+vi.mock('@/chatgpt/composer', () => ({
+  setComposerText: (text: string) => composerMocks.setComposerText(text),
+}));
 
 vi.mock('@/features/conversations/hooks', () => ({
   conversationItems: () => [],
@@ -44,6 +53,7 @@ vi.mock('wxt/browser', () => ({
 }));
 
 beforeEach(() => {
+  composerMocks.setComposerText.mockReset().mockReturnValue(true);
   Element.prototype.scrollIntoView = vi.fn();
   resetUiStore();
   const db = createDefaultDb(1000);
@@ -166,5 +176,75 @@ describe('CommandPalette stacked modal coordination', () => {
 
     rerender(<UnderlyingModal onClose={onCloseUnderlying} />);
     expect(document.activeElement).toBe(underlyingClose);
+  });
+
+  it('hands off templated prompts to PromptVariableDialog without stealing focus and inserts multiline text', () => {
+    const db = createDefaultDb(1000);
+    db.settings.features.promptLibrary = true;
+    db.prompts.diag = {
+      id: 'diag',
+      label: 'Diagnose error',
+      content: 'Diagnose this {{language:TypeScript}} failure:\n\n{{error}}',
+      source: 'manual',
+      sourceMessageId: null,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    useDbStore.setState({ db, hydrated: true, error: null });
+    useUiStore.setState({ paletteOpen: true, pendingPrompt: null });
+
+    const { rerender } = render(
+      <>
+        <CommandPalette />
+        <PromptVariableDialog />
+      </>,
+    );
+
+    const search = screen.getByRole('combobox');
+    fireEvent.change(search, { target: { value: 'Diagnose error' } });
+    fireEvent.click(screen.getByRole('option', { name: /Diagnose error/ }));
+
+    expect(composerMocks.setComposerText).not.toHaveBeenCalled();
+    expect(useUiStore.getState().paletteOpen).toBe(false);
+    expect(useUiStore.getState().pendingPrompt?.id).toBe('diag');
+
+    rerender(<PromptVariableDialog />);
+
+    const languageInput = screen.getByLabelText('language') as HTMLInputElement;
+    const errorTextarea = screen.getByLabelText('error') as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(languageInput);
+    expect(errorTextarea.tagName).toBe('TEXTAREA');
+
+    fireEvent.change(errorTextarea, { target: { value: 'TypeError: boom\n  at app.ts:12' } });
+    fireEvent.keyDown(errorTextarea, { key: 'Enter', metaKey: true });
+
+    expect(composerMocks.setComposerText).toHaveBeenCalledWith(
+      'Diagnose this TypeScript failure:\n\nTypeError: boom\n  at app.ts:12',
+    );
+    expect(useUiStore.getState().pendingPrompt).toBeNull();
+  });
+
+  it('inserts plain prompts directly from CommandPalette without opening the variable modal', () => {
+    const db = createDefaultDb(1000);
+    db.settings.features.promptLibrary = true;
+    db.prompts.plain = {
+      id: 'plain',
+      label: 'Plain greeting',
+      content: 'Hello from Quick Switch.',
+      source: 'manual',
+      sourceMessageId: null,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    useDbStore.setState({ db, hydrated: true, error: null });
+    useUiStore.setState({ paletteOpen: true, pendingPrompt: null });
+
+    render(<CommandPalette />);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Plain greeting' } });
+    fireEvent.click(screen.getByRole('option', { name: /Plain greeting/ }));
+
+    expect(composerMocks.setComposerText).toHaveBeenCalledWith('Hello from Quick Switch.');
+    expect(useUiStore.getState().pendingPrompt).toBeNull();
+    expect(useUiStore.getState().paletteOpen).toBe(false);
   });
 });

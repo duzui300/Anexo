@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PromptPalette } from '@/app/overlay/PromptPalette';
+import { PromptVariableDialog } from '@/app/overlay/PromptVariableDialog';
 import { applyCommand, type DbCommand } from '@/data/commands';
 import { createDefaultDb } from '@/data/defaults';
 import { PROMPT_PACKS, packSource } from '@/domain/prompt-packs';
@@ -43,7 +44,7 @@ beforeEach(() => {
   mocks.setComposerText.mockReturnValue(true);
   const db = createDefaultDb(1000);
   useDbStore.setState({ db, hydrated: true, error: null });
-  useUiStore.setState({ promptDraft: null, promptPaletteOpen: false });
+  useUiStore.setState({ promptDraft: null, promptPaletteOpen: false, pendingPrompt: null });
 });
 
 afterEach(() => {
@@ -296,5 +297,88 @@ describe('PromptPalette template variables', () => {
       'Review this TypeScript code for error handling (TypeScript).',
     );
     expect(useUiStore.getState().promptPaletteOpen).toBe(false);
+  });
+});
+
+describe('PromptLibrary insertion and variable-fill modal handoff', () => {
+  it('inserts plain prompts directly without opening the variable modal', () => {
+    const db = createDefaultDb(1000);
+    db.prompts.plain = {
+      id: 'plain',
+      label: 'Plain summary',
+      content: 'Summarize the key decisions.',
+      source: 'manual',
+      sourceMessageId: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    render(<PromptLibrary />);
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }));
+
+    expect(mocks.setComposerText).toHaveBeenCalledWith('Summarize the key decisions.');
+    expect(useUiStore.getState().pendingPrompt).toBeNull();
+  });
+
+  it('shows inline no-composer notice when direct insertion fails', () => {
+    mocks.setComposerText.mockReturnValue(false);
+    const db = createDefaultDb(1000);
+    db.prompts.plain = {
+      id: 'plain',
+      label: 'Plain summary',
+      content: 'Summarize the key decisions.',
+      source: 'manual',
+      sourceMessageId: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    render(<PromptLibrary />);
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Open a chat before inserting a prompt.');
+  });
+
+  it('opens the variable-fill modal for templated prompts and inserts multiline rendered text', () => {
+    const db = createDefaultDb(1000);
+    const reviewDiff = PROMPT_PACKS[0]!.prompts[0]!;
+    db.prompts.review = {
+      id: 'review',
+      label: reviewDiff.label,
+      content: reviewDiff.content,
+      source: packSource(PROMPT_PACKS[0]!.slug),
+      sourceMessageId: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    render(
+      <>
+        <PromptLibrary />
+        <PromptVariableDialog />
+      </>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }));
+    expect(mocks.setComposerText).not.toHaveBeenCalled();
+    expect(useUiStore.getState().pendingPrompt?.id).toBe('review');
+
+    const languageInput = screen.getByLabelText('language') as HTMLInputElement;
+    const codeTextarea = screen.getByLabelText('code') as HTMLTextAreaElement;
+    expect(languageInput.tagName).toBe('INPUT');
+    expect(languageInput.value).toBe('TypeScript');
+    expect(codeTextarea.tagName).toBe('TEXTAREA');
+
+    const snippet = 'const a = 1;\nconst b = 2;';
+    fireEvent.change(codeTextarea, { target: { value: snippet } });
+    fireEvent.keyDown(codeTextarea, { key: 'Enter', ctrlKey: true });
+
+    expect(mocks.setComposerText).toHaveBeenCalledWith(
+      'Review the following TypeScript change for correctness, edge cases, and maintainability. List concrete issues by severity and suggest minimal fixes:\n\nconst a = 1;\nconst b = 2;',
+    );
+    expect(useUiStore.getState().pendingPrompt).toBeNull();
   });
 });

@@ -216,6 +216,20 @@ describe('stores/ui-store', () => {
 
     useUiStore.getState().closePromptDraft();
     expect(useUiStore.getState().promptDraft).toBeNull();
+
+    const prompt = {
+      id: 'prompt-1',
+      label: 'Review diff',
+      content: 'Review {{code}}',
+      source: 'manual',
+      sourceMessageId: null,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    useUiStore.getState().openPromptVariables(prompt);
+    expect(useUiStore.getState().pendingPrompt).toEqual(prompt);
+    useUiStore.getState().closePromptVariables();
+    expect(useUiStore.getState().pendingPrompt).toBeNull();
   });
 });
 

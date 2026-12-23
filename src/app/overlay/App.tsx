@@ -5,6 +5,7 @@ import { CommandPalette, CommandPaletteShortcut } from './CommandPalette';
 import { ComposerTools } from './ComposerTools';
 import { OptimizerDialog } from './OptimizerDialog';
 import { PromptPalette } from './PromptPalette';
+import { PromptVariableDialog } from './PromptVariableDialog';
 import { SelectionActions } from './SelectionActions';
 import { SessionBoard } from './SessionBoard';
 
@@ -26,6 +27,7 @@ export function OverlayApp() {
       <OptimizerDialog />
       <PromptPalette />
       {paletteOpen ? <CommandPalette /> : null}
+      <PromptVariableDialog />
     </>
   );
 }
