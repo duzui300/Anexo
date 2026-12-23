@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
+import { groupConversationTurns } from '@/domain/tool-steps';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { t } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
@@ -34,10 +35,7 @@ export function BookmarksPanel() {
   }, [db.bookmarks, scope, conversationId]);
 
   const visibleCount = useMemo(
-    () =>
-      (detail.data?.messages ?? []).filter(
-        (message) => message.role === 'user' || message.role === 'assistant',
-      ).length,
+    () => groupConversationTurns(detail.data?.messages ?? []).length,
     [detail.data],
   );
 

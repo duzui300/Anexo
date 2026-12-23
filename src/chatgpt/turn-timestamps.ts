@@ -1,3 +1,4 @@
+import { groupConversationTurns } from '@/domain/tool-steps';
 import type { ConversationMessage } from '@/types/chatgpt';
 import {
   escapeCssAttribute,
@@ -113,9 +114,10 @@ export function applyTurnTimestamps(
   const wanted = new Set<string>();
   const byId = indexMessageElementsById(root);
   const fallbackTurns = getConversationTurns(root);
+  const turns = groupConversationTurns(messages);
   let applied = 0;
 
-  messages.forEach((message, index) => {
+  turns.forEach(({ message, index }) => {
     if (message.createTime === null) return;
     // Prefer the stable message id, then the rendered turn order.
     let element: HTMLElement | null;

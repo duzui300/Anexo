@@ -15,6 +15,7 @@ import {
 } from '@/ai/session-agent';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { getConversation, type ConversationPatch } from '@/chatgpt/conversations';
+import { groupConversationTurns } from '@/domain/tool-steps';
 import { getLocale, t } from '@/i18n';
 import { request } from '@/platform/messaging';
 import { dispatchAndCommit } from '@/stores/actions';
@@ -339,10 +340,9 @@ function SessionAiDrawerInner({
         try {
           const detail = await getConversation(id);
           if (!detail) continue;
-          const preview = detail.messages
-            .filter((msg) => msg.role === 'user' || msg.role === 'assistant')
+          const preview = groupConversationTurns(detail.messages)
             .slice(0, 4)
-            .map((msg) => `${msg.role}: ${msg.text.replace(/\s+/g, ' ').slice(0, 260)}`)
+            .map((turn) => `${turn.role}: ${turn.message.text.replace(/\s+/g, ' ').slice(0, 260)}`)
             .join('\n');
           excerpts.push(`### id="${detail.id}" title=${JSON.stringify(detail.title)}\n${preview}`);
         } catch {

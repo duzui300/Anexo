@@ -3,6 +3,7 @@ import { Copy, Sparkles, StickyNote } from 'lucide-react';
 import { findMessageHost, getMessageId, getMessageRole, getTurnIndex } from '@/chatgpt/selectors';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { MessageRole } from '@/data/schema';
+import { groupConversationTurns } from '@/domain/tool-steps';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { t } from '@/i18n';
 import { updateSettings } from '@/stores/actions';
@@ -94,11 +95,9 @@ export function SelectionActions() {
       }
 
       const messageId = getMessageId(host);
-      const messages = (detailRef.current?.messages ?? []).filter(
-        (message) => message.role === 'user' || message.role === 'assistant',
-      );
-      const found = messageId ? messages.findIndex((message) => message.id === messageId) : -1;
-      const messageIndex = found >= 0 ? found : (getTurnIndex(element) ?? 0);
+      const turns = groupConversationTurns(detailRef.current?.messages ?? []);
+      const found = messageId ? turns.find((turn) => turn.message.id === messageId) : undefined;
+      const messageIndex = found ? found.index : (getTurnIndex(element) ?? 0);
       const maxLeft = Math.max(90, window.innerWidth - 90);
 
       setSnapshot({
