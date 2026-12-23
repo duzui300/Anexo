@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { Copy, Sparkles, StickyNote } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Copy, Sparkles, StickyNote } from 'lucide-react';
 import { findMessageHost, getMessageId, getMessageRole, getTurnIndex } from '@/chatgpt/selectors';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { MessageRole } from '@/data/schema';
+import { isNotesInteractive } from '@/domain/feature-capabilities';
+import { newId } from '@/domain/id';
 import { groupConversationTurns } from '@/domain/tool-steps';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { t } from '@/i18n';
-import { updateSettings } from '@/stores/actions';
-import { useSettings } from '@/stores/db-store';
+import { dispatchAndCommit, updateSettings } from '@/stores/actions';
+import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 
 interface SelectionSnapshot {
@@ -36,6 +38,7 @@ function roleFrom(value: string | null): MessageRole {
  */
 export function SelectionActions() {
   const settings = useSettings();
+  const db = useDbStore((state) => state.db);
   const enabled = settings.features.selectionActions;
   const conversationId = useCurrentConversationId();
   const detail = useConversationDetail(enabled ? conversationId : null);
@@ -47,7 +50,8 @@ export function SelectionActions() {
       state.boardOpen ||
       state.paletteOpen ||
       state.optimizerOpen ||
-      state.promptPaletteOpen,
+      state.promptPaletteOpen ||
+      Boolean(state.pendingPrompt),
   );
   const [snapshot, setSnapshot] = useState<SelectionSnapshot | null>(null);
   const detailRef = useRef(detail.data);
@@ -154,8 +158,49 @@ export function SelectionActions() {
     setSnapshot(null);
   };
 
-  const addNote = () => {
+  const existingBookmarkId = (() => {
+    if (!conversationId) return null;
+    const targetKey = snapshot.messageId || `index:${snapshot.messageIndex}`;
+    for (const bookmark of Object.values(db.bookmarks)) {
+      if (bookmark.conversationId !== conversationId) continue;
+      const key = bookmark.messageId ?? `index:${bookmark.messageIndex}`;
+      if (
+        key === targetKey ||
+        key === `index:${snapshot.messageIndex}` ||
+        (snapshot.messageId === null && bookmark.messageIndex === snapshot.messageIndex)
+      ) {
+        return bookmark.id;
+      }
+    }
+    return null;
+  })();
+
+  const toggleBookmark = () => {
     if (!conversationId) return;
+    if (existingBookmarkId) {
+      void dispatchAndCommit({ kind: 'bookmark/remove', id: existingBookmarkId }).catch(() => {});
+    } else {
+      void dispatchAndCommit({
+        kind: 'bookmark/add',
+        bookmark: {
+          id: newId('bookmark'),
+          conversationId,
+          messageId: snapshot.messageId ? snapshot.messageId.slice(0, 256) : null,
+          messageIndex: snapshot.messageIndex,
+          role: snapshot.role,
+          preview: snapshot.text.slice(0, 500),
+          conversationTitle: detail.data?.title ? detail.data.title.slice(0, 300) : null,
+          createdAt: Date.now(),
+        },
+      }).catch(() => {});
+    }
+    clearSelection();
+  };
+
+  const notesInteractive = isNotesInteractive(settings.features);
+
+  const addNote = () => {
+    if (!conversationId || !notesInteractive) return;
     openNoteTarget({
       conversationId,
       conversationTitle: detail.data?.title ?? null,
@@ -188,7 +233,13 @@ export function SelectionActions() {
       aria-label={t('selection.title')}
       onMouseDown={(event) => event.preventDefault()}
     >
-      {settings.features.notes ? (
+      {settings.features.bookmarks ? (
+        <button type="button" aria-pressed={Boolean(existingBookmarkId)} onClick={toggleBookmark}>
+          {existingBookmarkId ? <BookmarkCheck size={13} /> : <Bookmark size={13} />}
+          {existingBookmarkId ? t('selection.removeBookmark') : t('selection.bookmark')}
+        </button>
+      ) : null}
+      {notesInteractive ? (
         <button type="button" onClick={addNote}>
           <StickyNote size={13} />
           {t('selection.note')}

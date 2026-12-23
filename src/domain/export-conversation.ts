@@ -90,6 +90,25 @@ export function renderConversationMessagesHtml(detail: ConversationDetail): stri
     .join('\n');
 }
 
+export const EXPORTED_HTML_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+
+export const EXPORT_BASE_CSS = `
+  :root { color-scheme: light; }
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+         max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; color: #0f172a;
+         background: #fff; line-height: 1.6; }
+  h1 { font-size: 22px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: #64748b; }
+  .message.user { border-left: 3px solid #10a37f; padding-left: 12px; }
+  .message.assistant { border-left: 3px solid #0d9488; padding-left: 12px; }
+  .tool-steps { margin: 8px 0 12px; padding: 8px 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; font-size: 13px; }
+  .tool-steps summary { cursor: pointer; font-weight: 600; color: #475569; }
+  .tool-steps ul { margin: 8px 0 0; padding-left: 18px; }
+  .tool-steps li { margin: 4px 0; overflow-wrap: anywhere; }
+  p { margin: 8px 0; overflow-wrap: anywhere; }
+  footer { margin-top: 32px; color: #94a3b8; font-size: 12px; }`;
+
 export const PRINT_BASE_CSS = `
   @page { margin: 16mm; }
   @media print {
@@ -111,22 +130,9 @@ export function conversationToHtml(detail: ConversationDetail): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="${EXPORTED_HTML_CSP}">
 <title>${title} — ChatGPT export</title>
-<style>
-  :root { color-scheme: light; }
-  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-         max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; color: #0f172a;
-         background: #fff; line-height: 1.6; }
-  h1 { font-size: 22px; }
-  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: #64748b; }
-  .message.user { border-left: 3px solid #10a37f; padding-left: 12px; }
-  .message.assistant { border-left: 3px solid #0d9488; padding-left: 12px; }
-  .tool-steps { margin: 8px 0 12px; padding: 8px 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; font-size: 13px; }
-  .tool-steps summary { cursor: pointer; font-weight: 600; color: #475569; }
-  .tool-steps ul { margin: 8px 0 0; padding-left: 18px; }
-  .tool-steps li { margin: 4px 0; overflow-wrap: anywhere; }
-  p { margin: 8px 0; overflow-wrap: anywhere; }
-  footer { margin-top: 32px; color: #94a3b8; font-size: 12px; }${PRINT_BASE_CSS}
+<style>${EXPORT_BASE_CSS}${PRINT_BASE_CSS}
 </style>
 </head>
 <body>

@@ -357,3 +357,73 @@ test('switches theme and locale in the Command Center and persists across reload
 
   await page.close();
 });
+
+test('fills multiline template variables from Prompt Library and preserves newlines in composer', async ({
+  openChatGptPage,
+  openCommandCenter,
+}) => {
+  const page = await openChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+
+  await openCommandCenter(page);
+  const command = page.locator('#anexo-overlay-host .ax-command');
+  // Switch to Light theme to also verify light-mode modal layout
+  await command
+    .getByRole('group', { name: 'Theme' })
+    .getByRole('button', { name: 'Light' })
+    .click();
+  await command.locator('.ax-nav-item', { hasText: 'Library' }).click();
+
+  const codeReviewRow = command.locator('.ax-prompt-row', { hasText: 'Code Review' }).first();
+  const installBtn = codeReviewRow.getByRole('button', { name: 'Install' });
+  if (await installBtn.isVisible()) {
+    await installBtn.click();
+  }
+
+  const reviewDiffRow = command.locator('.ax-prompt-row', { hasText: 'Review diff' }).first();
+  await expect(reviewDiffRow).toBeVisible();
+  await reviewDiffRow.getByRole('button', { name: 'Insert' }).click();
+
+  const modal = page.locator('#anexo-overlay-host .ax-prompt-variables');
+  await expect(modal).toBeVisible();
+  await expect(modal.locator('.ax-prompt-variables__title')).toHaveText('Review diff');
+
+  const languageInput = modal.getByLabel('language');
+  const codeTextarea = modal.getByLabel('code');
+  await expect(languageInput).toHaveValue('TypeScript');
+
+  const snippet = 'async function fetchWithRetry(url: string) {\n  return fetch(url);\n}';
+  await codeTextarea.fill(snippet);
+  await expect(modal.locator('.ax-prompt-var-form__preview')).toContainText(
+    'Review the following TypeScript change',
+  );
+  await expect(modal.locator('.ax-prompt-var-form__preview')).toContainText(snippet);
+
+  await page.screenshot({ path: resolve(process.cwd(), 'test-results/prompt-variable-modal.png') });
+
+  // Escape closes only the variable modal without closing Command Center
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await expect(command).toBeVisible();
+
+  // Re-open, fill, and submit via Insert button
+  await reviewDiffRow.getByRole('button', { name: 'Insert' }).click();
+  await expect(modal).toBeVisible();
+  await modal.getByLabel('code').fill(snippet);
+  await modal.getByRole('button', { name: 'Insert' }).click();
+  await expect(modal).toBeHidden();
+
+  const composerText = await page.locator('#prompt-textarea').innerText();
+  expect(composerText).toContain('Review the following TypeScript change');
+  expect(composerText).toContain('async function fetchWithRetry(url: string) {');
+  expect(composerText).toContain('return fetch(url);');
+
+  // Restore dark theme so subsequent tests start cleanly
+  await command.locator('.ax-nav-item', { hasText: 'General' }).click();
+  await command
+    .getByRole('group', { name: 'Theme' })
+    .getByRole('button', { name: 'System' })
+    .click();
+  await page.keyboard.press('Escape');
+  await page.close();
+});

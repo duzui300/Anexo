@@ -6,6 +6,39 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
+### Added
+
+- **Prompt variable-fill modal**: Prompt Library, Quick Switch, and the `//` prompt palette share a
+  variable form with multiline textareas for block variables (`code`, `error`, `text`, `notes`,
+  `message`, `proposal`, `source`, or placeholders alone on a line), a newline-preserving preview,
+  `Ctrl/Cmd+Enter` submission, and an inline no-composer notice that keeps entered values.
+- **Topmost dialog stack**: only the topmost dialog handles `Tab` and `Escape`; Escape during an
+  active import no longer dismisses the preview; Quick Switch coordinates focus and closing with
+  the Command Center and Session Board.
+- **Centralized feature capabilities**: organizer, board, folder, and rail-tab entries respect
+  feature toggles consistently; the Command Center shows when rail-hosted tools are inactive while
+  the right panel is off; the selection Note action requires the right panel.
+- **Queued bulk exports**: bulk ZIP and PDF exports run through the bulk queue with pause/resume on
+  HTTP 429, stop, and retry of failed items only; bulk actions lock controls while running and
+  propagate `AbortSignal` to in-flight requests.
+- **Selection lifecycle guards**: changing scope, filters, search, or disabling bulk mode exits
+  selection; hidden items are pruned from the selection.
+
+### Changed
+
+- Decomposed `ConversationSection` and extracted shared `BulkActionBar`, `BulkProgressNotice`,
+  `InlineRenameInput`, `ConversationRowMenu`, and `useConversationExport` modules.
+- Extracted the Options page and shared `useDataTransfer`, `DataManagementSection`, and
+  `useExtensionPageBootstrap`; Welcome now live-syncs database updates; extension version lookup is
+  shared.
+- Removed dead `computeMoveMenuPosition` and `siblingOrder` helpers plus orphaned i18n keys;
+  migrated ESLint config to `defineConfig()`.
+- Raised global coverage thresholds to 88% statements, 78% branches, 86% functions, and 90% lines,
+  with expanded unit, component, and E2E coverage for PDF export, native Projects, minimap tool
+  steps, prompt variables, and runtime adapters.
+
 ## [0.5.1] - 2026-12-23
 
 ### Fixed

@@ -681,4 +681,53 @@ describe('testProvider', () => {
       });
     }
   });
+
+  it('omits Authorization header when apiKeyOrigin is null or does not match baseUrl origin', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(createJsonResponse({ data: [{ id: 'llama3' }] }))
+      .mockResolvedValueOnce(
+        createJsonResponse({ choices: [{ message: { content: 'local reply' } }] }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const mismatchedLocal = makeConfig({
+      baseUrl: 'http://localhost:11434/v1',
+      apiKey: 'sk-openai-secret',
+      apiKeyOrigin: 'https://api.openai.com',
+    });
+
+    await testProvider(mismatchedLocal);
+    const [, testInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(testInit.headers).toEqual({ Accept: 'application/json' });
+
+    await completeChat(
+      { ...mismatchedLocal, apiKeyOrigin: null },
+      { messages: [{ role: 'user', content: 'hi' }], stream: false },
+    );
+    const [, chatInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(chatInit.headers).toEqual({
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    });
+  });
+
+  it('sends Authorization header on local provider when apiKeyOrigin explicitly matches local origin', async () => {
+    const fetchMock = vi.fn(async () => createJsonResponse({ data: [{ id: 'mock' }] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await testProvider(
+      makeConfig({
+        baseUrl: 'http://127.0.0.1:11435/v1',
+        apiKey: 'local-bound-key',
+        apiKeyOrigin: 'http://127.0.0.1:11435',
+      }),
+    );
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(init.headers).toEqual({
+      Accept: 'application/json',
+      Authorization: 'Bearer local-bound-key',
+    });
+  });
 });

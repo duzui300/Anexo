@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CornerDownLeft, Search } from 'lucide-react';
 import { setComposerText } from '@/chatgpt/composer';
 import { getComposer } from '@/chatgpt/selectors';
 import type { Prompt } from '@/data/schema';
-import { extractPromptVariables, renderPromptTemplate } from '@/domain/prompt-variables';
+import { extractPromptVariables } from '@/domain/prompt-variables';
 import { t } from '@/i18n';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
+import { PromptVariableForm } from './PromptVariableForm';
 
 function preview(text: string, length = 140): string {
   return text.replace(/\s+/g, ' ').trim().slice(0, length);
@@ -21,22 +22,22 @@ export function PromptPalette() {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [selectedPrompt, setSelectedPrompt] = useState<Prompt | null>(null);
-  const [variableValues, setVariableValues] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<string | null>(null);
   const [bottomInset, setBottomInset] = useState(96);
   const [maxHeight, setMaxHeight] = useState(560);
   const inputRef = useRef<HTMLInputElement>(null);
-  const firstVarRef = useRef<HTMLInputElement>(null);
+  const firstVarRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) {
       setSelectedPrompt(null);
-      setVariableValues({});
+      setNotice(null);
       return;
     }
     setQuery('');
     setActive(0);
     setSelectedPrompt(null);
-    setVariableValues({});
+    setNotice(null);
     window.setTimeout(() => inputRef.current?.focus(), 0);
   }, [open]);
 
@@ -47,7 +48,7 @@ export function PromptPalette() {
       event.preventDefault();
       if (selectedPrompt) {
         setSelectedPrompt(null);
-        setVariableValues({});
+        setNotice(null);
         window.setTimeout(() => inputRef.current?.focus(), 0);
         return;
       }
@@ -102,39 +103,36 @@ export function PromptPalette() {
     if (active >= items.length) setActive(Math.max(0, items.length - 1));
   }, [items.length, active]);
 
-  const selectedVariables = useMemo(
-    () => (selectedPrompt ? extractPromptVariables(selectedPrompt.content) : []),
-    [selectedPrompt],
-  );
-
   if (!open) return null;
 
   const choose = (prompt: Prompt) => {
+    setNotice(null);
     const variables = extractPromptVariables(prompt.content);
     if (variables.length === 0) {
-      if (setComposerText(prompt.content)) close();
+      if (setComposerText(prompt.content)) {
+        close();
+      } else {
+        setNotice(t('palette.noComposer'));
+      }
       return;
     }
-    const initial: Record<string, string> = {};
-    for (const variable of variables) {
-      initial[variable.name] = variable.defaultValue;
-    }
     setSelectedPrompt(prompt);
-    setVariableValues(initial);
     window.setTimeout(() => firstVarRef.current?.focus(), 0);
   };
 
   const goBack = () => {
     setSelectedPrompt(null);
-    setVariableValues({});
+    setNotice(null);
     window.setTimeout(() => inputRef.current?.focus(), 0);
   };
 
-  const submitVariables = (event: FormEvent) => {
-    event.preventDefault();
-    if (!selectedPrompt) return;
-    const rendered = renderPromptTemplate(selectedPrompt.content, variableValues);
-    if (setComposerText(rendered)) close();
+  const submitRendered = (rendered: string) => {
+    if (setComposerText(rendered)) {
+      setNotice(null);
+      close();
+      return;
+    }
+    setNotice(t('palette.noComposer'));
   };
 
   return (
@@ -165,48 +163,17 @@ export function PromptPalette() {
               <strong className="ax-prompt-palette__label">{selectedPrompt.label}</strong>
             </div>
 
-            <form
-              className="ax-prompt-palette__list"
-              style={{ padding: '12px 14px', gap: 10 }}
-              onSubmit={submitVariables}
-            >
-              <span className="ax-prompt-palette__preview">{t('prompts.variablesFill')}</span>
-              {selectedVariables.map((variable, index) => (
-                <label key={variable.name} className="ax-field">
-                  <span>{variable.name}</span>
-                  <input
-                    ref={index === 0 ? firstVarRef : undefined}
-                    className="ax-input"
-                    value={variableValues[variable.name] ?? ''}
-                    onChange={(event) =>
-                      setVariableValues((current) => ({
-                        ...current,
-                        [variable.name]: event.target.value,
-                      }))
-                    }
-                    placeholder={
-                      variable.defaultValue ||
-                      t('prompts.variablePlaceholder', { name: variable.name })
-                    }
-                  />
-                </label>
-              ))}
-              <div className="ax-note" style={{ whiteSpace: 'pre-wrap' }}>
-                {preview(renderPromptTemplate(selectedPrompt.content, variableValues), 240)}
-              </div>
-              <div className="ax-inline">
-                <button type="submit" className="ax-btn ax-btn--primary">
-                  {t('prompts.insert')}
-                </button>
-                <button type="button" className="ax-btn" onClick={goBack}>
-                  {t('prompts.variablesBack')}
-                </button>
-              </div>
-            </form>
-
-            <div className="ax-prompt-palette__footer">
-              <span>{t('prompts.variablesHint')}</span>
-            </div>
+            <PromptVariableForm
+              prompt={selectedPrompt}
+              onSubmit={submitRendered}
+              onCancel={goBack}
+              cancelLabel={t('prompts.variablesBack')}
+              notice={notice}
+              hint={t('prompts.variablesHint')}
+              firstInputRef={firstVarRef}
+              showSubtitle
+              compact
+            />
           </>
         ) : (
           <>
@@ -283,7 +250,7 @@ export function PromptPalette() {
             )}
 
             <div className="ax-prompt-palette__footer">
-              <span>{t('prompts.paletteHint')}</span>
+              <span>{notice ?? t('prompts.paletteHint')}</span>
             </div>
           </>
         )}

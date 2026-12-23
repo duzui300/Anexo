@@ -1,4 +1,4 @@
-import { chatCompletionsUrl, modelsUrl } from './config';
+import { chatCompletionsUrl, modelsUrl, providerOrigin } from './config';
 import { AiError, asAiError, mapHttpStatus, redactSecrets } from './errors';
 import { extractChatChunk, parseSseJson, SSE_DONE, SseDecoder } from './sse';
 import type { ChatMessage, ProviderConfig } from './types';
@@ -18,11 +18,22 @@ export interface CompletionResult {
   usage: unknown;
 }
 
+function authorizationHeader(config: ProviderConfig): Record<string, string> {
+  const apiKey = config.apiKey.trim();
+  if (!apiKey) return {};
+  if (config.apiKeyOrigin !== undefined) {
+    if (!config.apiKeyOrigin || config.apiKeyOrigin !== providerOrigin(config.baseUrl)) {
+      return {};
+    }
+  }
+  return { Authorization: `Bearer ${apiKey}` };
+}
+
 function authHeaders(config: ProviderConfig, accept: string): Record<string, string> {
   return {
     'Content-Type': 'application/json',
     Accept: accept,
-    ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
+    ...authorizationHeader(config),
   };
 }
 
@@ -221,7 +232,7 @@ export async function testProvider(config: ProviderConfig): Promise<ConnectionTe
       method: 'GET',
       headers: {
         Accept: 'application/json',
-        ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
+        ...authorizationHeader(config),
       },
       credentials: 'omit',
       redirect: 'error',

@@ -135,6 +135,38 @@ function salvageTruncatedJsonObjects(payload: string): unknown[] {
   return out;
 }
 
+export interface ParseValidSessionActionsOptions {
+  maxActions?: number;
+  clampInspectIds?: boolean;
+}
+
+export function parseValidSessionActions(
+  actions: readonly unknown[] | undefined,
+  options: ParseValidSessionActionsOptions = {},
+): SessionAction[] {
+  if (!Array.isArray(actions)) return [];
+  const { maxActions, clampInspectIds = false } = options;
+  const valid: SessionAction[] = [];
+  for (const item of actions) {
+    if (maxActions !== undefined && valid.length >= maxActions) break;
+    // Clamp inspect_conversations to max 5 IDs before schema check so valid requests aren't dropped.
+    const normalized =
+      clampInspectIds &&
+      item &&
+      typeof item === 'object' &&
+      (item as { type?: unknown }).type === 'inspect_conversations' &&
+      Array.isArray((item as { conversationIds?: unknown }).conversationIds)
+        ? {
+            ...(item as Record<string, unknown>),
+            conversationIds: (item as { conversationIds: unknown[] }).conversationIds.slice(0, 5),
+          }
+        : item;
+    const result = SessionActionSchema.safeParse(normalized);
+    if (result.success) valid.push(result.data);
+  }
+  return valid;
+}
+
 function parseRawActions(rawPayload: string): SessionAction[] {
   const payload = rawPayload
     .trim()
@@ -171,24 +203,10 @@ function parseRawActions(rawPayload: string): SessionAction[] {
     candidates = salvageTruncatedJsonObjects(payload);
   }
 
-  const actions: SessionAction[] = [];
-  for (const item of candidates) {
-    if (actions.length >= MAX_ACTIONS_PER_TURN) break;
-    // Clamp inspect_conversations to max 5 IDs before schema check so valid requests aren't dropped.
-    const normalized =
-      item &&
-      typeof item === 'object' &&
-      (item as { type?: unknown }).type === 'inspect_conversations' &&
-      Array.isArray((item as { conversationIds?: unknown }).conversationIds)
-        ? {
-            ...(item as Record<string, unknown>),
-            conversationIds: (item as { conversationIds: unknown[] }).conversationIds.slice(0, 5),
-          }
-        : item;
-    const result = SessionActionSchema.safeParse(normalized);
-    if (result.success) actions.push(result.data);
-  }
-  return actions;
+  return parseValidSessionActions(candidates, {
+    maxActions: MAX_ACTIONS_PER_TURN,
+    clampInspectIds: true,
+  });
 }
 
 export function extractSessionAgentOutput(rawText: string): ParsedSessionAgentOutput {

@@ -23,7 +23,13 @@ import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { UiSettings } from '@/data/schema';
 import { mergeConversationSummaries } from '@/domain/conversation-list';
 import { rankByQuery } from '@/domain/command-search';
+import {
+  isBoardAvailable,
+  isOrganizerAvailable,
+  isRailTabAvailable,
+} from '@/domain/feature-capabilities';
 import { buildFolderTree, flattenFolderTree } from '@/domain/folder-tree';
+import { extractPromptVariables } from '@/domain/prompt-variables';
 import {
   conversationItems,
   useConversationIndex,
@@ -35,7 +41,7 @@ import { request } from '@/platform/messaging';
 import { updateSettings } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
-import { getDeepActiveElement } from '@/ui/use-dialog-focus';
+import { useDialogFocus } from '@/ui/use-dialog-focus';
 
 type PaletteGroupKey = 'action' | 'conversation' | 'folder' | 'prompt';
 
@@ -66,6 +72,7 @@ export function CommandPalette() {
   const openCommandCenter = useUiStore((state) => state.openCommandCenter);
   const openBoard = useUiStore((state) => state.openBoard);
   const requestOrganizer = useUiStore((state) => state.requestOrganizer);
+  const openPromptVariables = useUiStore((state) => state.openPromptVariables);
   const settings = useSettings();
   const db = useDbStore((state) => state.db);
   const currentConversationId = useCurrentConversationId();
@@ -73,33 +80,33 @@ export function CommandPalette() {
   const debouncedQuery = useDebouncedValue(query.trim(), 200);
   const [active, setActive] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const initialModalsRef = useRef({
+    commandCenterOpen: useUiStore.getState().commandCenterOpen,
+    boardOpen: useUiStore.getState().boardOpen,
+    optimizerOpen: useUiStore.getState().optimizerOpen,
+    promptPaletteOpen: useUiStore.getState().promptPaletteOpen,
+    pendingPrompt: Boolean(useUiStore.getState().pendingPrompt),
+  });
 
   const index = useConversationIndex(true);
   const indexItems = useMemo(() => conversationItems(index.data), [index.data]);
   const serverSearch = useConversationSearch(debouncedQuery.length >= 2 ? debouncedQuery : '');
   const serverItems = useMemo(() => conversationItems(serverSearch.data), [serverSearch.data]);
 
-  useEffect(() => {
-    const target = getDeepActiveElement();
-    inputRef.current?.focus();
-    return () => {
-      const ui = useUiStore.getState();
-      if (ui.commandCenterOpen || ui.boardOpen || ui.optimizerOpen || ui.promptPaletteOpen) return;
-      if (target?.isConnected && typeof target.focus === 'function') target.focus();
-    };
-  }, []);
-
-  useEffect(() => {
-    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      close();
-    };
-    window.addEventListener('keydown', onWindowKeyDown, true);
-    return () => window.removeEventListener('keydown', onWindowKeyDown, true);
-  }, [close]);
+  useDialogFocus(dialogRef, close, inputRef, undefined, () => {
+    const ui = useUiStore.getState();
+    const initial = initialModalsRef.current;
+    return !(
+      (!initial.commandCenterOpen && ui.commandCenterOpen) ||
+      (!initial.boardOpen && ui.boardOpen) ||
+      (!initial.optimizerOpen && ui.optimizerOpen) ||
+      (!initial.promptPaletteOpen && ui.promptPaletteOpen) ||
+      (!initial.pendingPrompt && Boolean(ui.pendingPrompt))
+    );
+  });
 
   useEffect(() => {
     setActive(0);
@@ -109,13 +116,15 @@ export function CommandPalette() {
     const list: PaletteEntry[] = [];
     const push = (entry: Omit<PaletteEntry, 'group'>) => list.push({ ...entry, group: 'action' });
 
-    push({
-      id: 'action-organizer',
-      label: t('palette.openOrganizer'),
-      icon: FolderTree,
-      run: () => requestOrganizer('all'),
-    });
-    if (settings.features.sidebar) {
+    if (isOrganizerAvailable(settings.features)) {
+      push({
+        id: 'action-organizer',
+        label: t('palette.openOrganizer'),
+        icon: FolderTree,
+        run: () => requestOrganizer('all'),
+      });
+    }
+    if (isBoardAvailable(settings.features)) {
       push({
         id: 'action-board',
         label: t('sidebar.openBoard'),
@@ -152,27 +161,22 @@ export function CommandPalette() {
       run: () => window.location.assign('/'),
     });
 
-    if (settings.features.rightRail) {
-      const rail = (id: string, label: string, icon: LucideIcon, tab: UiSettings['railTab']) => {
-        push({
-          id,
-          label,
-          icon,
-          run: () => {
-            void updateSettings({ ui: { railTab: tab, railOpen: true } }).catch(() => {});
-          },
-        });
-      };
-      if (settings.features.minimap) rail('action-minimap', t('rail.minimap'), MapIcon, 'minimap');
-      if (settings.features.bookmarks) {
-        rail('action-bookmarks', t('rail.bookmarks'), Bookmark, 'bookmarks');
-      }
-      if (settings.features.notes) rail('action-notes', t('rail.notes'), StickyNote, 'notes');
-      rail('action-side-chat', t('rail.sideChat'), MessageSquare, 'sideChat');
-      if (settings.features.followUps !== 'off') {
-        rail('action-followups', t('rail.followups'), Lightbulb, 'followups');
-      }
-    }
+    const rail = (id: string, label: string, icon: LucideIcon, tab: UiSettings['railTab']) => {
+      if (!isRailTabAvailable(settings.features, tab)) return;
+      push({
+        id,
+        label,
+        icon,
+        run: () => {
+          void updateSettings({ ui: { railTab: tab, railOpen: true } }).catch(() => {});
+        },
+      });
+    };
+    rail('action-minimap', t('rail.minimap'), MapIcon, 'minimap');
+    rail('action-bookmarks', t('rail.bookmarks'), Bookmark, 'bookmarks');
+    rail('action-notes', t('rail.notes'), StickyNote, 'notes');
+    rail('action-side-chat', t('rail.sideChat'), MessageSquare, 'sideChat');
+    rail('action-followups', t('rail.followups'), Lightbulb, 'followups');
 
     if (currentConversationId) {
       push({
@@ -188,19 +192,7 @@ export function CommandPalette() {
     }
 
     return list;
-  }, [
-    currentConversationId,
-    openBoard,
-    openCommandCenter,
-    requestOrganizer,
-    settings.features.bookmarks,
-    settings.features.followUps,
-    settings.features.minimap,
-    settings.features.notes,
-    settings.features.promptLibrary,
-    settings.features.rightRail,
-    settings.features.sidebar,
-  ]);
+  }, [currentConversationId, openBoard, openCommandCenter, requestOrganizer, settings.features]);
 
   const chatEntries = useMemo(() => {
     const immediate = query.trim();
@@ -231,6 +223,7 @@ export function CommandPalette() {
   }, [currentConversationId, debouncedQuery, indexItems, query, serverItems]);
 
   const folderEntries = useMemo(() => {
+    if (!isOrganizerAvailable(settings.features)) return [];
     const flattened = flattenFolderTree(buildFolderTree(db.folders), new Set());
     const names = new Map(Object.values(db.folders).map((folder) => [folder.id, folder.name]));
     const pathFor = (id: string): string => {
@@ -276,7 +269,7 @@ export function CommandPalette() {
       });
     }
     return entries;
-  }, [db.folders, requestOrganizer]);
+  }, [db.folders, requestOrganizer, settings.features]);
 
   const promptEntries = useMemo(() => {
     if (!settings.features.promptLibrary) return [];
@@ -287,12 +280,16 @@ export function CommandPalette() {
       hint: prompt.content.replace(/\s+/g, ' ').slice(0, 90),
       icon: Sparkles,
       run: () => {
+        if (extractPromptVariables(prompt.content).length > 0) {
+          openPromptVariables(prompt);
+          return;
+        }
         if (setComposerText(prompt.content)) return;
         setNotice(t('palette.noComposer'));
         return false;
       },
     }));
-  }, [db.prompts, settings.features.promptLibrary]);
+  }, [db.prompts, openPromptVariables, settings.features.promptLibrary]);
 
   const groups = useMemo(() => {
     const byGroup: PaletteGroup[] = [
@@ -341,6 +338,7 @@ export function CommandPalette() {
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Escape') {
+      if (event.defaultPrevented) return;
       event.preventDefault();
       close();
       return;
@@ -384,7 +382,13 @@ export function CommandPalette() {
         if (event.target === event.currentTarget) close();
       }}
     >
-      <div className="ax-palette" role="dialog" aria-modal="true" aria-label={t('palette.title')}>
+      <div
+        ref={dialogRef}
+        className="ax-palette"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('palette.title')}
+      >
         <div className="ax-palette__search">
           <Search size={17} />
           <input

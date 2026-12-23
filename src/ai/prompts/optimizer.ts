@@ -18,13 +18,17 @@ export function buildOptimizerMessages(
   input: string,
   context: OptimizerContextMessage[],
 ): ChatMessage[] {
-  const clippedInput = input.slice(0, MAX_INPUT);
+  const clippedInput = typeof input === 'string' ? input.slice(0, MAX_INPUT) : '';
   const contextLines: string[] = [];
   let used = 0;
-  const recent = context.slice(-6);
+  const rawContext = Array.isArray(context) ? context : [];
+  const recent = rawContext.slice(-6);
 
   for (let index = recent.length - 1; index >= 0; index -= 1) {
-    const message = recent[index]!;
+    const message = recent[index];
+    if (!message || typeof message !== 'object') continue;
+    if (message.role !== 'user' && message.role !== 'assistant') continue;
+    if (typeof message.content !== 'string') continue;
     const remaining = MAX_CONTEXT - used;
     if (remaining <= 0) break;
     const line = `[${message.role === 'assistant' ? 'Assistant' : 'User'}]: ${message.content}`;

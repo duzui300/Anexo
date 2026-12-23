@@ -516,5 +516,40 @@ describe('jumpToMessage', () => {
       expect(scrollIntoViewMock.mock.instances[0]).toBe(paragraph);
       expect(paragraph.style.outline).toBe('2px solid #8b9d77');
     });
+
+    it('locates and flashes the exact block for passages with adjacent inline markup', async () => {
+      appendTranscriptTurn(document.body, {
+        turnKey: 'inline-turn',
+        selectionMessageId: 'msg-inline',
+        html: '<p>Intro paragraph.</p><p id="target-p">Use <code>applyNoteHighlights(doc)</code>.</p>',
+      });
+      const targetParagraph = document.getElementById('target-p')!;
+      Range.prototype.getBoundingClientRect = vi.fn(
+        () =>
+          ({
+            top: 240,
+            left: 0,
+            right: 320,
+            bottom: 264,
+            width: 320,
+            height: 24,
+            x: 0,
+            y: 240,
+            toJSON: () => ({}),
+          }) as DOMRect,
+      );
+
+      const result = await jumpToMessage({
+        index: 0,
+        total: 1,
+        role: 'assistant',
+        preview: 'Use `applyNoteHighlights(doc)`.',
+      });
+
+      expect(result).toBe(true);
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(targetParagraph);
+      expect(targetParagraph.style.outline).toBe('2px solid #8b9d77');
+    });
   });
 });

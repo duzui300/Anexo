@@ -162,4 +162,47 @@ describe('PromptPalette', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(useUiStore.getState().promptPaletteOpen).toBe(false);
   });
+
+  it('renders multiline textareas, preserves newlines in preview and composer, and shows no-composer notice without clearing values', () => {
+    seedDbStore((db) => {
+      db.prompts.review = makePrompt({
+        id: 'review',
+        label: 'Review diff',
+        content: 'Review {{language:TypeScript}}:\n\n{{code}}',
+        updatedAt: 4_000,
+      });
+    });
+
+    render(<PromptPalette />);
+    fireEvent.click(screen.getByRole('option', { name: /Review diff/ }));
+
+    const languageInput = screen.getByLabelText('language') as HTMLInputElement;
+    const codeTextarea = screen.getByLabelText('code') as HTMLTextAreaElement;
+    expect(languageInput.tagName).toBe('INPUT');
+    expect(codeTextarea.tagName).toBe('TEXTAREA');
+
+    const multilineCode = 'function add(a: number, b: number) {\n  return a + b;\n}';
+    fireEvent.change(codeTextarea, { target: { value: multilineCode } });
+
+    const previewEl = document.querySelector('.ax-prompt-var-form__preview') as HTMLElement;
+    expect(previewEl.style.whiteSpace).toBe('pre-wrap');
+    expect(previewEl.textContent).toBe(`Review TypeScript:\n\n${multilineCode}`);
+
+    // When no composer is available, show notice and keep entered values intact
+    mocks.setComposerText.mockReturnValueOnce(false);
+    fireEvent.keyDown(codeTextarea, { key: 'Enter', ctrlKey: true });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Open a chat before inserting a prompt.');
+    expect(codeTextarea.value).toBe(multilineCode);
+    expect(useUiStore.getState().promptPaletteOpen).toBe(true);
+
+    // Retry once composer is available
+    mocks.setComposerText.mockReturnValueOnce(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }));
+
+    expect(mocks.setComposerText).toHaveBeenLastCalledWith(
+      `Review TypeScript:\n\n${multilineCode}`,
+    );
+    expect(useUiStore.getState().promptPaletteOpen).toBe(false);
+  });
 });

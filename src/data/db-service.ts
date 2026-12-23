@@ -6,7 +6,7 @@ import {
 } from '@/platform/permissions';
 import { clearApiKey } from '@/platform/secrets';
 import { applyCommand, type DbCommand } from './commands';
-import { createDefaultDb } from './defaults';
+import { createDefaultDb, DEFAULT_SETTINGS } from './defaults';
 import { BACKUP_PREFIX, DB_KEY, LEGACY_SESSION_AI_HISTORY_KEY, MAX_BACKUPS } from './keys';
 import { DbTooNewError, normalizeDb } from './migrations';
 import { DbSchema, type AnexoDb } from './schema';
@@ -39,13 +39,35 @@ async function readStored(): Promise<{ db: AnexoDb; existed: boolean }> {
   }
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function sanitizeBackupPayload(raw: unknown): unknown {
+  if (!isPlainRecord(raw)) return raw;
+  const cloned = structuredClone(raw);
+  if (isPlainRecord(cloned.settings)) {
+    cloned.settings.ai = structuredClone(DEFAULT_SETTINGS.ai);
+  }
+  return cloned;
+}
+
 async function backupRaw(raw: unknown): Promise<void> {
   if (raw === undefined) return;
   try {
-    await browser.storage.local.set({ [`${BACKUP_PREFIX}${Date.now()}`]: raw });
+    const sanitized = sanitizeBackupPayload(raw);
+    await browser.storage.local.set({ [`${BACKUP_PREFIX}${Date.now()}`]: sanitized });
     await pruneBackups();
   } catch (error) {
     log.error('Failed to write Anexo backup', error);
+  }
+}
+
+async function removeAllBackups(): Promise<void> {
+  const all = await browser.storage.local.get(null);
+  const keys = Object.keys(all).filter((key) => key.startsWith(BACKUP_PREFIX));
+  if (keys.length > 0) {
+    await browser.storage.local.remove(keys);
   }
 }
 
@@ -99,7 +121,7 @@ export async function dispatchCommand(command: DbCommand): Promise<AnexoDb> {
     if (
       command.kind === 'db/merge' ||
       command.kind === 'db/replace' ||
-      command.kind === 'db/reset'
+      command.kind === 'db/resetWorkspace'
     ) {
       await backupRaw(current);
     }
@@ -111,6 +133,7 @@ export async function dispatchCommand(command: DbCommand): Promise<AnexoDb> {
     cached = validated;
     if (command.kind === 'db/reset') {
       await removeLegacySessionAiHistory();
+      await removeAllBackups();
       await clearApiKey();
       await revokeAllOptionalHostPermissions();
     } else if (command.kind === 'settings/patch' || command.kind === 'db/replace') {
@@ -197,6 +220,21 @@ export async function restoreBackup(key: string): Promise<AnexoDb> {
     await browser.storage.local.set({ [DB_KEY]: validated });
     cached = validated;
     return validated;
+  });
+}
+
+export async function deleteBackup(key: string): Promise<void> {
+  return enqueue(async () => {
+    if (!key.startsWith(BACKUP_PREFIX)) {
+      throw new Error('Invalid backup key');
+    }
+    await browser.storage.local.remove(key);
+  });
+}
+
+export async function clearBackups(): Promise<void> {
+  return enqueue(async () => {
+    await removeAllBackups();
   });
 }
 

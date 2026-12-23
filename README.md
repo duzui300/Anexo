@@ -86,8 +86,9 @@ Quick access to the organizer, right rail, and timestamps, plus AI status and th
   have your BYOK model inspect ambiguous chats, create/move folders atomically (with 1-click undo),
   and propose live ChatGPT renames, stars, archives, or permanent deletes behind an explicit review
   card with inline action previews.
-- **Bulk queue runner** — bulk star, unstar, archive, move, and delete run through a queue with live
-  progress, stop, automatic pause on HTTP 429, resume, and retry of failed items only.
+- **Bulk queue runner** — bulk star, unstar, archive, move, delete, ZIP export, and PDF export run
+  through a queue with live progress, stop, automatic pause on HTTP 429, resume, and retry of
+  failed items only.
 - **Quick switch** — `Ctrl/Cmd+Shift+K` opens a keyboard palette for chats, folders, prompts,
   and commands. It searches the full ChatGPT history, not only the rows already on screen.
 - **Command Center** — workspace, conversation tools, appearance, privacy, AI provider, prompt
@@ -106,7 +107,8 @@ Quick access to the organizer, right rail, and timestamps, plus AI status and th
 - **Selection actions** — selecting text in a reply offers Note, Save prompt, and Copy. Notes keep
   the selected passage as the anchor; prompts open in the library with the passage prefilled.
 - **Prompt library** — local prompts, a `//` composer trigger, template variables
-  (`{{name}}` or `{{name:default}}`), built-in local prompt packs, JSON import/export, and
+  (`{{name}}` or `{{name:default}}`) with a shared variable-fill form and multiline inputs across
+  the library, Quick Switch, and `//` palette, built-in local prompt packs, JSON import/export, and
   click-to-insert. New prompts can be polished by the configured AI provider before saving, and the
   composer's polish chip appears only while you are writing.
 - **Exports** — Markdown, self-contained HTML, and print-ready PDF for any conversation (PDF opens

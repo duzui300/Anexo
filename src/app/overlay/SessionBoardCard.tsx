@@ -5,7 +5,6 @@ import { folderColor } from '@/domain/folder-colors';
 import { formatRelativeTimestamp } from '@/domain/session-board';
 import { getLocale, t } from '@/i18n';
 import type { ConversationSummary } from '@/types/chatgpt';
-import { computeFloatingMenuPlacement } from '@/ui/floating-menu-placement';
 
 export const BOARD_DRAG_MIME = 'application/x-anexo-conversation-ids';
 
@@ -42,20 +41,6 @@ export function readDraggedIds(data: DataTransfer): string[] {
   }
   const single = data.getData('text/plain');
   return single ? [single] : [];
-}
-
-export function computeMoveMenuPosition(
-  conversationId: string,
-  anchor: HTMLElement,
-): MoveMenuState {
-  return {
-    conversationId,
-    ...computeFloatingMenuPlacement(
-      anchor.getBoundingClientRect(),
-      { width: window.innerWidth, height: window.innerHeight },
-      { width: 280, flipThreshold: 260, maxHeightCap: 420, align: 'start' },
-    ),
-  };
 }
 
 export interface SessionBoardCardProps {

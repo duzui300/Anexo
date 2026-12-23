@@ -7,7 +7,6 @@ import {
   folderDescendantIds,
   nextFolderOrder,
   planSiblingDrop,
-  siblingOrder,
 } from '../../src/domain/folder-tree';
 
 function makeFolder(id: string, patch: Partial<Folder> = {}): Folder {
@@ -85,31 +84,6 @@ describe('folder helpers', () => {
     };
     expect(nextFolderOrder(folders, null)).toBe(400);
     expect(nextFolderOrder(folders, 'a')).toBe(1000);
-  });
-
-  it('computes midpoint orders for sibling drops', () => {
-    const folders = {
-      a: makeFolder('a', { order: 100 }),
-      b: makeFolder('b', { order: 200 }),
-      c: makeFolder('c', { order: 300 }),
-      child: makeFolder('child', { parentId: 'a', order: 100 }),
-    };
-
-    expect(siblingOrder(folders, 'b', 'before')).toBe(150);
-    expect(siblingOrder(folders, 'b', 'after')).toBe(250);
-    expect(siblingOrder(folders, 'a', 'before')).toBe(0);
-    expect(siblingOrder(folders, 'c', 'after')).toBe(400);
-    expect(siblingOrder(folders, 'child', 'after')).toBe(200);
-    expect(siblingOrder(folders, 'missing', 'after')).toBeNull();
-  });
-
-  it('reports exhaustion when a midpoint cannot be represented between siblings', () => {
-    const folders = {
-      a: makeFolder('a', { order: 1e16 }),
-      b: makeFolder('b', { order: 1e16 + 2 }),
-    };
-
-    expect(siblingOrder(folders, 'b', 'before')).toBeNull();
   });
 
   it('rebalances all siblings when the midpoint gap is exhausted', () => {

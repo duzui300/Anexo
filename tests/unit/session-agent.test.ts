@@ -5,6 +5,7 @@ import {
   buildSnapshotValidationScope,
   compileLocalActionsToCommands,
   extractSessionAgentOutput,
+  parseValidSessionActions,
   validateActionsAgainstSnapshot,
 } from '../../src/ai/session-agent';
 import { applyCommand } from '../../src/data/commands';
@@ -208,5 +209,21 @@ describe('validateActionsAgainstSnapshot', () => {
     ]);
     expect(result.excludedConversationIds).toEqual(['ghost-1', 'ghost-2', 'ghost-3', 'ghost-4']);
     expect(result.excludedFolderIds).toEqual(['missing-folder', 'missing-target']);
+  });
+});
+
+describe('parseValidSessionActions', () => {
+  it('filters invalid entries, respects maxActions, and optionally clamps inspect IDs', () => {
+    const raw = [
+      { type: 'invalid_action' },
+      { type: 'inspect_conversations', conversationIds: ['1', '2', '3', '4', '5', '6'] },
+      { type: 'create_folder', name: 'Valid' },
+    ];
+
+    expect(parseValidSessionActions(undefined)).toEqual([]);
+    expect(parseValidSessionActions(raw)).toEqual([{ type: 'create_folder', name: 'Valid' }]);
+    expect(parseValidSessionActions(raw, { clampInspectIds: true, maxActions: 1 })).toEqual([
+      { type: 'inspect_conversations', conversationIds: ['1', '2', '3', '4', '5'] },
+    ]);
   });
 });

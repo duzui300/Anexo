@@ -1,15 +1,35 @@
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionBoard } from '@/app/overlay/SessionBoard';
 import { createDefaultDb } from '@/data/defaults';
 import { useDbStore } from '@/stores/db-store';
-import type { ConversationSummary, ProjectSummary } from '@/types/chatgpt';
+import type { ConversationDetail, ConversationSummary, ProjectSummary } from '@/types/chatgpt';
+import type * as ExportBulk from '@/domain/export-bulk';
 
 const mocks = vi.hoisted(() => ({
   items: [] as ConversationSummary[],
   projects: [] as ProjectSummary[],
   dispatch: vi.fn(async (command: unknown) => command),
+  getConversation: vi.fn(),
+  downloadBlob: vi.fn(),
+  printBulkConversationsAsPdf: vi.fn(),
 }));
+
+vi.mock('@/chatgpt/conversations', () => ({
+  getConversation: (...args: unknown[]) => mocks.getConversation(...args),
+}));
+
+vi.mock('@/data/import-export', () => ({
+  downloadBlob: (...args: unknown[]) => mocks.downloadBlob(...args),
+}));
+
+vi.mock('@/domain/export-bulk', async (importOriginal) => {
+  const actual = await importOriginal<typeof ExportBulk>();
+  return {
+    ...actual,
+    printBulkConversationsAsPdf: (...args: unknown[]) => mocks.printBulkConversationsAsPdf(...args),
+  };
+});
 
 vi.mock('@/chatgpt/use-current-conversation', () => ({
   useCurrentConversationId: () => 'conv-1',
@@ -81,6 +101,10 @@ function fireDrag(element: Element, type: 'dragover' | 'drop', types: string[]) 
 
 beforeEach(() => {
   mocks.dispatch.mockClear();
+  mocks.getConversation.mockReset();
+  mocks.downloadBlob.mockReset();
+  mocks.printBulkConversationsAsPdf.mockReset();
+  mocks.printBulkConversationsAsPdf.mockResolvedValue(true);
   mocks.projects = [];
   mocks.items = [
     {
@@ -278,5 +302,99 @@ describe('SessionBoard native ChatGPT Projects', () => {
     mocks.projects = [];
     const { container } = render(<SessionBoard onClose={vi.fn()} />);
     expect(container.querySelector('.ax-board-rail__projects')).toBeNull();
+  });
+});
+
+describe('SessionBoard bulk export and selection lifecycle', () => {
+  const detail1: ConversationDetail = {
+    id: 'conv-1',
+    title: 'Chat 1',
+    createTime: 1,
+    updateTime: 1,
+    messages: [{ id: 'm1', role: 'user', text: 'Hello', createTime: 1 }],
+  };
+
+  it('exports selected conversations as ZIP and PDF from the sticky bulk bar and keeps selection active', async () => {
+    mocks.getConversation.mockResolvedValue(detail1);
+    const { container } = render(<SessionBoard onClose={vi.fn()} />);
+
+    fireEvent.click(container.querySelector<HTMLButtonElement>('.ax-board-main__select')!);
+    const checkbox = container.querySelector<HTMLInputElement>('.ax-board-card__check input')!;
+    fireEvent.click(checkbox);
+
+    const bulk = container.querySelector<HTMLElement>('.ax-board-bulk')!;
+    expect(within(bulk).getByRole('button', { name: 'Export ZIP' })).toBeEnabled();
+    expect(within(bulk).getByRole('button', { name: 'Export PDF' })).toBeEnabled();
+
+    fireEvent.click(within(bulk).getByRole('button', { name: 'Export ZIP' }));
+
+    await waitFor(() => {
+      expect(mocks.downloadBlob).toHaveBeenCalledWith(
+        expect.stringMatching(/^anexo-conversations-\d{4}-\d{2}-\d{2}\.zip$/),
+        expect.any(Uint8Array),
+        'application/zip',
+      );
+      const notice = bulk.querySelector('.ax-bulk-bar__notice[role="status"][aria-live="polite"]');
+      expect(notice).toHaveTextContent('Exported 1 conversations.');
+    });
+
+    // Selection stays active so user can also print PDF or move
+    fireEvent.click(within(bulk).getByRole('button', { name: 'Export PDF' }));
+    await waitFor(() => {
+      expect(mocks.printBulkConversationsAsPdf).toHaveBeenCalledWith([detail1]);
+    });
+  });
+
+  it('hides Export ZIP and Export PDF when settings.features.export is false', () => {
+    const db = useDbStore.getState().db;
+    useDbStore.setState({
+      db: {
+        ...db,
+        settings: {
+          ...db.settings,
+          features: { ...db.settings.features, export: false },
+        },
+      },
+    });
+
+    const { container } = render(<SessionBoard onClose={vi.fn()} />);
+    fireEvent.click(container.querySelector<HTMLButtonElement>('.ax-board-main__select')!);
+    const bulk = container.querySelector<HTMLElement>('.ax-board-bulk')!;
+    expect(within(bulk).queryByRole('button', { name: 'Export ZIP' })).toBeNull();
+    expect(within(bulk).queryByRole('button', { name: 'Export PDF' })).toBeNull();
+  });
+
+  it('exits selection when scope changes or settings.features.bulk turns false', async () => {
+    const { container } = render(<SessionBoard onClose={vi.fn()} />);
+
+    fireEvent.click(container.querySelector<HTMLButtonElement>('.ax-board-main__select')!);
+    expect(container.querySelector('.ax-board-bulk')).not.toBeNull();
+
+    // Switching scope exits selection mode via resetKey
+    const folder = container.querySelector<HTMLElement>('.ax-board-rail__folder')!;
+    fireEvent.click(folder);
+    await waitFor(() => {
+      expect(container.querySelector('.ax-board-bulk')).toBeNull();
+    });
+
+    // Re-enter selection then disable bulk feature flag
+    fireEvent.click(container.querySelector<HTMLButtonElement>('.ax-board-main__select')!);
+    expect(container.querySelector('.ax-board-bulk')).not.toBeNull();
+
+    const db = useDbStore.getState().db;
+    act(() => {
+      useDbStore.setState({
+        db: {
+          ...db,
+          settings: {
+            ...db.settings,
+            features: { ...db.settings.features, bulk: false },
+          },
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(container.querySelector('.ax-board-bulk')).toBeNull();
+    });
   });
 });

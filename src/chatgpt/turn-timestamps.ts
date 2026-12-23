@@ -66,12 +66,19 @@ export function formatTurnTime(
   return { text, title, dateTime: date.toISOString() };
 }
 
+const timeShadowRoots = new WeakMap<HTMLElement, ShadowRoot>();
+
+function shadowRootMode(): ShadowRootMode {
+  return typeof __ANEXO_E2E__ !== 'undefined' && __ANEXO_E2E__ === true ? 'open' : 'closed';
+}
+
 function createTimeNode(doc: Document): HTMLElement {
   const node = doc.createElement('div');
   node.setAttribute('data-ax-turn-time', '');
 
   try {
-    const shadow = node.attachShadow({ mode: 'open' });
+    const shadow = node.attachShadow({ mode: shadowRootMode() });
+    timeShadowRoots.set(node, shadow);
     const style = doc.createElement('style');
     style.textContent = TIME_STYLE;
     shadow.append(style, doc.createElement('time'));
@@ -88,14 +95,15 @@ function paint(node: HTMLElement, role: string, label: TurnTimeLabel): void {
   node.setAttribute('data-ax-role', role);
   node.setAttribute('data-ax-label', label.text);
   node.setAttribute('datetime', label.dateTime);
-  node.setAttribute('title', label.title);
+  if (node.hasAttribute('title')) node.removeAttribute('title');
 
-  const time = node.shadowRoot?.querySelector('time');
+  const shadow = timeShadowRoots.get(node);
+  const time = shadow?.querySelector('time');
   if (time) {
     time.textContent = label.text;
     time.setAttribute('datetime', label.dateTime);
     time.setAttribute('title', label.title);
-  } else {
+  } else if (!shadow) {
     node.textContent = label.text;
   }
 }

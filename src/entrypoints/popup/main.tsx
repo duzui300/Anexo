@@ -1,57 +1,21 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowUpRight, Settings as SettingsIcon } from 'lucide-react';
 import { browser } from 'wxt/browser';
-import { dispatchDbCommand, fetchDbSnapshot, watchDb } from '@/data/repository';
-import type { AnexoDb, DeepPartial, Settings } from '@/data/schema';
+import { dispatchDbCommand } from '@/data/repository';
+import type { DeepPartial, Settings } from '@/data/schema';
 import { setLocale, t } from '@/i18n';
-import { applyPageTheme, watchPageTheme } from '@/ui/page-theme';
+import { getExtensionVersion } from '@/platform/version';
+import { applyPageTheme } from '@/ui/page-theme';
 import { Toggle } from '@/ui/primitives/Toggle';
 import { AnexoMark } from '@/ui/AnexoMark';
+import { useExtensionPageBootstrap } from '@/ui/use-extension-page-bootstrap';
 import './style.css';
 
 applyPageTheme();
 
-function getVersion(): string {
-  try {
-    return browser.runtime.getManifest().version;
-  } catch {
-    return '0.0.0';
-  }
-}
-
 function Popup() {
-  const [db, setDb] = useState<AnexoDb | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    let stopTheme = () => {};
-    void fetchDbSnapshot()
-      .then((value) => {
-        if (!live) return;
-        setLocale(value.settings.locale);
-        setDb(value);
-        stopTheme();
-        stopTheme = watchPageTheme(value.settings.theme);
-      })
-      .catch((loadError: unknown) => {
-        if (live) setError(loadError instanceof Error ? loadError.message : String(loadError));
-      });
-
-    const unsubscribe = watchDb((next) => {
-      setLocale(next.settings.locale);
-      setDb(next);
-      stopTheme();
-      stopTheme = watchPageTheme(next.settings.theme);
-    });
-
-    return () => {
-      live = false;
-      unsubscribe();
-      stopTheme();
-    };
-  }, []);
+  const { db, setDb, error, setError } = useExtensionPageBootstrap();
 
   const patch = async (value: DeepPartial<Settings>) => {
     try {
@@ -85,7 +49,7 @@ function Popup() {
   };
 
   const features = db?.settings.features;
-  const version = getVersion();
+  const version = getExtensionVersion();
 
   return (
     <main className="ax-popup">

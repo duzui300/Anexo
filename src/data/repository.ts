@@ -33,6 +33,18 @@ export async function restoreDbBackup(key: string): Promise<AnexoDb> {
   return response.data;
 }
 
+export async function deleteDbBackup(key: string): Promise<void> {
+  const response = (await browser.runtime.sendMessage({ type: 'db:backups:delete', key })) as
+    RuntimeResult<boolean> | undefined;
+  if (!response?.ok) throw new Error(response?.error ?? 'Could not delete Anexo backup');
+}
+
+export async function clearDbBackups(): Promise<void> {
+  const response = (await browser.runtime.sendMessage({ type: 'db:backups:clear' })) as
+    RuntimeResult<boolean> | undefined;
+  if (!response?.ok) throw new Error(response?.error ?? 'Could not clear Anexo backups');
+}
+
 export function watchDb(listener: (db: AnexoDb) => void): () => void {
   const handler = (
     changes: Record<string, { newValue?: unknown; oldValue?: unknown }>,
