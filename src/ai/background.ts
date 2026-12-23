@@ -4,7 +4,7 @@ import { isTrustedSender } from '@/platform/messaging';
 import { getApiKey } from '@/platform/secrets';
 import type { SenderInfo } from '@/types/messages';
 import { completeChat, testProvider, type ConnectionTestResult } from './client';
-import { buildProviderConfig, permissionPattern } from './config';
+import { buildProviderConfig, permissionPattern, providerOrigin } from './config';
 import { AiError, errorPayload } from './errors';
 import { buildPrompt } from './prompts';
 import {
@@ -24,8 +24,9 @@ async function resolveProvider(requestKind?: AiSemanticRequest['kind'], requireE
   if (requireEnabled && !ai.enabled) {
     throw new AiError('not_configured', 'Enable AI in Options.');
   }
-  const key = (await getApiKey(ai.keyStorage)) ?? '';
-  const config = buildProviderConfig(ai, key);
+  const targetOrigin = providerOrigin(ai.baseUrl);
+  const key = (await getApiKey(ai.keyStorage, targetOrigin)) ?? '';
+  const config = buildProviderConfig(ai, key, key ? targetOrigin : null);
   if (requestKind === 'followups' && ai.utilityModel.trim()) {
     config.model = ai.utilityModel.trim();
   }

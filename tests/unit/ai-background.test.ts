@@ -53,6 +53,7 @@ import {
   isSemanticRequest,
   registerAiPort,
   SESSION_AGENT_LIMITS,
+  testAiConnection,
 } from '../../src/ai/background';
 
 interface PendingCall {
@@ -630,5 +631,69 @@ describe('clipSemanticRequest for real UI payload shapes', () => {
     expect(
       sessionAgentPayload.history.reduce((sum, turn) => sum + turn.content.length, 0),
     ).toBeLessThanOrEqual(AI_REQUEST_LIMITS.sessionAgent.maxHistoryTotalChars);
+  });
+});
+
+describe('origin-bound API key resolution in background', () => {
+  it('passes normalized provider origin to getApiKey and fails closed when unbound on a cloud host', async () => {
+    const db = createDefaultDb(1000);
+    db.settings.ai.enabled = true;
+    db.settings.ai.preset = 'openrouter';
+    db.settings.ai.baseUrl = 'https://OPENROUTER.AI:443/api/v1/';
+    db.settings.ai.model = 'openai/gpt-5';
+    db.settings.ai.keyStorage = 'session';
+    mocks.getDb.mockResolvedValue(db);
+    mocks.getApiKey.mockResolvedValue(null);
+
+    await expect(testAiConnection()).rejects.toMatchObject({
+      code: 'not_configured',
+      message: 'Add an API key in Options.',
+    });
+    expect(mocks.getApiKey).toHaveBeenCalledWith('session', 'https://openrouter.ai');
+    expect(mocks.testProvider).not.toHaveBeenCalled();
+  });
+
+  it('allows local providers without a bound key and passes empty apiKey with null apiKeyOrigin', async () => {
+    const db = createDefaultDb(1000);
+    db.settings.ai.enabled = true;
+    db.settings.ai.preset = 'ollama';
+    db.settings.ai.baseUrl = 'http://localhost:11434/v1';
+    db.settings.ai.model = 'llama3';
+    mocks.getDb.mockResolvedValue(db);
+    mocks.getApiKey.mockResolvedValue(null);
+    mocks.testProvider.mockResolvedValue({ latencyMs: 12, models: 1, reply: null });
+
+    await testAiConnection();
+
+    expect(mocks.getApiKey).toHaveBeenCalledWith('device', 'http://localhost:11434');
+    expect(mocks.testProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        baseUrl: 'http://localhost:11434/v1',
+        apiKey: '',
+        apiKeyOrigin: null,
+      }),
+    );
+  });
+
+  it('forwards apiKey and apiKeyOrigin when a key is explicitly bound to a local provider origin', async () => {
+    const db = createDefaultDb(1000);
+    db.settings.ai.enabled = true;
+    db.settings.ai.preset = 'custom';
+    db.settings.ai.baseUrl = 'http://127.0.0.1:11435/v1';
+    db.settings.ai.model = 'mock-ok';
+    mocks.getDb.mockResolvedValue(db);
+    mocks.getApiKey.mockResolvedValue('local-explicit-key');
+    mocks.testProvider.mockResolvedValue({ latencyMs: 5, models: 2, reply: null });
+
+    await testAiConnection();
+
+    expect(mocks.getApiKey).toHaveBeenCalledWith('device', 'http://127.0.0.1:11435');
+    expect(mocks.testProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        baseUrl: 'http://127.0.0.1:11435/v1',
+        apiKey: 'local-explicit-key',
+        apiKeyOrigin: 'http://127.0.0.1:11435',
+      }),
+    );
   });
 });

@@ -363,6 +363,9 @@ export const en = {
     'Paste an API key. It is stored in the extension and never exposed to ChatGPT.',
   'options.apiKeyStored': 'A key is saved — leave blank to keep it',
   'options.apiKeyHintSaved': 'Saved key ends in •••• {hint}. Stored locally in the extension.',
+  'options.apiKeyLegacy':
+    'A previously saved key is missing provider binding and cannot be used. Re-enter your API key for this provider.',
+  'options.apiKeyOriginChanged': 'Provider changed — no API key is saved for this host yet.',
   'options.clearKey': 'Clear key',
   'options.keyStorage': 'Key storage',
   'options.keyStorageDevice': 'On this device',

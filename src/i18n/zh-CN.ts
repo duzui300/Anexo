@@ -360,6 +360,9 @@ export const zhCN: Record<MessageKey, string> = {
   'options.apiKeyHint': '粘贴 API key。它只保存在扩展中，ChatGPT 页面无法读取。',
   'options.apiKeyStored': '已保存密钥 — 留空则保留',
   'options.apiKeyHintSaved': '已保存的密钥以 •••• {hint} 结尾，仅保存在扩展本地。',
+  'options.apiKeyLegacy':
+    '之前保存的密钥缺少服务商绑定信息，无法使用。请为当前服务商重新输入 API key。',
+  'options.apiKeyOriginChanged': '服务商已变更 — 当前站点尚未保存 API key。',
   'options.clearKey': '清除密钥',
   'options.keyStorage': '密钥存储方式',
   'options.keyStorageDevice': '保存在本设备',

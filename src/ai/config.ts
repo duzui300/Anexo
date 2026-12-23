@@ -57,6 +57,10 @@ export function permissionPattern(raw: string): string {
   return `${url.protocol}//${url.hostname}/*`;
 }
 
+export function providerOrigin(raw: string): string {
+  return normalizeBaseUrl(raw).origin;
+}
+
 export function isLocalProvider(ai: Pick<AiSettings, 'preset' | 'baseUrl'>): boolean {
   if (ai.preset === 'ollama' || ai.preset === 'lmstudio') return true;
   try {
@@ -66,8 +70,25 @@ export function isLocalProvider(ai: Pick<AiSettings, 'preset' | 'baseUrl'>): boo
   }
 }
 
-export function buildProviderConfig(ai: AiSettings, apiKey: string): ProviderConfig {
-  if (!apiKey && !isLocalProvider(ai)) {
+export function buildProviderConfig(
+  ai: AiSettings,
+  apiKey: string,
+  apiKeyOrigin?: string | null,
+): ProviderConfig {
+  const targetOrigin = providerOrigin(ai.baseUrl);
+  const local = isLocalProvider(ai);
+  const trimmedKey = apiKey.trim();
+
+  let effectiveKey = '';
+  if (trimmedKey) {
+    if (apiKeyOrigin !== undefined) {
+      effectiveKey = apiKeyOrigin === targetOrigin ? trimmedKey : '';
+    } else if (!local) {
+      effectiveKey = trimmedKey;
+    }
+  }
+
+  if (!effectiveKey && !local) {
     throw new AiError('not_configured', 'Add an API key in Options.');
   }
   if (!ai.model.trim()) throw new AiError('not_configured', 'Set a model name in Options.');
@@ -75,7 +96,8 @@ export function buildProviderConfig(ai: AiSettings, apiKey: string): ProviderCon
   return {
     baseUrl: ai.baseUrl,
     model: ai.model.trim(),
-    apiKey,
+    apiKey: effectiveKey,
+    apiKeyOrigin: effectiveKey ? targetOrigin : null,
     temperature: ai.temperature,
     maxOutputTokens: ai.maxOutputTokens,
     stream: ai.stream,
