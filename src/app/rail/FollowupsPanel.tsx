@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Lightbulb, RotateCcw, Sparkles } from 'lucide-react';
 import { parseFollowups } from '@/ai/prompts/followups';
+import { clipSemanticRequest } from '@/ai/types';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { setComposerText } from '@/chatgpt/composer';
 import { contextToText, getConversationContextForChat } from '@/chatgpt/context';
@@ -139,10 +140,12 @@ export function FollowupsPanel() {
         setItems([]);
         setSource('ai');
         setNotice(null);
-        stream.start({
-          kind: 'followups',
-          context: contextToText(messages),
-        });
+        stream.start(
+          clipSemanticRequest({
+            kind: 'followups',
+            context: contextToText(messages),
+          }),
+        );
         return;
       }
 

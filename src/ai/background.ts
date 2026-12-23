@@ -7,7 +7,16 @@ import { completeChat, testProvider, type ConnectionTestResult } from './client'
 import { buildProviderConfig, permissionPattern } from './config';
 import { AiError, errorPayload } from './errors';
 import { buildPrompt } from './prompts';
-import type { AiClientMessage, AiSemanticRequest, AiServerMessage } from './types';
+import {
+  AI_REQUEST_LIMITS,
+  AiSemanticRequestSchema,
+  SESSION_AGENT_LIMITS,
+  type AiClientMessage,
+  type AiSemanticRequest,
+  type AiServerMessage,
+} from './types';
+
+export { AI_REQUEST_LIMITS, SESSION_AGENT_LIMITS };
 
 async function resolveProvider(requestKind?: AiSemanticRequest['kind'], requireEnabled = true) {
   const db = await getDb();
@@ -41,59 +50,8 @@ export async function testAiConnection(): Promise<ConnectionTestResult> {
   return testProvider(config);
 }
 
-export const SESSION_AGENT_LIMITS = {
-  maxInstructionChars: 4_000,
-  maxSnapshotChars: 64_000,
-  maxInspectedChars: 24_000,
-  maxHistoryTurns: 20,
-  maxHistoryTurnChars: 12_000,
-  maxHistoryTotalChars: 48_000,
-} as const;
-
-function isValidSessionAgentRequest(value: Record<string, unknown>): boolean {
-  const { instruction, snapshot, inspected, history } = value;
-  if (
-    typeof instruction !== 'string' ||
-    instruction.trim().length === 0 ||
-    instruction.length > SESSION_AGENT_LIMITS.maxInstructionChars
-  ) {
-    return false;
-  }
-  if (typeof snapshot !== 'string' || snapshot.length > SESSION_AGENT_LIMITS.maxSnapshotChars) {
-    return false;
-  }
-  if (
-    inspected !== undefined &&
-    (typeof inspected !== 'string' || inspected.length > SESSION_AGENT_LIMITS.maxInspectedChars)
-  ) {
-    return false;
-  }
-  if (!Array.isArray(history) || history.length > SESSION_AGENT_LIMITS.maxHistoryTurns) {
-    return false;
-  }
-  let totalHistoryChars = 0;
-  for (const turn of history) {
-    if (turn === null || typeof turn !== 'object') return false;
-    const role = (turn as { role?: unknown }).role;
-    const content = (turn as { content?: unknown }).content;
-    if (role !== 'user' && role !== 'assistant') return false;
-    if (typeof content !== 'string' || content.length > SESSION_AGENT_LIMITS.maxHistoryTurnChars) {
-      return false;
-    }
-    totalHistoryChars += content.length;
-    if (totalHistoryChars > SESSION_AGENT_LIMITS.maxHistoryTotalChars) return false;
-  }
-  return true;
-}
-
 export function isSemanticRequest(value: unknown): value is AiSemanticRequest {
-  if (value === null || typeof value !== 'object') return false;
-  const record = value as Record<string, unknown>;
-  const kind = record.kind;
-  if (kind === 'sessionAgent') {
-    return isValidSessionAgentRequest(record);
-  }
-  return kind === 'optimizer' || kind === 'sideChat' || kind === 'followups';
+  return AiSemanticRequestSchema.safeParse(value).success;
 }
 
 const REQUEST_TIMEOUT_MS: Record<AiSemanticRequest['kind'], number> = {
@@ -166,7 +124,8 @@ export function registerAiPort(): void {
         return;
       }
 
-      if (!isSemanticRequest(value.request)) {
+      const parsed = AiSemanticRequestSchema.safeParse(value.request);
+      if (!parsed.success) {
         try {
           port.postMessage({
             type: 'error',
@@ -186,7 +145,7 @@ export function registerAiPort(): void {
       void runRequest(
         port,
         value.requestId,
-        value.request,
+        parsed.data,
         controller,
         () => controllers.get(value.requestId) === controller,
       ).finally(() => {

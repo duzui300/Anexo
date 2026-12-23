@@ -13,6 +13,7 @@ import {
   type LocalUndoCheckpoint,
   type SessionAction,
 } from '@/ai/session-agent';
+import { clipSemanticRequest } from '@/ai/types';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { getConversation, type ConversationPatch } from '@/chatgpt/conversations';
 import { groupConversationTurns } from '@/domain/tool-steps';
@@ -280,13 +281,15 @@ function SessionAiDrawerInner({
     const history = messages.slice(-8).map((m) => ({ role: m.role, content: m.content }));
     lastInstructionRef.current = { instruction, inspected };
     pendingRef.current = true;
-    stream.start({
-      kind: 'sessionAgent',
-      instruction,
-      snapshot,
-      inspected,
-      history,
-    });
+    stream.start(
+      clipSemanticRequest({
+        kind: 'sessionAgent',
+        instruction,
+        snapshot,
+        inspected,
+        history,
+      }),
+    );
   };
 
   const send = (value = input) => {

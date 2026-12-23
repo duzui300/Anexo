@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, RotateCcw, Square } from 'lucide-react';
+import { clipSemanticRequest } from '@/ai/types';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { contextToText, getConversationContextForChat, getSelectedText } from '@/chatgpt/context';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
@@ -80,15 +81,21 @@ export function SideChatPanel() {
   }, [messages.length, stream.text]);
 
   const start = (request: LastRequest) => {
-    lastRequestRef.current = request;
-    pendingRef.current = true;
-    stream.start({
+    const payload = clipSemanticRequest({
       kind: 'sideChat',
       question: request.question,
       selection: request.selection,
       context: request.context,
       history: request.history,
     });
+    lastRequestRef.current = {
+      question: payload.question,
+      selection: payload.selection,
+      context: payload.context,
+      history: payload.history,
+    };
+    pendingRef.current = true;
+    stream.start(payload);
   };
 
   const send = (value = question) => {
