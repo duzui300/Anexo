@@ -1,34 +1,17 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import {
-  BookOpen,
-  Download,
-  Info,
-  KeyRound,
-  Settings as SettingsIcon,
-  Trash2,
-  Upload,
-  X,
-} from 'lucide-react';
-import { browser } from 'wxt/browser';
+import { useEffect, useRef, useState } from 'react';
+import { BookOpen, Info, KeyRound, Settings as SettingsIcon, X } from 'lucide-react';
 import { ChatGptApiError } from '@/chatgpt/client';
 import { checkBackend } from '@/chatgpt/conversations';
 import { getConversationId, probeCapabilities, type Capabilities } from '@/chatgpt/selectors';
-import type { BackupSummary } from '@/data/db-service';
-import { downloadText, exportFileName, parseDbFile, serializeDb } from '@/data/import-export';
-import {
-  clearDbBackups,
-  deleteDbBackup,
-  dispatchDbCommand,
-  fetchBackups,
-  restoreDbBackup,
-} from '@/data/repository';
-import type { AnexoDb, DeepPartial, Settings } from '@/data/schema';
+import type { DeepPartial, Settings } from '@/data/schema';
 import { isNotesInteractive, isRailTabAvailable } from '@/domain/feature-capabilities';
-import { BackupList } from '@/features/data/BackupList';
-import { ImportPreviewDialog, type ImportDecision } from '@/features/data/ImportPreviewDialog';
+import { DataManagementSection } from '@/features/data/DataManagementSection';
+import { ImportPreviewDialog } from '@/features/data/ImportPreviewDialog';
+import { useDataTransfer } from '@/features/data/useDataTransfer';
 import { setLocale, t, type MessageKey } from '@/i18n';
 import { request } from '@/platform/messaging';
 import { getLocalBytesInUse } from '@/platform/storage';
+import { getExtensionVersion } from '@/platform/version';
 import { resetData, updateSettings } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
@@ -46,14 +29,6 @@ const NAV: { id: Section; labelKey: MessageKey; icon: typeof SettingsIcon }[] = 
   { id: 'library', labelKey: 'settings.library', icon: BookOpen },
   { id: 'about', labelKey: 'settings.about', icon: Info },
 ];
-
-function getVersion(): string {
-  try {
-    return browser.runtime.getManifest().version;
-  } catch {
-    return '0.0.0';
-  }
-}
 
 function formatBytes(bytes: number | null): string {
   if (bytes === null) return '—';
@@ -96,20 +71,11 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     setSection(initialSection);
   }, [initialSection]);
-  const [confirmReset, setConfirmReset] = useState(false);
   const [bytes, setBytes] = useState<number | null>(null);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [backendStatus, setBackendStatus] = useState<string | null>(null);
-  const [pendingImport, setPendingImport] = useState<{ fileName: string; db: AnexoDb } | null>(
-    null,
-  );
-  const [backups, setBackups] = useState<BackupSummary[]>([]);
-  const [restoringKey, setRestoringKey] = useState<string | null>(null);
-  const [deletingBackupKey, setDeletingBackupKey] = useState<string | null>(null);
-  const [clearingBackups, setClearingBackups] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const importRef = useRef<HTMLInputElement>(null);
 
   useDialogFocus(dialogRef, onClose, closeRef);
 
@@ -124,15 +90,23 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
         if (live) setBytes(value);
       })
       .catch(() => {});
-    void fetchBackups()
-      .then((list) => {
-        if (live) setBackups(list);
-      })
-      .catch(() => {});
     return () => {
       live = false;
     };
   }, [db.revision]);
+
+  const transfer = useDataTransfer({
+    db,
+    refreshKey: db.revision,
+    onError: setError,
+    onDbReplaced: (next) => {
+      useDbStore.getState().setDb(next);
+    },
+    onBackupsChanged: async () => {
+      setBytes(await getLocalBytesInUse().catch(() => bytes));
+    },
+    onResetData: resetData,
+  });
 
   const patch = async (value: DeepPartial<Settings>) => {
     try {
@@ -140,100 +114,6 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
       await updateSettings(value);
     } catch (updateError) {
       setError(updateError instanceof Error ? updateError.message : String(updateError));
-    }
-  };
-
-  const onExport = () => {
-    downloadText(exportFileName(), serializeDb(db));
-  };
-
-  const onImport = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    try {
-      setError(null);
-      const imported = parseDbFile(await file.text());
-      setPendingImport({ fileName: file.name, db: imported });
-    } catch (importError) {
-      setError(importError instanceof Error ? importError.message : String(importError));
-    } finally {
-      event.target.value = '';
-    }
-  };
-
-  const onConfirmImport = async (decision: ImportDecision) => {
-    if (!pendingImport) return;
-    try {
-      setError(null);
-      const next =
-        decision.mode === 'merge'
-          ? await dispatchDbCommand({
-              kind: 'db/merge',
-              db: pendingImport.db,
-              options: decision.options,
-            })
-          : await dispatchDbCommand({ kind: 'db/replace', db: pendingImport.db });
-      useDbStore.getState().setDb(next);
-      setPendingImport(null);
-      setBackups(await fetchBackups().catch(() => backups));
-    } catch (importError) {
-      setError(importError instanceof Error ? importError.message : String(importError));
-    }
-  };
-
-  const onRestoreBackup = async (key: string) => {
-    setRestoringKey(key);
-    try {
-      setError(null);
-      const next = await restoreDbBackup(key);
-      useDbStore.getState().setDb(next);
-      setBackups(await fetchBackups().catch(() => backups));
-    } catch (restoreError) {
-      setError(restoreError instanceof Error ? restoreError.message : String(restoreError));
-    } finally {
-      setRestoringKey(null);
-    }
-  };
-
-  const onDeleteBackup = async (key: string) => {
-    setDeletingBackupKey(key);
-    try {
-      setError(null);
-      await deleteDbBackup(key);
-      setBackups(await fetchBackups().catch(() => backups));
-      setBytes(await getLocalBytesInUse().catch(() => bytes));
-    } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : String(deleteError));
-    } finally {
-      setDeletingBackupKey(null);
-    }
-  };
-
-  const onClearBackups = async () => {
-    setClearingBackups(true);
-    try {
-      setError(null);
-      await clearDbBackups();
-      setBackups(await fetchBackups().catch(() => backups));
-      setBytes(await getLocalBytesInUse().catch(() => bytes));
-    } catch (clearError) {
-      setError(clearError instanceof Error ? clearError.message : String(clearError));
-    } finally {
-      setClearingBackups(false);
-    }
-  };
-
-  const onReset = async () => {
-    if (!confirmReset) {
-      setConfirmReset(true);
-      return;
-    }
-    try {
-      setError(null);
-      await resetData();
-      setConfirmReset(false);
-    } catch (resetError) {
-      setError(resetError instanceof Error ? resetError.message : String(resetError));
     }
   };
 
@@ -257,7 +137,7 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const version = getVersion();
+  const version = getExtensionVersion();
 
   return (
     <div
@@ -494,72 +374,18 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                     <p className="ax-settings-copy">{t('settings.privacyBody')}</p>
                     <h4 className="ax-settings-subhead">{t('settings.data')}</h4>
                     <p className="ax-settings-copy">{t('settings.dataDesc')}</p>
-                    <div className="ax-inline ax-settings-actions">
-                      <button type="button" className="ax-btn" onClick={onExport}>
-                        <Download size={14} />
-                        {t('settings.exportData')}
-                      </button>
-                      <button
-                        type="button"
-                        className="ax-btn"
-                        onClick={() => importRef.current?.click()}
-                      >
-                        <Upload size={14} />
-                        {t('settings.importData')}
-                      </button>
-                      <input
-                        ref={importRef}
-                        type="file"
-                        accept="application/json"
-                        tabIndex={-1}
-                        className="ax-visually-hidden"
-                        onChange={(event) => void onImport(event)}
-                      />
-                      {confirmReset ? (
-                        <>
-                          <button
-                            type="button"
-                            className="ax-btn ax-btn--danger"
-                            onClick={() => void onReset()}
-                          >
-                            <Trash2 size={14} />
-                            {t('common.confirm')}
-                          </button>
-                          <button
-                            type="button"
-                            className="ax-btn"
-                            onClick={() => setConfirmReset(false)}
-                          >
-                            {t('common.cancel')}
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className="ax-btn ax-btn--danger"
-                          onClick={() => void onReset()}
-                        >
-                          <Trash2 size={14} />
-                          {t('settings.resetWorkspace')}
-                        </button>
-                      )}
-                    </div>
-                    {confirmReset ? (
-                      <p className="ax-settings-copy" role="note">
-                        {t('settings.resetWorkspaceConfirm')}
-                      </p>
-                    ) : null}
-                    <p className="ax-settings-storage">
-                      {t('settings.storage')}: <strong>{formatBytes(bytes)}</strong>
-                    </p>
-                    <BackupList
-                      backups={backups}
-                      restoringKey={restoringKey}
-                      deletingKey={deletingBackupKey}
-                      clearingBackups={clearingBackups}
-                      onRestore={onRestoreBackup}
-                      onDelete={onDeleteBackup}
-                      onClearAll={onClearBackups}
+                    <DataManagementSection
+                      transfer={transfer}
+                      resetLabel={t('settings.resetWorkspace')}
+                      resetConfirmText={t('settings.resetWorkspaceConfirm')}
+                      resetConfirmRole="note"
+                      resetConfirmClassName="ax-settings-copy"
+                      actionsClassName="ax-inline ax-settings-actions"
+                      middleSlot={
+                        <p className="ax-settings-storage">
+                          {t('settings.storage')}: <strong>{formatBytes(bytes)}</strong>
+                        </p>
+                      }
                     />
                   </section>
                 </div>
@@ -637,13 +463,13 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
         </div>
       </div>
 
-      {pendingImport ? (
+      {transfer.pendingImport ? (
         <ImportPreviewDialog
           currentDb={db}
-          incomingDb={pendingImport.db}
-          fileName={pendingImport.fileName}
-          onConfirm={onConfirmImport}
-          onCancel={() => setPendingImport(null)}
+          incomingDb={transfer.pendingImport.db}
+          fileName={transfer.pendingImport.fileName}
+          onConfirm={transfer.onConfirmImport}
+          onCancel={transfer.cancelImport}
         />
       ) : null}
     </div>
