@@ -93,48 +93,6 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     }
     return counts;
   }, [items]);
-  const {
-    selecting,
-    selectedIds,
-    setSelectedIds,
-    bulkMoveTarget,
-    setBulkMoveTarget,
-    bulkConfirm,
-    setBulkConfirm,
-    bulkProgress,
-    bulkAction,
-    bulkBusy,
-    exitSelection,
-    toggleSelectMode,
-    toggleSelected,
-    bulkStar,
-    bulkArchive,
-    bulkDelete,
-    moveConversations,
-    bulkMove,
-    retryBulkFailed,
-    resumeBulk,
-    stopBulk,
-  } = useBulkConversationActions({
-    enabled: settings.features.bulk,
-    initialMoveTarget: '',
-    autoEnterSelection: true,
-    exitOnComplete: true,
-    awaitMove: true,
-    resetMoveTargetAfterMove: true,
-    onMoveComplete: ({ count, failed }) => {
-      setNotice(
-        failed > 0
-          ? { text: t('board.moveFailed'), error: true }
-          : { text: t('board.moved', { count }), error: false },
-      );
-      setDropTarget(null);
-    },
-    patchConversation: (input) => patch.mutateAsync(input),
-    deleteConversation: (id) => deleteChat.mutateAsync(id),
-  });
-  const selectionActive = settings.features.bulk && selecting;
-
   const folderRows = useMemo(() => listFolderPaths(db.folders), [db.folders]);
   const pathById = useMemo(
     () => new Map(folderRows.map((row) => [row.folder.id, row.fullPath])),
@@ -154,38 +112,6 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     () => items.filter((conversation) => !db.conversationFolders[conversation.id]).length,
     [items, db.conversationFolders],
   );
-
-  useEffect(() => {
-    if (!settings.features.notes) setNotesOnly(false);
-  }, [settings.features.notes]);
-
-  useEffect(() => {
-    if (settings.features.sidebar) return;
-    onClose();
-  }, [onClose, settings.features.sidebar]);
-
-  useEffect(() => {
-    if (!settings.features.bookmarks) setBookmarksOnly(false);
-  }, [settings.features.bookmarks]);
-
-  useEffect(() => {
-    if (settings.features.bulk) return;
-    exitSelection();
-  }, [exitSelection, settings.features.bulk]);
-
-  useEffect(() => {
-    if (typeof scope !== 'object') return;
-    if ('folderId' in scope && !db.folders[scope.folderId]) setScope('all');
-    if ('projectId' in scope && projects.length > 0 && !projectsById.has(scope.projectId)) {
-      setScope('all');
-    }
-  }, [db.folders, projects.length, projectsById, scope]);
-
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), 2500);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
 
   const selectedFolderIds = useMemo(
     () =>
@@ -222,26 +148,92 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     sourceItems,
   ]);
 
+  const selectionResetKey = useMemo(
+    () => JSON.stringify([scope, notesOnly, bookmarksOnly, immediateQuery]),
+    [scope, notesOnly, bookmarksOnly, immediateQuery],
+  );
+  const visibleIds = useMemo(() => filtered.map((conversation) => conversation.id), [filtered]);
+
+  const {
+    selectionActive,
+    selectedIds,
+    bulkMoveTarget,
+    setBulkMoveTarget,
+    bulkConfirm,
+    setBulkConfirm,
+    bulkProgress,
+    bulkAction,
+    bulkBusy,
+    bulkExportNotice,
+    exitSelection,
+    toggleSelectMode,
+    toggleSelected,
+    bulkStar,
+    bulkArchive,
+    bulkDelete,
+    bulkExportZip,
+    bulkExportPdf,
+    moveConversations,
+    bulkMove,
+    retryBulkFailed,
+    resumeBulk,
+    stopBulk,
+  } = useBulkConversationActions({
+    enabled: settings.features.bulk,
+    resetKey: selectionResetKey,
+    visibleIds,
+    initialMoveTarget: '',
+    autoEnterSelection: true,
+    exitOnComplete: true,
+    awaitMove: true,
+    resetMoveTargetAfterMove: true,
+    onMoveComplete: ({ count, failed }) => {
+      setNotice(
+        failed > 0
+          ? { text: t('board.moveFailed'), error: true }
+          : { text: t('board.moved', { count }), error: false },
+      );
+      setDropTarget(null);
+    },
+    patchConversation: (input) => patch.mutateAsync(input),
+    deleteConversation: (input) => deleteChat.mutateAsync(input),
+  });
+
+  useEffect(() => {
+    if (!settings.features.notes) setNotesOnly(false);
+  }, [settings.features.notes]);
+
+  useEffect(() => {
+    if (settings.features.sidebar) return;
+    onClose();
+  }, [onClose, settings.features.sidebar]);
+
+  useEffect(() => {
+    if (!settings.features.bookmarks) setBookmarksOnly(false);
+  }, [settings.features.bookmarks]);
+
+  useEffect(() => {
+    if (typeof scope !== 'object') return;
+    if ('folderId' in scope && !db.folders[scope.folderId]) setScope('all');
+    if ('projectId' in scope && projects.length > 0 && !projectsById.has(scope.projectId)) {
+      setScope('all');
+    }
+  }, [db.folders, projects.length, projectsById, scope]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
   const groups = useMemo(
     () => groupByTimeBucket(filtered, (conversation) => conversation.updateTime),
     [filtered],
   );
 
-  // A scope or filter change makes a hidden selection dangerous, because the
-  // bulk bar would act on chats the user can no longer see.
   useEffect(() => {
-    exitSelection();
     setMoveMenu(null);
-  }, [exitSelection, scope, notesOnly, bookmarksOnly, immediateQuery]);
-
-  useEffect(() => {
-    setSelectedIds((current) => {
-      if (current.size === 0) return current;
-      const visible = new Set(filtered.map((conversation) => conversation.id));
-      const next = new Set([...current].filter((id) => visible.has(id)));
-      return next.size === current.size ? current : next;
-    });
-  }, [filtered, setSelectedIds]);
+  }, [scope, notesOnly, bookmarksOnly, immediateQuery]);
 
   const openMoveMenu = (conversationId: string, anchor: HTMLElement) => {
     if (moveMenu?.conversationId === conversationId) {
@@ -441,12 +433,12 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     className="ax-icon-btn ax-board-main__select"
-                    title={selecting ? t('sidebar.cancelSelect') : t('sidebar.select')}
-                    aria-label={selecting ? t('sidebar.cancelSelect') : t('sidebar.select')}
-                    aria-pressed={selecting}
+                    title={selectionActive ? t('sidebar.cancelSelect') : t('sidebar.select')}
+                    aria-label={selectionActive ? t('sidebar.cancelSelect') : t('sidebar.select')}
+                    aria-pressed={selectionActive}
                     onClick={toggleSelectMode}
                   >
-                    {selecting ? <CheckSquare size={15} /> : <Square size={15} />}
+                    {selectionActive ? <CheckSquare size={15} /> : <Square size={15} />}
                   </button>
                 ) : null}
               </div>
@@ -562,6 +554,30 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                   </button>
                 </div>
                 <div className="ax-board-bulk__actions">
+                  {settings.features.export ? (
+                    <>
+                      <button
+                        type="button"
+                        className="ax-btn ax-btn--primary"
+                        disabled={selectedIds.size === 0 || bulkBusy}
+                        onClick={bulkExportZip}
+                      >
+                        {bulkBusy && bulkAction === 'export-zip'
+                          ? t('sidebar.bulkExporting')
+                          : t('sidebar.bulkExport')}
+                      </button>
+                      <button
+                        type="button"
+                        className="ax-btn"
+                        disabled={selectedIds.size === 0 || bulkBusy}
+                        onClick={bulkExportPdf}
+                      >
+                        {bulkBusy && bulkAction === 'export-pdf'
+                          ? t('sidebar.bulkExporting')
+                          : t('sidebar.exportPdf')}
+                      </button>
+                    </>
+                  ) : null}
                   <select
                     className="ax-select"
                     value={bulkMoveTarget}
@@ -627,6 +643,11 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                         : t('sidebar.bulkDelete')}
                   </button>
                 </div>
+                {bulkExportNotice ? (
+                  <div className="ax-bulk-bar__notice" role="status" aria-live="polite">
+                    {bulkExportNotice}
+                  </div>
+                ) : null}
                 {bulkProgress ? (
                   <div className="ax-bulk-bar__notice" role="status" aria-live="polite">
                     <div>

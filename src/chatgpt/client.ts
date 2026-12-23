@@ -41,6 +41,9 @@ export async function chatGptFetch(
   try {
     for (let attempt = 0; ; attempt += 1) {
       const token = await getChatGptAccessToken(attempt > 0);
+      if (controller.signal.aborted) {
+        throw new DOMException('The operation was aborted.', 'AbortError');
+      }
       const headers = new Headers(init.headers);
       headers.set('Accept', 'application/json');
       if (init.body !== undefined && !headers.has('Content-Type')) {
