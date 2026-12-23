@@ -98,6 +98,7 @@ export const zhCN: Record<MessageKey, string> = {
   'sidebar.bulkExportDone': '已导出 {count} 个会话。',
   'sidebar.exportMarkdown': '导出 Markdown',
   'sidebar.exportHtml': '导出 HTML',
+  'sidebar.exportPdf': '导出 PDF',
   'sidebar.exporting': '正在导出…',
   'sidebar.exportFailed': '无法导出此会话。',
 

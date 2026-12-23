@@ -17,8 +17,9 @@ import {
   conversationFileName,
   conversationToHtml,
   conversationToMarkdown,
+  printConversationAsPdf,
 } from '@/domain/export-conversation';
-import { buildConversationZip } from '@/domain/export-bulk';
+import { buildConversationZip, printBulkConversationsAsPdf } from '@/domain/export-bulk';
 import { groupByTimeBucket, type TimeBucket } from '@/domain/time-buckets';
 import type { ConversationDetail, ConversationSummary, ProjectSummary } from '@/types/chatgpt';
 import { t, type MessageKey } from '@/i18n';
@@ -273,6 +274,24 @@ export function ConversationSection({
     }
   };
 
+  const exportPdf = async (id: string) => {
+    if (exportingId) return;
+    setExportingId(id);
+    setMenuId(null);
+    setExportNotice(null);
+    try {
+      const detail = await getConversation(id);
+      if (!detail) throw new Error(t('sidebar.exportFailed'));
+      const ok = await printConversationAsPdf(detail);
+      if (!ok) throw new Error(t('sidebar.exportFailed'));
+    } catch {
+      setExportNotice(t('sidebar.exportFailed'));
+      window.setTimeout(() => setExportNotice(null), 3000);
+    } finally {
+      setExportingId(null);
+    }
+  };
+
   const removeConversation = async (id: string) => {
     if (deletingId) return;
     setDeletingId(id);
@@ -299,13 +318,33 @@ export function ConversationSection({
         setBulkExportNotice(t('sidebar.bulkExportNone'));
         return;
       }
-      const result = buildConversationZip(details);
+      const result = buildConversationZip(details, new Date(), { includePrintableHtml: true });
       downloadBlob(
         `anexo-conversations-${new Date().toISOString().slice(0, 10)}.zip`,
         result.bytes,
         'application/zip',
       );
       setBulkExportNotice(t('sidebar.bulkExportDone', { count: String(details.length) }));
+    } catch {
+      setBulkExportNotice(t('sidebar.exportFailed'));
+    } finally {
+      setBulkExporting(false);
+    }
+  };
+
+  const bulkPrintPdf = async () => {
+    if (selectedIds.size === 0 || bulkExporting) return;
+    setBulkExporting(true);
+    setBulkExportNotice(null);
+    try {
+      const fetched = await Promise.all([...selectedIds].map((id) => getConversation(id)));
+      const details = fetched.filter((detail): detail is ConversationDetail => detail !== null);
+      if (details.length === 0) {
+        setBulkExportNotice(t('sidebar.bulkExportNone'));
+        return;
+      }
+      const ok = await printBulkConversationsAsPdf(details);
+      if (!ok) throw new Error(t('sidebar.exportFailed'));
     } catch {
       setBulkExportNotice(t('sidebar.exportFailed'));
     } finally {
@@ -551,6 +590,16 @@ export function ConversationSection({
                             ? t('sidebar.exporting')
                             : t('sidebar.exportHtml')}
                         </button>
+                        <button
+                          type="button"
+                          disabled={exportingId === conversation.id}
+                          onClick={() => void exportPdf(conversation.id)}
+                        >
+                          <Download size={12} style={{ verticalAlign: 'middle' }} />
+                          {exportingId === conversation.id
+                            ? t('sidebar.exporting')
+                            : t('sidebar.exportPdf')}
+                        </button>
                       </>
                     ) : null}
                     <button
@@ -624,14 +673,24 @@ export function ConversationSection({
           </div>
           <div className="ax-bulk-bar__actions">
             {exportEnabled ? (
-              <button
-                type="button"
-                className="ax-btn ax-btn--primary"
-                disabled={selectedIds.size === 0 || bulkExporting || bulkBusy}
-                onClick={() => void bulkExport()}
-              >
-                {bulkExporting ? t('sidebar.bulkExporting') : t('sidebar.bulkExport')}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="ax-btn ax-btn--primary"
+                  disabled={selectedIds.size === 0 || bulkExporting || bulkBusy}
+                  onClick={() => void bulkExport()}
+                >
+                  {bulkExporting ? t('sidebar.bulkExporting') : t('sidebar.bulkExport')}
+                </button>
+                <button
+                  type="button"
+                  className="ax-btn"
+                  disabled={selectedIds.size === 0 || bulkExporting || bulkBusy}
+                  onClick={() => void bulkPrintPdf()}
+                >
+                  {bulkExporting ? t('sidebar.bulkExporting') : t('sidebar.exportPdf')}
+                </button>
+              </>
             ) : null}
             <button
               type="button"

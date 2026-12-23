@@ -3,12 +3,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatGptApiError } from '@/chatgpt/client';
 import { ConversationSection } from '@/app/sidebar/ConversationSection';
 import type { ConversationSummary } from '@/types/chatgpt';
+import type * as ExportConversation from '@/domain/export-conversation';
+import type * as ExportBulk from '@/domain/export-bulk';
 
 const mocks = vi.hoisted(() => ({
   patchMutate: vi.fn(),
   patchMutateAsync: vi.fn(),
   deleteMutateAsync: vi.fn(),
+  getConversation: vi.fn(),
+  printConversationAsPdf: vi.fn(),
+  printBulkConversationsAsPdf: vi.fn(),
 }));
+
+vi.mock('@/chatgpt/conversations', () => ({
+  getConversation: mocks.getConversation,
+}));
+
+vi.mock('@/domain/export-conversation', async (importOriginal) => {
+  const actual = await importOriginal<typeof ExportConversation>();
+  return { ...actual, printConversationAsPdf: mocks.printConversationAsPdf };
+});
+
+vi.mock('@/domain/export-bulk', async (importOriginal) => {
+  const actual = await importOriginal<typeof ExportBulk>();
+  return { ...actual, printBulkConversationsAsPdf: mocks.printBulkConversationsAsPdf };
+});
 
 vi.mock('@/features/conversations/hooks', () => ({
   useConversationPatch: () => ({
@@ -83,6 +102,9 @@ beforeEach(() => {
   mocks.patchMutate.mockReset();
   mocks.patchMutateAsync.mockReset();
   mocks.deleteMutateAsync.mockReset();
+  mocks.getConversation.mockReset();
+  mocks.printConversationAsPdf.mockReset();
+  mocks.printBulkConversationsAsPdf.mockReset();
 });
 
 afterEach(() => {
@@ -108,6 +130,46 @@ describe('ConversationSection bulk delete confirmation', () => {
 
     expect(within(bulk).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
     expect(within(bulk).queryByRole('button', { name: 'Confirm' })).toBeNull();
+  });
+});
+
+describe('ConversationSection PDF export', () => {
+  const detail = {
+    id: 'c1',
+    title: 'Chat c1',
+    createTime: null,
+    updateTime: null,
+    messages: [{ id: 'm1', role: 'user' as const, text: 'Hello', createTime: null }],
+  };
+
+  it('prints a single conversation from the row menu', async () => {
+    mocks.getConversation.mockResolvedValue(detail);
+    mocks.printConversationAsPdf.mockResolvedValue(true);
+
+    const { container } = renderSection(['c1']);
+    fireEvent.click(container.querySelector('.ax-conv-row__menu-btn')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
+
+    await waitFor(() => {
+      expect(mocks.printConversationAsPdf).toHaveBeenCalledWith(detail);
+    });
+    expect(mocks.getConversation).toHaveBeenCalledWith('c1');
+  });
+
+  it('prints selected conversations as one PDF from the bulk bar', async () => {
+    mocks.getConversation.mockResolvedValue(detail);
+    mocks.printBulkConversationsAsPdf.mockResolvedValue(true);
+
+    const { container } = renderSection(['c1']);
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    fireEvent.click(container.querySelector<HTMLInputElement>('.ax-conv-check input')!);
+
+    const bulk = container.querySelector<HTMLElement>('.ax-bulk-bar')!;
+    fireEvent.click(within(bulk).getByRole('button', { name: 'Export PDF' }));
+
+    await waitFor(() => {
+      expect(mocks.printBulkConversationsAsPdf).toHaveBeenCalledWith([detail]);
+    });
   });
 });
 

@@ -19,9 +19,18 @@ without notice.
 | Chat history / sidebar | `#history`, `#ds-sidebar` — read for capabilities, not used as an Anexo mount                                                  |
 | Toolbar                | `[data-testid*="copy-turn"]`, `.turn-actions`                                                                                  |
 
-The selector module exposes a capabilities object (`sidebar`, `composer`, `messageIds`,
-`timestamps`, `toolbar`, `streaming`, `historyApi`). A surface whose capability is missing hides
-itself and reports a non-blocking diagnostic instead of throwing.
+The selector module (`src/chatgpt/selectors.ts`) is the single source of ChatGPT DOM knowledge and
+exposes a capabilities object (`sidebar`, `composer`, `messageIds`, `timestamps`, `toolbar`,
+`streaming`, `historyApi`). A surface whose capability is missing hides itself and reports a
+non-blocking diagnostic instead of throwing.
+
+## Tool steps and projects
+
+- Assistant messages that carry tool calls or tool results are grouped into the preceding turn by
+  `src/domain/tool-steps.ts`. The minimap, notes, bookmarks, selection actions, and Session AI
+  previews all consume grouped turns, so tool steps never shift turn indexes or timestamps.
+- Native ChatGPT projects from `/backend-api/gizmos/snorlax/sidebar` are shown as badges on sidebar
+  rows and Session board cards.
 
 ## Navigation
 
@@ -61,12 +70,15 @@ Mutation bodies: `{ "title": "..." }`, `{ "is_archived": true }`, `{ "is_visible
 3. Only if necessary, add a narrow MAIN-world bridge that reports outbound `Authorization` headers
    for `/backend-api` requests. The token stays in memory for the tab lifetime; never persisted,
    logged, or sent to the Anexo background.
+4. Force refresh bypasses a stale in-flight token fetch, and backend URLs are restricted to an
+   explicit ChatGPT origin allowlist.
 
 ## Rate limits
 
 Separate read and write queues; max 2 reads or 1 write concurrently; 250–400 ms spacing for bulk
-operations; respect `Retry-After`; exponential backoff with jitter; visible pause/retry; no retries
-for 401; abort on navigation.
+operations; respect `Retry-After`; exponential backoff with jitter; no retries for 401; abort on
+navigation. Bulk actions run through the shared queue runner, which shows progress, supports stop,
+pauses on HTTP 429 with a resume control, and retries only failed items.
 
 ## Disclosures
 

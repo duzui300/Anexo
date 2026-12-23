@@ -6,6 +6,59 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
+### Added
+
+- **Inline turn decorations**: bookmark badges on bookmarked turns and note anchors highlighted in
+  place through the CSS Custom Highlight API, with graceful no-op when the API is unavailable.
+- **PDF export**: print-ready PDF for a single conversation from the row menu, and a combined bulk
+  PDF with a table of contents and page breaks from the bulk bar. Bulk ZIP exports now include
+  `print-all.html`.
+- **Bulk queue runner**: bulk star, unstar, archive, move, and delete show live progress, support
+  stop, pause automatically on HTTP 429 with resume, and retry only failed items.
+- **Prompt template variables and packs**: prompts support `{{name}}` and `{{name:default}}`
+  placeholders, and the prompt library ships built-in local prompt packs.
+- **Tool-step grouping and native projects**: assistant tool calls and results collapse into their
+  turn across the minimap, notes, bookmarks, selection actions, and Session AI previews; native
+  ChatGPT projects appear as badges on sidebar rows and Session board cards.
+- **Session Agent hardening and previews**: prompts treat conversation metadata as untrusted data,
+  and every proposed action shows an inline preview before it is applied.
+- **Merge-first import and backups**: import opens a preview dialog defaulting to `db/merge` with
+  conflict strategies, `db/replace` stays an explicit opt-in, automatic backup snapshots can be
+  listed and restored, and AI settings and API keys are excluded from exports and preserved across
+  imports and restores.
+- **Host permission audit**: stale optional host permissions are revoked, and the Options page
+  lists the current host-permission state.
+- Infinite scroll in the sidebar conversation list and the Session board.
+
+### Changed
+
+- Session board split into rail and card components; shared conversation hooks and UI utilities
+  extracted; ChatGPT DOM selectors consolidated in `src/chatgpt/selectors.ts`.
+- Production builds attach closed Shadow DOM roots; the E2E build keeps open roots for Playwright.
+- Extension pages run under a strict CSP, the `lab` entrypoint is excluded from production builds,
+  and the forbidden-string scanner and CI gates fail closed.
+- Markdown rendering uses an explicit DOMPurify allowlist instead of a denylist.
+- Pending jump and folder handoffs moved to background-owned `chrome.storage.session`; Session AI
+  state stays in memory only.
+- Vitest runs pure unit tests in Node and scopes jsdom to DOM-dependent tests; `npm run check` now
+  runs `test:coverage` and enforces coverage thresholds.
+- E2E suite split into feature specs with shared Playwright fixtures; shared test harness and
+  behavioral component coverage added.
+- Removed dead modules, unused exports, and orphaned i18n keys.
+
+### Fixed
+
+- AI error payloads redact API keys and bearer tokens before reaching any UI or log.
+- ChatGPT auth force refresh bypasses stale in-flight token fetches; backend URLs are restricted to
+  an explicit origin allowlist; lifecycle teardown aborts in-flight work.
+- AI settings mutations and connection tests are accepted only from extension pages, and
+  `settings.ai` is preserved recursively for `db/replace` inside batch commands.
+- All message consumers route through `groupConversationTurns`, so tool steps no longer shift turn
+  indexes or timestamps.
+- Session AI drawer tests wrap store updates in `act`, removing React warnings.
+
 ## [0.4.2] - 2026-12-15
 
 ### Changed

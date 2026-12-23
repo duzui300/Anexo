@@ -11,6 +11,10 @@
 
 No user data or secrets in `chrome.storage.sync`.
 
+Pending jump and pending folder handoffs live in `chrome.storage.session` under per-tab keys
+written by the background worker with `TRUSTED_CONTEXTS` access. They expire after 2 minutes
+(jump) or 10 minutes (folder) and are cleared on navigation and extension teardown.
+
 ## Database document
 
 ```ts

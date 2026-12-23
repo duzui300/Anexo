@@ -96,6 +96,7 @@ export const en = {
   'sidebar.bulkExportDone': 'Exported {count} conversations.',
   'sidebar.exportMarkdown': 'Export Markdown',
   'sidebar.exportHtml': 'Export HTML',
+  'sidebar.exportPdf': 'Export PDF',
   'sidebar.exporting': 'Exporting…',
   'sidebar.exportFailed': 'Could not export this conversation.',
 
