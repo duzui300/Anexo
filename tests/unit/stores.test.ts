@@ -11,7 +11,7 @@ vi.mock('@/data/repository', () => ({
   dispatchDbCommand: (command: DbCommand) => mocks.dispatchDbCommand(command),
 }));
 
-import { dispatchAndCommit, resetData, updateFlags, updateSettings } from '@/stores/actions';
+import { dispatchAndCommit, resetData, updateSettings } from '@/stores/actions';
 import { useDbStore } from '@/stores/db-store';
 import { useSideChatStore } from '@/stores/sidechat-store';
 import { useUiStore, type NoteTarget, type PromptDraft } from '@/stores/ui-store';
@@ -77,24 +77,6 @@ describe('stores/actions', () => {
     expect(mocks.dispatchDbCommand).toHaveBeenCalledWith({
       kind: 'settings/patch',
       patch: { theme: 'dark', ui: { railOpen: true } },
-    });
-    expect(useDbStore.getState().db).toBe(nextDb);
-    expect(useDbStore.getState().hydrated).toBe(true);
-  });
-
-  it('updateFlags dispatches flags/patch and commits to db-store', async () => {
-    const nextDb = createDefaultDb(4_000);
-    nextDb.revision = 2;
-    nextDb.flags.welcomeSeen = true;
-    nextDb.flags.onboardingSeenAt = 4_000;
-    mocks.dispatchDbCommand.mockResolvedValue(nextDb);
-
-    await updateFlags({ welcomeSeen: true, onboardingSeenAt: 4_000 });
-
-    expect(mocks.dispatchDbCommand).toHaveBeenCalledTimes(1);
-    expect(mocks.dispatchDbCommand).toHaveBeenCalledWith({
-      kind: 'flags/patch',
-      patch: { welcomeSeen: true, onboardingSeenAt: 4_000 },
     });
     expect(useDbStore.getState().db).toBe(nextDb);
     expect(useDbStore.getState().hydrated).toBe(true);

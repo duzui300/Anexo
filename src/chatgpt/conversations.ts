@@ -246,12 +246,6 @@ export async function listConversationPage(
   };
 }
 
-export async function listConversations(
-  options: ConversationListOptions = {},
-): Promise<ConversationSummary[]> {
-  return (await listConversationPage(options)).items;
-}
-
 export async function searchConversationPage(
   query: string,
   cursor?: string | null,
@@ -270,13 +264,6 @@ export async function searchConversationPage(
     limit: items.length,
     cursor: asString(data.cursor),
   };
-}
-
-export async function searchConversations(
-  query: string,
-  cursor?: string | null,
-): Promise<ConversationSummary[]> {
-  return (await searchConversationPage(query, cursor)).items;
 }
 
 export async function getConversation(id: string): Promise<ConversationDetail | null> {

@@ -1,6 +1,5 @@
 export const en = {
   'app.name': 'Anexo',
-  'app.tagline': 'Local-first ChatGPT companion',
 
   'common.close': 'Close',
   'common.cancel': 'Cancel',
@@ -8,10 +7,6 @@ export const en = {
   'common.delete': 'Delete',
   'common.confirm': 'Confirm',
   'common.stop': 'Stop',
-  'common.reload': 'Reload ChatGPT',
-  'common.reloadHint': 'Reload ChatGPT to apply this change.',
-  'common.comingSoon': 'Coming soon',
-  'common.phase2': 'Phase 2',
   'common.localOnly': 'Stored on this device only.',
 
   'sidebar.title': 'Anexo',
@@ -57,7 +52,6 @@ export const en = {
   'sidebar.noConversations': 'No conversations yet.',
   'sidebar.noFolderConversations': 'This folder is empty. Move a conversation here from its menu.',
   'sidebar.loading': 'Loading conversations…',
-  'sidebar.loadMore': 'Load more',
   'sidebar.retry': 'Retry',
   'sidebar.signIn': 'Sign in to ChatGPT to load your history.',
   'sidebar.rateLimited': 'ChatGPT is rate limiting requests. Try again shortly.',
@@ -77,7 +71,6 @@ export const en = {
   'sidebar.renameChat': 'Rename conversation',
   'sidebar.more': 'More actions',
   'sidebar.searchResults': 'Results for “{query}”',
-  'sidebar.countTotal': '{count} chats',
   'sidebar.dropToRoot': 'Drop to move to the top level',
   'sidebar.dropHint': 'Drag a folder onto another to nest it',
   'sidebar.select': 'Select',
@@ -134,7 +127,6 @@ export const en = {
   'rail.sideChat': 'Side Chat',
   'rail.followups': 'Follow-ups',
   'rail.close': 'Close panel',
-  'rail.open': 'Open panel',
   'rail.currentChat': 'Current chat',
   'rail.all': 'All',
   'rail.filter': 'Filter…',
@@ -145,8 +137,6 @@ export const en = {
   'rail.toolStepPlural': '{count} tool steps',
   'rail.expandTools': 'Show tool steps',
   'rail.collapseTools': 'Hide tool steps',
-  'rail.navigate': 'navigate',
-  'rail.jump': 'jump',
   'rail.minimapEmpty': 'Open a chat to use the minimap.',
   'rail.minimapHint': 'No messages match these filters.',
   'rail.minimapLoading': 'Loading messages…',
@@ -163,8 +153,6 @@ export const en = {
   'rail.notesEmpty': 'No notes yet. Add one above.',
   'rail.notesAllEmpty': 'No notes yet.',
   'rail.notesPlaceholder': 'New note…',
-  'rail.sideChatEmpty': 'Ask side questions without polluting your main chat.',
-  'rail.sideChatPhase': 'Side Chat uses your own AI provider.',
   'rail.footer': 'Anexo',
 
   'optimizer.button': 'Polish prompt',
@@ -252,16 +240,12 @@ export const en = {
   'settings.exportData': 'Export data',
   'settings.importData': 'Import data',
   'settings.resetData': 'Clear all data',
-  'settings.resetConfirm': 'Delete all Anexo folders, bookmarks, notes and prompts?',
   'settings.storage': 'Storage',
-  'settings.storageDesc': 'Local data usage.',
   'settings.ai': 'AI provider',
   'settings.aiDesc': 'Bring your own OpenAI-compatible endpoint. Configure it in the options page.',
   'settings.openOptions': 'Open AI settings',
   'settings.aiReady': 'Configured',
   'settings.aiNotConfigured': 'Not configured',
-  'settings.libraryTitle': 'Prompt library',
-  'settings.libraryDesc': 'Local prompts, the // palette, and JSON import/export.',
 
   'prompts.title': 'Prompt library',
   'prompts.new': 'New prompt',
@@ -303,7 +287,6 @@ export const en = {
   'settings.aboutBody':
     'A local-first companion for ChatGPT. Open source under the MIT license. Not affiliated with OpenAI.',
   'settings.version': 'Version',
-  'settings.source': 'Source code',
   'settings.privacyTitle': 'Privacy',
   'settings.privacyBody':
     'No account, no telemetry, no Anexo server. Your data stays in this browser profile.',
@@ -342,7 +325,6 @@ export const en = {
   'welcome.next': 'Next',
   'welcome.finish': 'Start using Anexo',
   'welcome.skip': 'Skip guide',
-  'welcome.openChat': 'Open ChatGPT',
   'welcome.openAi': 'Open AI settings',
   'welcome.step': '{current} of {total}',
   'welcome.featureFolders': 'Nested folders and bulk actions',
@@ -398,7 +380,6 @@ export const en = {
   'options.save': 'Save',
   'options.saved': 'Saved',
   'options.test': 'Test connection',
-  'options.phase2': 'Phase 2',
   'options.dataTitle': 'Data',
   'options.dataDesc':
     'Everything is stored locally with chrome.storage. Export a backup before clearing data.',
@@ -413,7 +394,6 @@ export const en = {
   'options.presetLmstudio': 'LM Studio',
   'options.presetCustom': 'Custom',
 
-  'settings.diagnostics': 'Diagnostics',
   'settings.adapterTitle': 'ChatGPT adapter',
   'settings.adapterDesc':
     'Uses your own ChatGPT session to list, search, archive, delete and export conversations. This is an unofficial interface and may break when ChatGPT changes.',

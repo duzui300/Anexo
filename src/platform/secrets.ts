@@ -105,10 +105,6 @@ export async function getApiKey(storage: KeyStorage): Promise<string | null> {
   return readDeviceKey();
 }
 
-export async function hasApiKey(storage: KeyStorage): Promise<boolean> {
-  return (await getApiKey(storage)) !== null;
-}
-
 export async function clearApiKey(): Promise<void> {
   const results = await Promise.allSettled([
     deleteDeviceKey(),

@@ -225,7 +225,3 @@ export function planSiblingDrop(
   if (insertIndex >= siblings.length) movedOrder = order;
   return { order: movedOrder, siblingUpdates };
 }
-
-export function folderLabel(folders: Record<string, Folder>, id: string): string {
-  return folders[id]?.name ?? 'Unfiled';
-}
