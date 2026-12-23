@@ -133,6 +133,93 @@ export const AiSemanticRequestSchema = z.discriminatedUnion('kind', [
 
 export type AiSemanticRequest = z.infer<typeof AiSemanticRequestSchema>;
 
+function clipBoundedHistory(
+  turns: readonly { role: 'user' | 'assistant'; content: string }[],
+  maxTurns: number,
+  maxTurnChars: number,
+  maxTotalChars: number,
+): { role: 'user' | 'assistant'; content: string }[] {
+  if (!Array.isArray(turns)) {
+    return turns as unknown as { role: 'user' | 'assistant'; content: string }[];
+  }
+  const recent = turns.slice(-maxTurns);
+  const clipped: { role: 'user' | 'assistant'; content: string }[] = [];
+  let total = 0;
+
+  for (let index = recent.length - 1; index >= 0; index -= 1) {
+    const turn = recent[index];
+    if (!turn || typeof turn !== 'object' || typeof turn.content !== 'string') continue;
+    const remaining = maxTotalChars - total;
+    if (remaining <= 0) break;
+    const limit = Math.min(maxTurnChars, remaining);
+    if (turn.content.length <= limit) {
+      clipped.unshift({ role: turn.role, content: turn.content });
+      total += turn.content.length;
+      continue;
+    }
+    if (clipped.length === 0) {
+      clipped.unshift({ role: turn.role, content: turn.content.slice(0, limit) });
+    }
+    break;
+  }
+
+  return clipped;
+}
+
+/**
+ * Clips legitimate UI payloads to the transport schema limits before sending over the AI port,
+ * matching the head/tail/newest-turn clipping semantics of the prompt builders.
+ */
+export function clipSemanticRequest<T extends AiSemanticRequest>(request: T): T {
+  switch (request.kind) {
+    case 'sideChat':
+      return {
+        kind: 'sideChat',
+        question: request.question.trim().slice(0, SIDE_CHAT_LIMITS.maxQuestionChars),
+        selection: request.selection.slice(0, SIDE_CHAT_LIMITS.maxSelectionChars),
+        context: request.context.slice(-SIDE_CHAT_LIMITS.maxContextChars),
+        history: clipBoundedHistory(
+          request.history,
+          SIDE_CHAT_LIMITS.maxHistoryTurns,
+          SIDE_CHAT_LIMITS.maxHistoryTurnChars,
+          SIDE_CHAT_LIMITS.maxHistoryTotalChars,
+        ),
+      } as T;
+    case 'optimizer':
+      return {
+        kind: 'optimizer',
+        input: request.input.trim().slice(0, OPTIMIZER_LIMITS.maxInputChars),
+        context: clipBoundedHistory(
+          request.context,
+          OPTIMIZER_LIMITS.maxContextMessages,
+          OPTIMIZER_LIMITS.maxContextMessageChars,
+          OPTIMIZER_LIMITS.maxContextTotalChars,
+        ),
+      } as T;
+    case 'followups':
+      return {
+        kind: 'followups',
+        context: request.context.trim().slice(-FOLLOWUPS_LIMITS.maxContextChars),
+      } as T;
+    case 'sessionAgent':
+      return {
+        kind: 'sessionAgent',
+        instruction: request.instruction.trim().slice(0, SESSION_AGENT_LIMITS.maxInstructionChars),
+        snapshot: request.snapshot.slice(0, SESSION_AGENT_LIMITS.maxSnapshotChars),
+        inspected:
+          request.inspected !== undefined
+            ? request.inspected.slice(0, SESSION_AGENT_LIMITS.maxInspectedChars)
+            : undefined,
+        history: clipBoundedHistory(
+          request.history,
+          SESSION_AGENT_LIMITS.maxHistoryTurns,
+          SESSION_AGENT_LIMITS.maxHistoryTurnChars,
+          SESSION_AGENT_LIMITS.maxHistoryTotalChars,
+        ),
+      } as T;
+  }
+}
+
 export interface AiStartMessage {
   type: 'start';
   requestId: string;

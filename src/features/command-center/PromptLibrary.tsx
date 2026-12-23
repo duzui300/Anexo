@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Download, Package, Pencil, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
 import { extractEnhanced } from '@/ai/prompts/optimizer';
+import { clipSemanticRequest } from '@/ai/types';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { setComposerText } from '@/chatgpt/composer';
 import type { DbCommand } from '@/data/commands';
@@ -128,7 +129,7 @@ export function PromptLibrary() {
       setAiNotice(t('prompts.aiNeedsSetup'));
       return;
     }
-    startAi({ kind: 'optimizer', input: draft, context: [] });
+    startAi(clipSemanticRequest({ kind: 'optimizer', input: draft, context: [] }));
   };
 
   const prompts = useMemo(() => {

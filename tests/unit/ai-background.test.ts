@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultDb } from '../../src/data/defaults';
 import { AiError } from '../../src/ai/errors';
-import type { AiServerMessage, AiSemanticRequest } from '../../src/ai/types';
+import {
+  AiSemanticRequestSchema,
+  clipSemanticRequest,
+  type AiSemanticRequest,
+  type AiServerMessage,
+} from '../../src/ai/types';
 
 const mocks = vi.hoisted(() => ({
   onConnect: null as ((port: unknown) => void) | null,
@@ -515,5 +520,115 @@ describe('isSemanticRequest shared Zod schema validation', () => {
       });
       expect(JSON.stringify(errorMessage)).not.toContain('SECRET_CANARY');
     }
+  });
+});
+
+describe('clipSemanticRequest for real UI payload shapes', () => {
+  it('clips oversized SideChatPanel selection, context, and 8-turn history so they pass AiSemanticRequestSchema', () => {
+    const rawSelection = `HEAD-${'x'.repeat(30_000)}-TAIL`;
+    const rawContext = `OLD-${'c'.repeat(70_000)}-RECENT`;
+    const rawHistory = Array.from({ length: 8 }, (_, index) => ({
+      role: index % 2 === 0 ? ('user' as const) : ('assistant' as const),
+      content: `turn-${index}-${'h'.repeat(10_000)}`,
+    }));
+
+    const clipped = clipSemanticRequest({
+      kind: 'sideChat',
+      question: '  Explain this long selection  ',
+      selection: rawSelection,
+      context: rawContext,
+      history: rawHistory,
+    });
+
+    expect(AiSemanticRequestSchema.safeParse(clipped).success).toBe(true);
+    expect(isSemanticRequest(clipped)).toBe(true);
+    expect(clipped.selection.length).toBe(AI_REQUEST_LIMITS.sideChat.maxSelectionChars);
+    expect(clipped.selection.startsWith('HEAD-')).toBe(true);
+    expect(clipped.context.length).toBe(AI_REQUEST_LIMITS.sideChat.maxContextChars);
+    expect(clipped.context.endsWith('-RECENT')).toBe(true);
+    expect(clipped.history.some((turn) => turn.content.startsWith('turn-7-'))).toBe(true);
+    expect(clipped.history.some((turn) => turn.content.startsWith('turn-0-'))).toBe(false);
+    expect(clipped.history.reduce((sum, turn) => sum + turn.content.length, 0)).toBeLessThanOrEqual(
+      AI_REQUEST_LIMITS.sideChat.maxHistoryTotalChars,
+    );
+  });
+
+  it('clips a single oversized newest SideChatPanel history turn instead of dropping all history', () => {
+    const clipped = clipSemanticRequest({
+      kind: 'sideChat',
+      question: 'Follow up',
+      selection: '',
+      context: '',
+      history: [
+        { role: 'user', content: 'Earlier question' },
+        { role: 'assistant', content: `LATEST-${'a'.repeat(20_000)}` },
+      ],
+    });
+
+    expect(AiSemanticRequestSchema.safeParse(clipped).success).toBe(true);
+    expect(clipped.history).toHaveLength(1);
+    expect(clipped.history[0]?.content.startsWith('LATEST-')).toBe(true);
+    expect(clipped.history[0]?.content.length).toBe(AI_REQUEST_LIMITS.sideChat.maxHistoryTurnChars);
+  });
+
+  it('clips oversized OptimizerDialog and PromptLibrary inputs and high-count contexts to pass AiSemanticRequestSchema', () => {
+    const rawInput = `PROMPT_START-${'p'.repeat(25_000)}-PROMPT_END`;
+    const manyShortTurns = Array.from({ length: 25 }, (_, index) => ({
+      role: index % 2 === 0 ? ('user' as const) : ('assistant' as const),
+      content: `msg-${index}`,
+    }));
+
+    const dialogPayload = clipSemanticRequest({
+      kind: 'optimizer',
+      input: rawInput,
+      context: manyShortTurns,
+    });
+    expect(AiSemanticRequestSchema.safeParse(dialogPayload).success).toBe(true);
+    expect(dialogPayload.input.length).toBe(AI_REQUEST_LIMITS.optimizer.maxInputChars);
+    expect(dialogPayload.input.startsWith('PROMPT_START-')).toBe(true);
+    expect(dialogPayload.context).toHaveLength(AI_REQUEST_LIMITS.optimizer.maxContextMessages);
+    expect(dialogPayload.context[dialogPayload.context.length - 1]?.content).toBe('msg-24');
+
+    const libraryPayload = clipSemanticRequest({
+      kind: 'optimizer',
+      input: rawInput,
+      context: [],
+    });
+    expect(AiSemanticRequestSchema.safeParse(libraryPayload).success).toBe(true);
+    expect(libraryPayload.input.length).toBe(AI_REQUEST_LIMITS.optimizer.maxInputChars);
+  });
+
+  it('clips oversized FollowupsPanel and SessionAiDrawer payloads to pass AiSemanticRequestSchema', () => {
+    const followupsPayload = clipSemanticRequest({
+      kind: 'followups',
+      context: `OLD-${'f'.repeat(20_000)}-LATEST`,
+    });
+    expect(AiSemanticRequestSchema.safeParse(followupsPayload).success).toBe(true);
+    expect(followupsPayload.context.length).toBe(AI_REQUEST_LIMITS.followups.maxContextChars);
+    expect(followupsPayload.context.endsWith('-LATEST')).toBe(true);
+
+    const sessionAgentPayload = clipSemanticRequest({
+      kind: 'sessionAgent',
+      instruction: `ORGANIZE-${'i'.repeat(5_000)}`,
+      snapshot: `SNAP-${'s'.repeat(70_000)}`,
+      inspected: `INSP-${'e'.repeat(30_000)}`,
+      history: Array.from({ length: 8 }, (_, index) => ({
+        role: index % 2 === 0 ? ('user' as const) : ('assistant' as const),
+        content: `agent-turn-${index}-${'a'.repeat(10_000)}`,
+      })),
+    });
+    expect(AiSemanticRequestSchema.safeParse(sessionAgentPayload).success).toBe(true);
+    expect(sessionAgentPayload.instruction.length).toBe(
+      AI_REQUEST_LIMITS.sessionAgent.maxInstructionChars,
+    );
+    expect(sessionAgentPayload.snapshot.length).toBe(
+      AI_REQUEST_LIMITS.sessionAgent.maxSnapshotChars,
+    );
+    expect(sessionAgentPayload.inspected?.length).toBe(
+      AI_REQUEST_LIMITS.sessionAgent.maxInspectedChars,
+    );
+    expect(
+      sessionAgentPayload.history.reduce((sum, turn) => sum + turn.content.length, 0),
+    ).toBeLessThanOrEqual(AI_REQUEST_LIMITS.sessionAgent.maxHistoryTotalChars);
   });
 });
