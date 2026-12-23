@@ -205,7 +205,6 @@ export const zhCN: Record<MessageKey, string> = {
   'settings.general': '通用',
   'settings.library': '提示词库',
   'settings.about': '关于',
-  'settings.privacy': '隐私',
   'settings.groupWorkspace': '工作区',
   'settings.groupTools': '对话工具',
   'settings.groupAppearance': '外观与语言',
@@ -538,5 +537,4 @@ export const zhCN: Record<MessageKey, string> = {
   'dataTransfer.backupInvalid': '无法读取的备份',
   'dataTransfer.backupCounts':
     '{folders} 个文件夹 · {bookmarks} 个书签 · {notes} 条笔记 · {prompts} 条提示词',
-  'dataTransfer.restored': '已恢复备份。',
 };
