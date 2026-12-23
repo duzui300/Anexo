@@ -1,12 +1,21 @@
 import type { Bookmark, Note } from '@/data/schema';
+import {
+  findTurnContainer,
+  getConversationTurns,
+  getMessageNodes,
+  getTurnElements,
+  indexMessageElementsById,
+} from './selectors';
 
 export const BOOKMARK_BADGE_SELECTOR = '[data-anexo-bookmark-badge]';
 export const NOTE_HIGHLIGHT_NAME = 'anexo-note-anchor';
 export const NOTE_HIGHLIGHT_STYLE_SELECTOR = 'style[data-anexo-highlight-style]';
 
-const TURN_SELECTOR = '[data-testid^="conversation-turn-"]';
-const MESSAGE_ID_SELECTOR =
-  '[data-message-id], [data-message-uuid], [data-chatgpt-selection-message-id], [data-dil-message-id]';
+const badgeShadowRoots = new WeakMap<HTMLElement, ShadowRoot>();
+
+function shadowRootMode(): ShadowRootMode {
+  return typeof __ANEXO_E2E__ !== 'undefined' && __ANEXO_E2E__ === true ? 'open' : 'closed';
+}
 
 const BADGE_STYLE = `
   :host {
@@ -77,22 +86,17 @@ function getOwnerDocument(root: ParentNode): Document | null {
   return node.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
 }
 
-function indexMessages(root: ParentNode): Map<string, HTMLElement> {
-  const byId = new Map<string, HTMLElement>();
-  for (const element of root.querySelectorAll<HTMLElement>(MESSAGE_ID_SELECTOR)) {
-    const id =
-      element.getAttribute('data-message-id') ||
-      element.getAttribute('data-message-uuid') ||
-      element.getAttribute('data-chatgpt-selection-message-id') ||
-      element.getAttribute('data-dil-message-id');
-    if (id && !byId.has(id)) byId.set(id, element);
-  }
-  return byId;
+function getFallbackTurns(root: ParentNode): HTMLElement[] {
+  const legacyTurns = getConversationTurns(root);
+  if (legacyTurns.length > 0) return legacyTurns;
+  const messageNodes = getMessageNodes(root);
+  if (messageNodes.length > 0) return messageNodes;
+  return getTurnElements(root);
 }
 
 function resolveMessageElement(
   byId: Map<string, HTMLElement>,
-  fallbackTurns: NodeListOf<HTMLElement>,
+  fallbackTurns: readonly HTMLElement[],
   messageId: string | null,
   messageIndex: number,
 ): HTMLElement | null {
@@ -112,7 +116,8 @@ function createBadgeNode(doc: Document): HTMLElement {
   node.setAttribute('data-anexo-bookmark-badge', '');
 
   try {
-    const shadow = node.attachShadow({ mode: 'open' });
+    const shadow = node.attachShadow({ mode: shadowRootMode() });
+    badgeShadowRoots.set(node, shadow);
     const style = doc.createElement('style');
     style.textContent = BADGE_STYLE;
 
@@ -146,13 +151,19 @@ function paintBadge(node: HTMLElement, role: string, count: number, preview: str
   const titleText = preview.trim() ? `${labelText}: ${preview.trim().slice(0, 120)}` : labelText;
 
   if (node.getAttribute('data-ax-role') !== role) node.setAttribute('data-ax-role', role);
-  if (node.getAttribute('title') !== titleText) node.setAttribute('title', titleText);
+  if (node.hasAttribute('title')) node.removeAttribute('title');
   if (node.getAttribute('aria-label') !== labelText) node.setAttribute('aria-label', labelText);
 
-  const label = node.shadowRoot?.querySelector('.label');
+  const shadow = badgeShadowRoots.get(node);
+  const pill = shadow?.querySelector<HTMLElement>('.badge');
+  if (pill && pill.getAttribute('title') !== titleText) {
+    pill.setAttribute('title', titleText);
+  }
+
+  const label = shadow?.querySelector('.label');
   if (label) {
     if (label.textContent !== labelText) label.textContent = labelText;
-  } else if (node.textContent !== labelText) {
+  } else if (!shadow && node.textContent !== labelText) {
     node.textContent = labelText;
   }
 }
@@ -165,8 +176,8 @@ export function applyBookmarkBadges(root: ParentNode, bookmarks: Bookmark[]): nu
   const doc = getOwnerDocument(root);
   if (!doc) return 0;
 
-  const byId = indexMessages(root);
-  const fallbackTurns = root.querySelectorAll<HTMLElement>(TURN_SELECTOR);
+  const byId = indexMessageElementsById(root);
+  const fallbackTurns = getFallbackTurns(root);
 
   const grouped = new Map<
     HTMLElement,
@@ -182,7 +193,7 @@ export function applyBookmarkBadges(root: ParentNode, bookmarks: Bookmark[]): nu
     );
     if (!element) continue;
 
-    const turn = element.closest<HTMLElement>(TURN_SELECTOR) ?? element.parentElement ?? element;
+    const turn = findTurnContainer(element);
     const key = bookmark.messageId || `index:${bookmark.messageIndex}`;
     const existing = grouped.get(turn);
     if (existing) {
@@ -330,8 +341,8 @@ export function applyNoteHighlights(root: ParentNode, notes: Note[]): number {
     return 0;
   }
 
-  const byId = indexMessages(root);
-  const fallbackTurns = root.querySelectorAll<HTMLElement>(TURN_SELECTOR);
+  const byId = indexMessageElementsById(root);
+  const fallbackTurns = getFallbackTurns(root);
   const ranges: Range[] = [];
 
   for (const note of anchoredNotes) {
