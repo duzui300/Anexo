@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   actionRisk,
   buildSessionSnapshot,
+  buildSnapshotValidationScope,
   compileLocalActionsToCommands,
   extractSessionAgentOutput,
+  validateActionsAgainstSnapshot,
 } from '../../src/ai/session-agent';
 import { applyCommand } from '../../src/data/commands';
 import { createDefaultDb } from '../../src/data/defaults';
@@ -150,5 +152,61 @@ describe('buildSessionSnapshot', () => {
     expect(snapshot).toContain('id="f1" path="Work" count=1');
     expect(snapshot).toContain('id="c1" title="Q4 roadmap"');
     expect(snapshot).toContain('[starred]');
+  });
+});
+
+describe('validateActionsAgainstSnapshot', () => {
+  it('filters unknown conversation IDs and unknown folder IDs while preserving original indices', () => {
+    let db = createDefaultDb(1000);
+    db = applyCommand(db, {
+      kind: 'folder/create',
+      folder: {
+        id: 'f1',
+        name: 'Research',
+        color: '#6b4f3a',
+        parentId: null,
+        order: 0,
+        createdAt: 1000,
+        updatedAt: 1000,
+      },
+    });
+
+    const scope = buildSnapshotValidationScope([{ id: 'c1' }, { id: 'c2' }], db);
+    const result = validateActionsAgainstSnapshot(
+      [
+        { type: 'create_folder', name: 'New Folder' },
+        { type: 'archive_conversations', conversationIds: ['c1', 'ghost-1', 'c1'], archived: true },
+        { type: 'delete_conversations', conversationIds: ['ghost-2'] },
+        { type: 'rename_conversation', conversationId: 'ghost-3', title: 'Nope' },
+        { type: 'rename_conversation', conversationId: 'c2', title: 'Clean Title' },
+        { type: 'rename_folder', folderId: 'missing-folder', name: 'Bad' },
+        { type: 'delete_folder', folderId: 'f1', reassignToFolderId: 'missing-target' },
+        { type: 'move_conversations', conversationIds: ['c1'], folderId: 'missing-folder' },
+        { type: 'inspect_conversations', conversationIds: ['c2', 'ghost-4'] },
+      ],
+      scope,
+    );
+
+    expect(result.entries).toEqual([
+      { originalIndex: 0, action: { type: 'create_folder', name: 'New Folder' } },
+      {
+        originalIndex: 1,
+        action: { type: 'archive_conversations', conversationIds: ['c1'], archived: true },
+      },
+      {
+        originalIndex: 4,
+        action: { type: 'rename_conversation', conversationId: 'c2', title: 'Clean Title' },
+      },
+      {
+        originalIndex: 6,
+        action: { type: 'delete_folder', folderId: 'f1', reassignToFolderId: null },
+      },
+      {
+        originalIndex: 8,
+        action: { type: 'inspect_conversations', conversationIds: ['c2'] },
+      },
+    ]);
+    expect(result.excludedConversationIds).toEqual(['ghost-1', 'ghost-2', 'ghost-3', 'ghost-4']);
+    expect(result.excludedFolderIds).toEqual(['missing-folder', 'missing-target']);
   });
 });

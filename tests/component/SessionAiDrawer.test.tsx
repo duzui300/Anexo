@@ -1,11 +1,12 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SessionAiDrawer } from '@/app/overlay/SessionAiDrawer';
+import { defaultCheckedMap, SessionAiDrawer } from '@/app/overlay/SessionAiDrawer';
 import { applyCommand, type DbCommand } from '@/data/commands';
 import { createDefaultDb } from '@/data/defaults';
 import type { AnexoDb } from '@/data/schema';
 import { useDbStore } from '@/stores/db-store';
 import { useSessionAiStore, type SessionAiTurn } from '@/stores/session-ai-store';
+import type { ConversationSummary } from '@/types/chatgpt';
 
 const mocks = vi.hoisted(() => ({
   dispatch: vi.fn(),
@@ -71,23 +72,26 @@ function makeDb(): AnexoDb {
   return db;
 }
 
+function makeConversation(id: string, title: string): ConversationSummary {
+  return {
+    id,
+    title,
+    createTime: 1,
+    updateTime: 2,
+    isArchived: false,
+    isStarred: false,
+    gizmoId: null,
+  };
+}
+
 function renderDrawer(overrides?: {
+  conversations?: readonly ConversationSummary[];
   onPatchConversation?: (id: string, patch: unknown) => Promise<void>;
   onDeleteConversation?: (id: string) => Promise<void>;
 }) {
   return render(
     <SessionAiDrawer
-      conversations={[
-        {
-          id: 'c1',
-          title: 'Chat 1',
-          createTime: 1,
-          updateTime: 2,
-          isArchived: false,
-          isStarred: false,
-          gizmoId: null,
-        },
-      ]}
+      conversations={overrides?.conversations ?? [makeConversation('c1', 'Chat 1')]}
       scopeLabel="All chats"
       onPatchConversation={overrides?.onPatchConversation ?? vi.fn(async () => {})}
       onDeleteConversation={overrides?.onDeleteConversation ?? vi.fn(async () => {})}
@@ -356,5 +360,155 @@ describe('SessionAiDrawer applying turns', () => {
         (folder) => folder.name === 'Valid Folder',
       ),
     ).toBe(true);
+  });
+
+  it('defaults remote and destructive actions to unchecked while keeping local actions checked', () => {
+    const actions: NonNullable<SessionAiTurn['actions']> = [
+      { type: 'create_folder', name: 'Research' },
+      { type: 'move_conversations', conversationIds: ['c1'], folderName: 'Research' },
+      { type: 'rename_conversation', conversationId: 'c1', title: 'Cleaner Title' },
+      { type: 'star_conversations', conversationIds: ['c1'], starred: true },
+      { type: 'archive_conversations', conversationIds: ['c1'], archived: true },
+      { type: 'delete_conversations', conversationIds: ['c1'] },
+    ];
+
+    expect(defaultCheckedMap(actions)).toEqual({
+      0: true,
+      1: true,
+      2: false,
+      3: false,
+      4: false,
+      5: false,
+    });
+
+    useSessionAiStore.setState({
+      messages: [
+        {
+          id: 'turn-defaults',
+          role: 'assistant',
+          content: 'Mixed risk plan',
+          actions,
+        },
+      ],
+    });
+
+    renderDrawer();
+    const checkboxes = screen.getAllByRole('checkbox');
+    expect(checkboxes).toHaveLength(6);
+    expect(checkboxes[0]).toBeChecked();
+    expect(checkboxes[1]).toBeChecked();
+    expect(checkboxes[2]).not.toBeChecked();
+    expect(checkboxes[3]).not.toBeChecked();
+    expect(checkboxes[4]).not.toBeChecked();
+    expect(checkboxes[5]).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Apply selected (2)' })).toBeInTheDocument();
+  });
+
+  it('renders inline conversation title previews up to 3 items and expands/collapses via +N more toggle', async () => {
+    const conversations = [
+      makeConversation('c1', 'Old Scratchpad'),
+      makeConversation('c2', 'Untitled Chat 12'),
+      makeConversation('c3', 'Draft Email Reply'),
+      makeConversation('c4', 'Stale Benchmark Notes'),
+    ];
+    useSessionAiStore.setState({
+      messages: [
+        {
+          id: 'turn-preview',
+          role: 'assistant',
+          content: 'Archive candidates',
+          actions: [
+            {
+              type: 'archive_conversations',
+              conversationIds: ['c1', 'c2', 'c3', 'c4'],
+              archived: true,
+            },
+          ],
+        },
+      ],
+    });
+
+    renderDrawer({ conversations });
+    expect(await screen.findByText('Old Scratchpad')).toBeInTheDocument();
+    expect(screen.getByText('Untitled Chat 12')).toBeInTheDocument();
+    expect(screen.getByText('Draft Email Reply')).toBeInTheDocument();
+    expect(screen.queryByText('Stale Benchmark Notes')).not.toBeInTheDocument();
+
+    const moreButton = screen.getByRole('button', { name: '+1 more' });
+    expect(moreButton).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(moreButton);
+
+    expect(screen.getByText('Stale Benchmark Notes')).toBeInTheDocument();
+    const lessButton = screen.getByRole('button', { name: 'Show less' });
+    expect(lessButton).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(lessButton);
+    expect(screen.queryByText('Stale Benchmark Notes')).not.toBeInTheDocument();
+  });
+
+  it('filters unknown IDs, surfaces an exclusion notice, and prevents remote mutations on out-of-snapshot IDs', async () => {
+    const onPatch = vi.fn(async () => {});
+    const onDelete = vi.fn(async () => {});
+    const conversations = [
+      makeConversation('c1', 'Known Chat'),
+      makeConversation('c2', 'Removed Later'),
+    ];
+    useSessionAiStore.setState({
+      messages: [
+        {
+          id: 'turn-unknown',
+          role: 'assistant',
+          content: 'Cleanup plan',
+          actions: [
+            {
+              type: 'archive_conversations',
+              conversationIds: ['c1', 'c2', 'ghost-chat'],
+              archived: true,
+            },
+            {
+              type: 'delete_conversations',
+              conversationIds: ['ghost-delete'],
+            },
+          ],
+        },
+      ],
+      checkedByTurn: {
+        'turn-unknown': { 0: true, 1: true },
+      },
+    });
+
+    const { rerender } = render(
+      <SessionAiDrawer
+        conversations={conversations}
+        scopeLabel="All chats"
+        onPatchConversation={onPatch}
+        onDeleteConversation={onDelete}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByText('2 unknown chat IDs excluded')).toBeInTheDocument();
+    expect(screen.getByText('Known Chat')).toBeInTheDocument();
+    expect(screen.getByText('Removed Later')).toBeInTheDocument();
+
+    // Simulate c2 being removed from the live snapshot before the user clicks Apply.
+    rerender(
+      <SessionAiDrawer
+        conversations={[makeConversation('c1', 'Known Chat')]}
+        scopeLabel="All chats"
+        onPatchConversation={onPatch}
+        onDeleteConversation={onDelete}
+        onClose={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apply selected (1)' }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onPatch).toHaveBeenCalledTimes(1);
+    expect(onPatch).toHaveBeenCalledWith('c1', { isArchived: true });
+    expect(onDelete).not.toHaveBeenCalled();
   });
 });

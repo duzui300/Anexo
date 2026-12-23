@@ -4,16 +4,18 @@ import {
   actionRisk,
   buildLocalUndoCommands,
   buildSessionSnapshot,
+  buildSnapshotValidationScope,
   compileLocalActionsToCommands,
   createLocalUndoCheckpoint,
   extractSessionAgentOutput,
   SessionActionSchema,
+  validateActionsAgainstSnapshot,
   type LocalUndoCheckpoint,
   type SessionAction,
 } from '@/ai/session-agent';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { getConversation, type ConversationPatch } from '@/chatgpt/conversations';
-import { t } from '@/i18n';
+import { getLocale, t } from '@/i18n';
 import { request } from '@/platform/messaging';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
@@ -93,12 +95,49 @@ function formatActionLabel(
   }
 }
 
-function defaultCheckedMap(actions: readonly SessionAction[]): Record<number, boolean> {
+const PREVIEW_TITLE_LIMIT = 3;
+
+function getMultiConversationIds(action: SessionAction): readonly string[] | null {
+  switch (action.type) {
+    case 'move_conversations':
+    case 'star_conversations':
+    case 'archive_conversations':
+    case 'delete_conversations':
+      return action.conversationIds;
+    default:
+      return null;
+  }
+}
+
+function formatExcludedNotice(convCount: number, folderCount: number): string | null {
+  if (convCount === 0 && folderCount === 0) return null;
+  const zh = getLocale() === 'zh-CN';
+  if (convCount > 0 && folderCount === 0) {
+    return zh
+      ? `已排除 ${convCount} 个未知对话 ID`
+      : `${convCount} unknown chat ID${convCount === 1 ? '' : 's'} excluded`;
+  }
+  if (convCount === 0 && folderCount > 0) {
+    return zh
+      ? `已排除 ${folderCount} 个未知文件夹 ID`
+      : `${folderCount} unknown folder ID${folderCount === 1 ? '' : 's'} excluded`;
+  }
+  const total = convCount + folderCount;
+  return zh ? `已排除 ${total} 个未知 ID` : `${total} unknown IDs excluded`;
+}
+
+function formatMoreLabel(remaining: number, expanded: boolean): string {
+  const zh = getLocale() === 'zh-CN';
+  if (expanded) return zh ? '收起' : 'Show less';
+  return zh ? `还有 ${remaining} 项` : `+${remaining} more`;
+}
+
+export function defaultCheckedMap(actions: readonly SessionAction[]): Record<number, boolean> {
   const checked: Record<number, boolean> = {};
   actions.forEach((action, index) => {
     const risk = actionRisk(action);
-    if (risk === 'local' || risk === 'remote') checked[index] = true;
-    else if (risk === 'destructive') checked[index] = false;
+    if (risk === 'local') checked[index] = true;
+    else if (risk === 'remote' || risk === 'destructive') checked[index] = false;
   });
   return checked;
 }
@@ -191,6 +230,7 @@ function SessionAiDrawerInner({
     turnId: string;
     checkpoint: LocalUndoCheckpoint;
   } | null>(null);
+  const [expandedPreviews, setExpandedPreviews] = useState<Record<string, boolean>>({});
 
   const pendingRef = useRef(false);
   const busyRef = useRef(false);
@@ -204,6 +244,10 @@ function SessionAiDrawerInner({
   const folderNameById = useMemo(
     () => new Map(Object.values(db.folders).map((folder) => [folder.id, folder.name])),
     [db.folders],
+  );
+  const validationScope = useMemo(
+    () => buildSnapshotValidationScope(conversations, db),
+    [conversations, db],
   );
 
   useEffect(() => {
@@ -278,14 +322,20 @@ function SessionAiDrawerInner({
     clearSessionAi();
     setConfirmDeleteTurn(null);
     setUndoSnapshot(null);
+    setExpandedPreviews({});
   };
 
   const inspectChats = async (turnId: string, conversationIds: readonly string[]) => {
     if (inspectingTurn || stream.status === 'streaming') return;
+    const validIds = Array.from(
+      new Set(conversationIds.filter((id) => validationScope.conversationIds.has(id))),
+    ).slice(0, 5);
+    if (validIds.length === 0) return;
+
     setInspectingTurn(turnId);
     try {
       const excerpts: string[] = [];
-      for (const id of conversationIds.slice(0, 5)) {
+      for (const id of validIds) {
         try {
           const detail = await getConversation(id);
           if (!detail) continue;
@@ -321,13 +371,13 @@ function SessionAiDrawerInner({
     if (busyRef.current) return;
     const validActions = parseValidActions(turn.actions);
     const checked = checkedByTurn[turn.id] ?? defaultCheckedMap(validActions);
+    const liveScope = buildSnapshotValidationScope(conversations, useDbStore.getState().db);
+    const validated = validateActionsAgainstSnapshot(validActions, liveScope);
     const selected: SessionAction[] = [];
-    for (const [index, action] of validActions.entries()) {
-      if (!checked[index]) continue;
-      const parsed = SessionActionSchema.safeParse(action);
-      if (!parsed.success) continue;
-      if (actionRisk(parsed.data) !== 'read') {
-        selected.push(parsed.data);
+    for (const { action, originalIndex } of validated.entries) {
+      if (!checked[originalIndex]) continue;
+      if (actionRisk(action) !== 'read') {
+        selected.push(action);
       }
     }
     if (selected.length === 0) return;
@@ -518,13 +568,20 @@ function SessionAiDrawerInner({
 
             {messages.map((turn) => {
               const actions = parseValidActions(turn.actions);
-              const inspectActions = actions.filter(
-                (action): action is Extract<SessionAction, { type: 'inspect_conversations' }> =>
-                  action.type === 'inspect_conversations',
+              const validated = validateActionsAgainstSnapshot(actions, validationScope);
+              const inspectActions = validated.entries
+                .map(({ action }) => action)
+                .filter(
+                  (action): action is Extract<SessionAction, { type: 'inspect_conversations' }> =>
+                    action.type === 'inspect_conversations',
+                );
+              const mutatingActions = validated.entries
+                .filter(({ action }) => actionRisk(action) !== 'read')
+                .map(({ action, originalIndex }) => ({ action, index: originalIndex }));
+              const excludedNotice = formatExcludedNotice(
+                validated.excludedConversationIds.length,
+                validated.excludedFolderIds.length,
               );
-              const mutatingActions = actions
-                .map((action, index) => ({ action, index }))
-                .filter(({ action }) => actionRisk(action) !== 'read');
               const checkedMap = checkedByTurn[turn.id] ?? defaultCheckedMap(actions);
               const selectedCount = mutatingActions.filter(({ index }) =>
                 Boolean(checkedMap[index]),
@@ -557,14 +614,25 @@ function SessionAiDrawerInner({
                     </div>
                   ))}
 
+                  {mutatingActions.length === 0 && inspectActions.length === 0 && excludedNotice ? (
+                    <div className="ax-board-ai__plan-excluded">{excludedNotice}</div>
+                  ) : null}
+
                   {mutatingActions.length > 0 ? (
                     <div className="ax-board-ai__plan">
                       <div className="ax-board-ai__plan-head">
                         <span>{t('boardAi.planTitle', { count: mutatingActions.length })}</span>
-                        {turn.truncated ? (
-                          <span className="ax-board-ai__tag ax-board-ai__tag--warn">
-                            {t('boardAi.truncated')}
-                          </span>
+                        {excludedNotice || turn.truncated ? (
+                          <div className="ax-board-ai__plan-meta">
+                            {excludedNotice ? (
+                              <span className="ax-board-ai__plan-excluded">{excludedNotice}</span>
+                            ) : null}
+                            {turn.truncated ? (
+                              <span className="ax-board-ai__tag ax-board-ai__tag--warn">
+                                {t('boardAi.truncated')}
+                              </span>
+                            ) : null}
+                          </div>
                         ) : null}
                       </div>
 
@@ -572,6 +640,18 @@ function SessionAiDrawerInner({
                         {mutatingActions.map(({ action, index }) => {
                           const risk = actionRisk(action);
                           const isChecked = Boolean(checkedMap[index]);
+                          const previewIds = getMultiConversationIds(action);
+                          const previewKey = `${turn.id}:${index}`;
+                          const isExpanded = Boolean(expandedPreviews[previewKey]);
+                          const visiblePreviewIds = previewIds
+                            ? isExpanded
+                              ? previewIds
+                              : previewIds.slice(0, PREVIEW_TITLE_LIMIT)
+                            : null;
+                          const hiddenCount = previewIds
+                            ? Math.max(0, previewIds.length - PREVIEW_TITLE_LIMIT)
+                            : 0;
+
                           return (
                             <li key={index} className="ax-board-ai__plan-item">
                               <label className="ax-board-ai__plan-label">
@@ -596,6 +676,39 @@ function SessionAiDrawerInner({
                                   )}
                                 </span>
                               </label>
+                              {visiblePreviewIds && visiblePreviewIds.length > 0 ? (
+                                <ul className="ax-board-ai__plan-previews">
+                                  {visiblePreviewIds.map((id) => {
+                                    const chatTitle = titleById.get(id) ?? id.slice(0, 8);
+                                    return (
+                                      <li
+                                        key={id}
+                                        className="ax-board-ai__plan-preview-item"
+                                        title={chatTitle}
+                                      >
+                                        {chatTitle}
+                                      </li>
+                                    );
+                                  })}
+                                  {hiddenCount > 0 ? (
+                                    <li>
+                                      <button
+                                        type="button"
+                                        className="ax-board-ai__plan-more"
+                                        aria-expanded={isExpanded}
+                                        onClick={() =>
+                                          setExpandedPreviews((prev) => ({
+                                            ...prev,
+                                            [previewKey]: !isExpanded,
+                                          }))
+                                        }
+                                      >
+                                        {formatMoreLabel(hiddenCount, isExpanded)}
+                                      </button>
+                                    </li>
+                                  ) : null}
+                                </ul>
+                              ) : null}
                             </li>
                           );
                         })}
