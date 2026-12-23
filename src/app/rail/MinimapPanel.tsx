@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookmarkCheck,
@@ -11,6 +11,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { ConversationMessage } from '@/types/chatgpt';
+import { stripMarkdownToPlainText } from '@/chatgpt/text-range';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { newId } from '@/domain/id';
@@ -20,6 +21,10 @@ import { dispatchAndCommit, updateSettings } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 import { jumpToMessage } from './jump';
+import { useActiveTurn } from './use-active-turn';
+
+const MANUAL_SCROLL_COOLDOWN_MS = 1_500;
+const PROGRAMMATIC_SCROLL_GUARD_MS = 400;
 
 function preview(text: string, length = 140): string {
   return text
@@ -60,12 +65,20 @@ export function MinimapPanel() {
   const [toolsOnly, setToolsOnly] = useState(false);
   const [expandedTurns, setExpandedTurns] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
+  const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const isHoveredRef = useRef(false);
+  const isFocusedRef = useRef(false);
+  const manualScrollUntilRef = useRef(0);
+  const programmaticScrollUntilRef = useRef(0);
 
   useEffect(() => {
     setQuery('');
     setToolsOnly(false);
     setExpandedTurns(new Set());
     setError(null);
+    isHoveredRef.current = false;
+    isFocusedRef.current = false;
+    manualScrollUntilRef.current = 0;
   }, [conversationId]);
 
   const turns = useMemo(() => groupConversationTurns(detail.data?.messages ?? []), [detail.data]);
@@ -103,6 +116,48 @@ export function MinimapPanel() {
         .includes(needle);
     });
   }, [turns, query, settings.ui.minimapDepth, settings.ui.minimapCodeOnly, toolsOnly]);
+
+  const { activeTurnIndex, isJumpingRef, notifyJumpStart, notifyJumpEnd } = useActiveTurn(
+    conversationId,
+    turns,
+  );
+
+  const activeRowKey = useMemo(() => {
+    if (activeTurnIndex === null || filtered.length === 0) return null;
+    let candidate: (typeof filtered)[number] | null = null;
+    for (const turn of filtered) {
+      if (turn.index === activeTurnIndex) {
+        candidate = turn;
+        break;
+      }
+      if (turn.index < activeTurnIndex) {
+        candidate = turn;
+      } else {
+        break;
+      }
+    }
+    return candidate ? `${candidate.message.id || candidate.index}` : null;
+  }, [activeTurnIndex, filtered]);
+
+  useEffect(() => {
+    if (!activeRowKey) return;
+    if (isHoveredRef.current || isFocusedRef.current || isJumpingRef.current) return;
+    if (Date.now() < manualScrollUntilRef.current) return;
+
+    const row = rowRefs.current.get(activeRowKey);
+    if (!row || typeof row.scrollIntoView !== 'function') return;
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    programmaticScrollUntilRef.current = Date.now() + PROGRAMMATIC_SCROLL_GUARD_MS;
+    row.scrollIntoView({
+      block: 'nearest',
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+    });
+  }, [activeRowKey, isJumpingRef]);
 
   const toggleExpanded = (key: string) => {
     setExpandedTurns((current) => {
@@ -152,9 +207,24 @@ export function MinimapPanel() {
       messageId: message.id || null,
       messageIndex: index,
       role: roleOf(message),
-      anchorText: message.text.slice(0, 2_000),
+      anchorText: stripMarkdownToPlainText(message.text).slice(0, 2_000),
     });
     void updateSettings({ ui: { railTab: 'notes', railOpen: true } }).catch(() => {});
+  };
+
+  const handleJump = (message: ConversationMessage, index: number, role: 'user' | 'assistant') => {
+    notifyJumpStart(index);
+    void Promise.resolve(
+      jumpToMessage({
+        messageId: message.id,
+        index,
+        total: turns.length,
+        preview: message.text,
+        role,
+      }),
+    ).finally(() => {
+      notifyJumpEnd();
+    });
   };
 
   if (!conversationId) {
@@ -225,9 +295,34 @@ export function MinimapPanel() {
         <div className="ax-empty">{t('rail.minimapHint')}</div>
       ) : null}
 
-      <div className="ax-outline">
+      <div
+        className="ax-outline"
+        onMouseEnter={() => {
+          isHoveredRef.current = true;
+        }}
+        onMouseLeave={() => {
+          isHoveredRef.current = false;
+        }}
+        onFocus={() => {
+          isFocusedRef.current = true;
+        }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            isFocusedRef.current = false;
+          }
+        }}
+        onWheel={() => {
+          manualScrollUntilRef.current = Date.now() + MANUAL_SCROLL_COOLDOWN_MS;
+        }}
+        onScroll={() => {
+          if (Date.now() >= programmaticScrollUntilRef.current) {
+            manualScrollUntilRef.current = Date.now() + MANUAL_SCROLL_COOLDOWN_MS;
+          }
+        }}
+      >
         {filtered.map(({ message, index, role, toolSteps }) => {
           const rowKey = `${message.id || index}`;
+          const isActive = rowKey === activeRowKey;
           const bookmarked =
             bookmarksByKey.has(bookmarkKey(message, index)) || bookmarksByKey.has(`index:${index}`);
           const hasTools = toolSteps.length > 0;
@@ -239,24 +334,22 @@ export function MinimapPanel() {
           return (
             <div
               key={rowKey}
+              ref={(node) => {
+                if (node) rowRefs.current.set(rowKey, node);
+                else rowRefs.current.delete(rowKey);
+              }}
               className="ax-outline-row ax-outline-row--turn"
               data-role={role}
               data-expanded={expanded}
+              data-active={isActive ? 'true' : undefined}
+              aria-current={isActive ? 'location' : undefined}
             >
               <div className="ax-outline-row__top">
                 <button
                   type="button"
                   className="ax-outline-row__main"
                   title={previews[index]?.title ?? ''}
-                  onClick={() =>
-                    void jumpToMessage({
-                      messageId: message.id,
-                      index,
-                      total: turns.length,
-                      preview: message.text,
-                      role,
-                    })
-                  }
+                  onClick={() => handleJump(message, index, role)}
                 >
                   <span className="ax-outline-row__index">{index + 1}</span>
                   <span className="ax-outline-row__text">{previews[index]?.short ?? ''}</span>

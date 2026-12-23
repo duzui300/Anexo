@@ -25,18 +25,23 @@ export interface SideChatInput {
 export function buildSideChatMessages(input: SideChatInput): ChatMessage[] {
   const history: ChatMessage[] = [];
   let historySize = 0;
-  const recent = input.history.slice(-8);
+  const rawHistory = Array.isArray(input.history) ? input.history : [];
+  const recent = rawHistory.slice(-8);
 
   for (let index = recent.length - 1; index >= 0; index -= 1) {
-    const message = recent[index]!;
+    const message = recent[index];
+    if (!message || typeof message !== 'object') continue;
+    if (message.role !== 'user' && message.role !== 'assistant') continue;
+    if (typeof message.content !== 'string') continue;
     if (historySize + message.content.length > MAX_HISTORY) break;
     history.unshift({ role: message.role, content: message.content });
     historySize += message.content.length;
   }
 
-  const context = input.context.slice(-MAX_CONTEXT);
-  const selection = input.selection.slice(0, MAX_SELECTION);
-  const question = input.question.slice(0, MAX_QUESTION);
+  const context = typeof input.context === 'string' ? input.context.slice(-MAX_CONTEXT) : '';
+  const selection =
+    typeof input.selection === 'string' ? input.selection.slice(0, MAX_SELECTION) : '';
+  const question = typeof input.question === 'string' ? input.question.slice(0, MAX_QUESTION) : '';
 
   return [
     { role: 'system', content: SYSTEM },

@@ -2,7 +2,15 @@ import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { registerAiPort, testAiConnection } from '@/ai/background';
 import type { DbCommand } from '@/data/commands';
-import { dispatchCommand, getDb, initDb, listBackups, restoreBackup } from '@/data/db-service';
+import {
+  clearBackups,
+  deleteBackup,
+  dispatchCommand,
+  getDb,
+  initDb,
+  listBackups,
+  restoreBackup,
+} from '@/data/db-service';
 import type { Settings } from '@/data/schema';
 import {
   clearTabHandoffs,
@@ -41,6 +49,16 @@ function containsDbReplace(command: DbCommand): boolean {
   }
   if (command.kind === 'batch') {
     return command.commands.some(containsDbReplace);
+  }
+  return false;
+}
+
+function containsDbReset(command: DbCommand): boolean {
+  if (command.kind === 'db/reset') {
+    return true;
+  }
+  if (command.kind === 'batch') {
+    return command.commands.some(containsDbReset);
   }
   return false;
 }
@@ -91,8 +109,17 @@ export default defineBackground(() => {
         return listBackups();
       case 'db:backups:restore':
         return restoreBackup(message.key);
+      case 'db:backups:delete':
+        await deleteBackup(message.key);
+        return true;
+      case 'db:backups:clear':
+        await clearBackups();
+        return true;
       case 'db:command': {
         if (!isExtensionPageSender(sender)) {
+          if (containsDbReset(message.command)) {
+            throw new Error('Full database reset is only allowed from extension pages');
+          }
           if (touchesAiSettings(message.command)) {
             throw new Error('AI settings can only be modified from extension pages');
           }

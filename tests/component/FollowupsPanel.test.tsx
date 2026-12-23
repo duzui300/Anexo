@@ -6,9 +6,19 @@ import { useDbStore } from '@/stores/db-store';
 
 const mocks = vi.hoisted(() => ({
   currentConversationId: 'followup-test',
+  conversationIdForCache: 'followup-id' as string | null,
   pending: [] as {
     resolve: (messages: { role: string; content: string }[]) => void;
   }[],
+  aiCallbacks: null as {
+    onDelta?: (delta: string) => void;
+    onDone?: (full: string) => void;
+    onError?: (code: string, message: string) => void;
+  } | null,
+  startAiRequest: vi.fn(),
+  cancelAiRequest: vi.fn(),
+  setComposerText: vi.fn((_text: string) => true),
+  request: vi.fn(async (_payload: unknown) => ({})),
 }));
 
 vi.mock('@/chatgpt/use-current-conversation', () => ({
@@ -20,15 +30,35 @@ vi.mock('@/chatgpt/context', () => ({
     new Promise((resolve) => {
       mocks.pending.push({ resolve });
     }),
-  contextToText: () => '',
+  contextToText: (messages: { role: string; content: string }[]) =>
+    messages.map((m) => `${m.role}: ${m.content}`).join('\n'),
 }));
 
 vi.mock('@/chatgpt/selectors', () => ({
-  getConversationId: () => 'followup-id',
+  getConversationId: () => mocks.conversationIdForCache,
+}));
+
+vi.mock('@/chatgpt/composer', () => ({
+  setComposerText: (text: string) => mocks.setComposerText(text),
+}));
+
+vi.mock('@/platform/messaging', () => ({
+  request: (payload: unknown) => mocks.request(payload),
 }));
 
 vi.mock('@/ai/transport', () => ({
-  startAiRequest: () => ({ cancel: vi.fn() }),
+  startAiRequest: (
+    req: unknown,
+    callbacks: {
+      onDelta?: (delta: string) => void;
+      onDone?: (full: string) => void;
+      onError?: (code: string, message: string) => void;
+    },
+  ) => {
+    mocks.startAiRequest(req);
+    mocks.aiCallbacks = callbacks;
+    return { cancel: mocks.cancelAiRequest };
+  },
 }));
 
 vi.mock('wxt/browser', () => ({
@@ -49,6 +79,12 @@ vi.mock('wxt/browser', () => ({
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   mocks.pending = [];
+  mocks.aiCallbacks = null;
+  mocks.startAiRequest.mockReset();
+  mocks.cancelAiRequest.mockReset();
+  mocks.setComposerText.mockReset().mockReturnValue(true);
+  mocks.request.mockReset().mockResolvedValue({});
+  mocks.conversationIdForCache = `cache-${Math.random()}`;
   mocks.currentConversationId = `followup-${Math.random()}`;
   const db = createDefaultDb(1000);
   db.settings.features.followUps = 'heuristic';
@@ -58,6 +94,15 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
 });
+
+async function resolveLatestContext(messages: { role: string; content: string }[]) {
+  const req = mocks.pending.at(-1)!;
+  await act(async () => {
+    req.resolve(messages);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
 
 describe('FollowupsPanel generation race', () => {
   it('does not clear the new request preparing state when an older request finishes', async () => {
@@ -89,5 +134,161 @@ describe('FollowupsPanel generation race', () => {
       await Promise.resolve();
     });
     expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+  });
+});
+
+describe('FollowupsPanel modes, notices, composer insert, and settings action', () => {
+  it('renders only the turned-off empty state when mode is off', () => {
+    const db = createDefaultDb(1000);
+    db.settings.features.followUps = 'off';
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    render(<FollowupsPanel />);
+
+    expect(
+      screen.getByText('Follow-up suggestions are turned off in the Command Center.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Suggest follow-ups' })).toBeNull();
+  });
+
+  it('shows empty conversation notice when no assistant message has content', async () => {
+    render(<FollowupsPanel />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest follow-ups' }));
+    await resolveLatestContext([
+      { role: 'user', content: 'Hello?' },
+      { role: 'assistant', content: '   ' },
+    ]);
+
+    expect(
+      screen.getByText('Open a chat with an assistant reply to get follow-up suggestions.'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows AI-unavailable notice, falls back to local suggestions, and opens AI settings when AI is disabled', async () => {
+    const db = createDefaultDb(1000);
+    db.settings.features.followUps = 'ai';
+    db.settings.ai.enabled = false;
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    render(<FollowupsPanel />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest follow-ups' }));
+    await resolveLatestContext([{ role: 'assistant', content: 'Here is a TypeScript example.' }]);
+
+    expect(
+      screen.getByText('AI follow-ups need a configured provider. Showing local suggestions.'),
+    ).toBeInTheDocument();
+    expect(mocks.startAiRequest).not.toHaveBeenCalled();
+    expect(screen.getByText('Local suggestions')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open AI settings' }));
+    expect(mocks.request).toHaveBeenCalledWith({ type: 'ui:openOptions' });
+  });
+
+  it('inserts a clicked suggestion into the composer', async () => {
+    render(<FollowupsPanel />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest follow-ups' }));
+    await resolveLatestContext([
+      { role: 'assistant', content: 'Use an index to speed up the SQL query.' },
+    ]);
+
+    const itemButtons = screen
+      .getAllByRole('button')
+      .filter((button) => button.className.includes('ax-followups__item'));
+    expect(itemButtons.length).toBeGreaterThan(0);
+
+    fireEvent.click(itemButtons[0]!);
+    expect(mocks.setComposerText).toHaveBeenCalledWith(itemButtons[0]!.textContent);
+  });
+});
+
+describe('FollowupsPanel AI streaming, fallbacks, and LRU cache', () => {
+  beforeEach(() => {
+    const db = createDefaultDb(1000);
+    db.settings.features.followUps = 'ai';
+    db.settings.ai.enabled = true;
+    useDbStore.setState({ db, hydrated: true, error: null });
+  });
+
+  it('streams AI follow-ups, caches results, recalls on repeat, and evicts oldest entry beyond 50 items', async () => {
+    mocks.conversationIdForCache = 'lru-chat';
+    render(<FollowupsPanel />);
+
+    const generateWithAi = async (answer: string, responseItems: string[]) => {
+      const btn =
+        screen.queryByRole('button', { name: 'Suggest follow-ups' }) ??
+        screen.getByRole('button', { name: 'Try again' });
+      fireEvent.click(btn);
+      await resolveLatestContext([{ role: 'assistant', content: answer }]);
+      await act(async () => {
+        mocks.aiCallbacks?.onDone?.(JSON.stringify({ items: responseItems }));
+      });
+    };
+
+    await generateWithAi('Answer 0', ['Ask about step 0', 'Compare option 0']);
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('AI suggestions')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ask about step 0' })).toBeInTheDocument();
+
+    // Repeat the same answer -> should hit LRU cache recall without starting a new AI request
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await resolveLatestContext([{ role: 'assistant', content: 'Answer 0' }]);
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Ask about step 0' })).toBeInTheDocument();
+
+    // Fill 50 more unique answers so Answer 0 is evicted (CACHE_LIMIT = 50)
+    for (let i = 1; i <= 50; i += 1) {
+      await generateWithAi(`Answer ${i}`, [`Followup ${i}`]);
+    }
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(51);
+
+    // Answer 50 is still cached -> recall hits without new AI request
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await resolveLatestContext([{ role: 'assistant', content: 'Answer 50' }]);
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(51);
+
+    // Answer 0 was evicted -> triggers a fresh AI request
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await resolveLatestContext([{ role: 'assistant', content: 'Answer 0' }]);
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(52);
+  });
+
+  it('falls back to local heuristic suggestions when AI returns a malformed response', async () => {
+    render(<FollowupsPanel />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest follow-ups' }));
+    await resolveLatestContext([{ role: 'assistant', content: 'Consider caching the API call.' }]);
+
+    await act(async () => {
+      mocks.aiCallbacks?.onDone?.('not valid json at all');
+    });
+
+    expect(screen.getByText('Local suggestions')).toBeInTheDocument();
+    expect(screen.getByText('Could not generate suggestions.')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Try again' }).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('falls back to local heuristic suggestions and shows stream error on AI error', async () => {
+    mocks.conversationIdForCache = null;
+    render(<FollowupsPanel />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest follow-ups' }));
+    await resolveLatestContext([
+      { role: 'assistant', content: 'Split the bundle into lazy chunks.' },
+    ]);
+
+    await act(async () => {
+      mocks.aiCallbacks?.onError?.('upstream_error', 'Provider timed out');
+    });
+
+    expect(screen.getByText('Local suggestions')).toBeInTheDocument();
+    expect(screen.getByText('Provider timed out')).toBeInTheDocument();
+
+    // Retry button inside the error block triggers another generation
+    const retryButtons = screen.getAllByRole('button', { name: 'Try again' });
+    fireEvent.click(retryButtons[retryButtons.length - 1]!);
+    expect(mocks.pending).toHaveLength(2);
   });
 });

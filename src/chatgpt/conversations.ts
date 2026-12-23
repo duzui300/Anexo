@@ -6,7 +6,7 @@ import type {
   ConversationSummary,
   ProjectSummary,
 } from '@/types/chatgpt';
-import { ChatGptApiError, chatGptFetch, chatGptJson } from './client';
+import { ChatGptApiError, chatGptFetch, chatGptJson, type ChatGptRequestOptions } from './client';
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {};
@@ -266,16 +266,22 @@ export async function searchConversationPage(
   };
 }
 
-export async function getConversation(id: string): Promise<ConversationDetail | null> {
-  const data = await chatGptJson<unknown>(`/conversation/${encodeURIComponent(id)}`);
+export async function getConversation(
+  id: string,
+  options?: ChatGptRequestOptions,
+): Promise<ConversationDetail | null> {
+  const data = await chatGptJson<unknown>(`/conversation/${encodeURIComponent(id)}`, {}, options);
   return normalizeConversationDetail(data);
 }
 
 /** Permanently delete a conversation from the user's ChatGPT account. */
-export async function deleteConversation(id: string): Promise<void> {
+export async function deleteConversation(
+  id: string,
+  options?: ChatGptRequestOptions,
+): Promise<void> {
   try {
     // ChatGPT's web client uses /conversation/id/{id}; the shorter path answers 405.
-    await chatGptFetch(`/conversation/id/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    await chatGptFetch(`/conversation/id/${encodeURIComponent(id)}`, { method: 'DELETE' }, options);
   } catch (error) {
     // A 404 means the conversation is already gone, which is the desired state.
     if (error instanceof ChatGptApiError && error.status === 404) return;
@@ -291,7 +297,11 @@ export interface ConversationPatch {
   gizmoId?: string | null;
 }
 
-export async function patchConversation(id: string, patch: ConversationPatch): Promise<void> {
+export async function patchConversation(
+  id: string,
+  patch: ConversationPatch,
+  options?: ChatGptRequestOptions,
+): Promise<void> {
   const body: Record<string, unknown> = {};
   if (patch.title !== undefined) body.title = patch.title;
   if (patch.isArchived !== undefined) body.is_archived = patch.isArchived;
@@ -299,10 +309,14 @@ export async function patchConversation(id: string, patch: ConversationPatch): P
   if (patch.isStarred !== undefined) body.is_starred = patch.isStarred;
   if (patch.gizmoId !== undefined) body.gizmo_id = patch.gizmoId;
 
-  await chatGptJson<unknown>(`/conversation/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    body: JSON.stringify(body),
-  });
+  await chatGptJson<unknown>(
+    `/conversation/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    },
+    options,
+  );
 }
 
 export async function listProjects(): Promise<ProjectSummary[]> {

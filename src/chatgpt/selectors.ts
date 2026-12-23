@@ -22,6 +22,37 @@ const CONTENT_SELECTORS = [
 
 export const TURN_SELECTOR = '[data-testid^="conversation-turn-"]';
 
+const TURN_KEY_ATTR = 'data-turn-key';
+const SEARCH_MESSAGE_IDS_ATTR = 'data-chatgpt-search-message-ids';
+const SELECTION_MESSAGE_ID_ATTR = 'data-chatgpt-selection-message-id';
+const DIL_MESSAGE_ID_ATTR = 'data-dil-message-id';
+
+const TURN_KEY_SELECTOR = `[${TURN_KEY_ATTR}]`;
+const SEARCH_MESSAGE_IDS_SELECTOR = `[${SEARCH_MESSAGE_IDS_ATTR}]`;
+const USER_MESSAGE_BUBBLE_SELECTOR = '[data-user-message-bubble="true"]';
+const LEGACY_MESSAGE_ID_SELECTOR = '[data-message-id], [data-message-uuid]';
+const ASSISTANT_MESSAGE_ID_SELECTOR = `[${SELECTION_MESSAGE_ID_ATTR}], [${DIL_MESSAGE_ID_ATTR}]`;
+const DIRECT_MESSAGE_ID_SELECTOR = `${LEGACY_MESSAGE_ID_SELECTOR}, ${ASSISTANT_MESSAGE_ID_SELECTOR}`;
+const MESSAGE_ID_PRESENCE_SELECTOR = [
+  TURN_KEY_SELECTOR,
+  SEARCH_MESSAGE_IDS_SELECTOR,
+  ASSISTANT_MESSAGE_ID_SELECTOR,
+  LEGACY_MESSAGE_ID_SELECTOR,
+].join(', ');
+const MESSAGE_HOST_SELECTOR = [
+  '[data-message-author-role]',
+  LEGACY_MESSAGE_ID_SELECTOR,
+  '[data-turn]',
+  ASSISTANT_MESSAGE_ID_SELECTOR,
+  SEARCH_MESSAGE_IDS_SELECTOR,
+  TURN_KEY_SELECTOR,
+].join(', ');
+
+function isScrollableOverflowY(element: HTMLElement): boolean {
+  const overflowY = getComputedStyle(element).overflowY;
+  return overflowY === 'auto' || overflowY === 'scroll';
+}
+
 export function escapeCssAttribute(value: string): string {
   if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(value);
   return value.replace(/["\\\]]/g, '\\$&');
@@ -75,13 +106,9 @@ function findHistoryList(ds: HTMLElement): HTMLElement | null {
   // Fall back to the prominent scrollable region inside the sidebar shell.
   return (
     Array.from(ds.querySelectorAll<HTMLElement>('div, section, nav')).find((element) => {
-      const style = getComputedStyle(element);
+      if (!isScrollableOverflowY(element)) return false;
       const rect = element.getBoundingClientRect();
-      return (
-        (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
-        rect.width >= 150 &&
-        rect.height >= 160
-      );
+      return rect.width >= 150 && rect.height >= 160;
     }) ?? null
   );
 }
@@ -197,7 +224,7 @@ export function getMessageId(element: Element): string | null {
     dataset?.turnKey;
   if (direct) return direct;
 
-  const searchIds = element.getAttribute('data-chatgpt-search-message-ids')?.trim();
+  const searchIds = element.getAttribute(SEARCH_MESSAGE_IDS_ATTR)?.trim();
   if (searchIds) {
     const first = searchIds.split(/\s+/)[0];
     if (first) return first;
@@ -228,12 +255,12 @@ export function getMessageRole(element: Element): string | null {
 
   if (element.getAttribute('data-user-message-bubble') === 'true') return 'user';
   if (
-    element.hasAttribute('data-chatgpt-selection-message-id') ||
-    element.hasAttribute('data-dil-message-id')
+    element.hasAttribute(SELECTION_MESSAGE_ID_ATTR) ||
+    element.hasAttribute(DIL_MESSAGE_ID_ATTR)
   ) {
     return 'assistant';
   }
-  if (element.querySelector('[data-user-message-bubble="true"]') !== null) return 'user';
+  if (element.querySelector(USER_MESSAGE_BUBBLE_SELECTOR) !== null) return 'user';
 
   return null;
 }
@@ -245,15 +272,13 @@ export function getMessageNodes(root: ParentNode = document): HTMLElement[] {
     ),
   );
   const modernUserWrappers = Array.from(
-    root.querySelectorAll<HTMLElement>('[data-chatgpt-search-message-ids]'),
-  ).filter((element) => element.querySelector('[data-user-message-bubble="true"]') !== null);
+    root.querySelectorAll<HTMLElement>(SEARCH_MESSAGE_IDS_SELECTOR),
+  ).filter((element) => element.querySelector(USER_MESSAGE_BUBBLE_SELECTOR) !== null);
   const modernUserBubbles = Array.from(
-    root.querySelectorAll<HTMLElement>('[data-user-message-bubble="true"]'),
+    root.querySelectorAll<HTMLElement>(USER_MESSAGE_BUBBLE_SELECTOR),
   );
   const modernAssistants = Array.from(
-    root.querySelectorAll<HTMLElement>(
-      '[data-chatgpt-selection-message-id], [data-dil-message-id]',
-    ),
+    root.querySelectorAll<HTMLElement>(ASSISTANT_MESSAGE_ID_SELECTOR),
   );
 
   const combined = outermost([
@@ -265,22 +290,16 @@ export function getMessageNodes(root: ParentNode = document): HTMLElement[] {
   if (combined.length > 0) return sortByDocumentOrder(combined);
 
   return sortByDocumentOrder(
-    outermost(Array.from(root.querySelectorAll<HTMLElement>('[data-turn-key]'))),
+    outermost(Array.from(root.querySelectorAll<HTMLElement>(TURN_KEY_SELECTOR))),
   );
 }
 
 export function findMessageHost(element: Element): HTMLElement | null {
-  const direct = element.closest<HTMLElement>(
-    '[data-message-author-role], [data-message-id], [data-message-uuid], [data-turn], [data-chatgpt-selection-message-id], [data-dil-message-id], [data-chatgpt-search-message-ids], [data-turn-key]',
-  );
+  const direct = element.closest<HTMLElement>(MESSAGE_HOST_SELECTOR);
   if (direct) return direct;
 
   const turn = element.closest<HTMLElement>(TURN_SELECTOR);
-  return (
-    turn?.querySelector<HTMLElement>(
-      '[data-message-author-role], [data-message-id], [data-message-uuid], [data-chatgpt-selection-message-id], [data-dil-message-id], [data-chatgpt-search-message-ids]',
-    ) ?? turn
-  );
+  return turn?.querySelector<HTMLElement>(MESSAGE_HOST_SELECTOR) ?? turn;
 }
 
 export function findHeaderShareButton(root: ParentNode = document): HTMLElement | null {
@@ -302,27 +321,25 @@ export function findHeaderShareButton(root: ParentNode = document): HTMLElement 
 export function indexMessageElementsById(root: ParentNode = document): Map<string, HTMLElement> {
   const byId = new Map<string, HTMLElement>();
 
-  for (const element of root.querySelectorAll<HTMLElement>(
-    '[data-message-id], [data-message-uuid], [data-chatgpt-selection-message-id], [data-dil-message-id]',
-  )) {
+  for (const element of root.querySelectorAll<HTMLElement>(DIRECT_MESSAGE_ID_SELECTOR)) {
     const id =
       element.getAttribute('data-message-id') ||
       element.getAttribute('data-message-uuid') ||
-      element.getAttribute('data-chatgpt-selection-message-id') ||
-      element.getAttribute('data-dil-message-id');
+      element.getAttribute(SELECTION_MESSAGE_ID_ATTR) ||
+      element.getAttribute(DIL_MESSAGE_ID_ATTR);
     if (id && !byId.has(id)) byId.set(id, element);
   }
 
-  for (const element of root.querySelectorAll<HTMLElement>('[data-chatgpt-search-message-ids]')) {
-    const raw = element.getAttribute('data-chatgpt-search-message-ids')?.trim();
+  for (const element of root.querySelectorAll<HTMLElement>(SEARCH_MESSAGE_IDS_SELECTOR)) {
+    const raw = element.getAttribute(SEARCH_MESSAGE_IDS_ATTR)?.trim();
     if (!raw) continue;
     for (const id of raw.split(/\s+/)) {
       if (id && !byId.has(id)) byId.set(id, element);
     }
   }
 
-  for (const element of root.querySelectorAll<HTMLElement>('[data-turn-key]')) {
-    const id = element.getAttribute('data-turn-key');
+  for (const element of root.querySelectorAll<HTMLElement>(TURN_KEY_SELECTOR)) {
+    const id = element.getAttribute(TURN_KEY_ATTR);
     if (id && !byId.has(id)) byId.set(id, element);
   }
 
@@ -336,7 +353,7 @@ export function getConversationTurns(root: ParentNode = document): HTMLElement[]
 export function findTurnContainer(element: HTMLElement): HTMLElement {
   return (
     element.closest<HTMLElement>(TURN_SELECTOR) ??
-    element.closest<HTMLElement>('[data-turn-key]') ??
+    element.closest<HTMLElement>(TURN_KEY_SELECTOR) ??
     element.parentElement ??
     element
   );
@@ -347,7 +364,7 @@ export function getTurnElements(root: ParentNode = document): HTMLElement[] {
   const candidates =
     primary.length > 0
       ? primary
-      : Array.from(root.querySelectorAll<HTMLElement>('[data-turn-key]'));
+      : Array.from(root.querySelectorAll<HTMLElement>(TURN_KEY_SELECTOR));
   return outermost(candidates);
 }
 
@@ -362,7 +379,7 @@ export function findMessageElementById(
 ): HTMLElement | null {
   const id = escapeCssAttribute(messageId);
   const content = root.querySelector<HTMLElement>(
-    `[data-chatgpt-selection-message-id="${id}"], [data-dil-message-id="${id}"]`,
+    `[${SELECTION_MESSAGE_ID_ATTR}="${id}"], [${DIL_MESSAGE_ID_ATTR}="${id}"]`,
   );
   if (content) return content;
 
@@ -371,26 +388,21 @@ export function findMessageElementById(
   );
   if (host) {
     return (
-      host.querySelector<HTMLElement>(
-        '[data-user-message-bubble="true"], [data-message-content]',
-      ) ?? host
+      host.querySelector<HTMLElement>(`${USER_MESSAGE_BUBBLE_SELECTOR}, [data-message-content]`) ??
+      host
     );
   }
 
-  const searchNode = root.querySelector<HTMLElement>(`[data-chatgpt-search-message-ids~="${id}"]`);
+  const searchNode = root.querySelector<HTMLElement>(`[${SEARCH_MESSAGE_IDS_ATTR}~="${id}"]`);
   if (searchNode) {
-    return searchNode.querySelector<HTMLElement>('[data-user-message-bubble="true"]') ?? searchNode;
+    return searchNode.querySelector<HTMLElement>(USER_MESSAGE_BUBBLE_SELECTOR) ?? searchNode;
   }
 
-  return root.querySelector<HTMLElement>(`[data-turn-key="${id}"]`);
+  return root.querySelector<HTMLElement>(`[${TURN_KEY_ATTR}="${id}"]`);
 }
 
 export function hasMessageIdAttributes(root: ParentNode = document): boolean {
-  return Boolean(
-    root.querySelector(
-      '[data-turn-key], [data-chatgpt-search-message-ids], [data-chatgpt-selection-message-id], [data-dil-message-id], [data-message-id], [data-message-uuid]',
-    ),
-  );
+  return Boolean(root.querySelector(MESSAGE_ID_PRESENCE_SELECTOR));
 }
 
 export interface JumpTextCandidate {
@@ -400,12 +412,10 @@ export interface JumpTextCandidate {
 
 export function getJumpTextCandidates(root: ParentNode = document): JumpTextCandidate[] {
   const userNodes = Array.from(
-    root.querySelectorAll<HTMLElement>('[data-chatgpt-search-message-ids]'),
-  ).filter((element) => element.querySelector('[data-user-message-bubble="true"]'));
+    root.querySelectorAll<HTMLElement>(SEARCH_MESSAGE_IDS_SELECTOR),
+  ).filter((element) => element.querySelector(USER_MESSAGE_BUBBLE_SELECTOR));
   const assistantNodes = Array.from(
-    root.querySelectorAll<HTMLElement>(
-      '[data-chatgpt-selection-message-id], [data-dil-message-id]',
-    ),
+    root.querySelectorAll<HTMLElement>(ASSISTANT_MESSAGE_ID_SELECTOR),
   );
 
   let elements: HTMLElement[] =
@@ -415,12 +425,12 @@ export function getJumpTextCandidates(root: ParentNode = document): JumpTextCand
   const unique = sortByDocumentOrder(outermost(elements));
   return unique.map((element) => ({
     element,
-    isUser: Boolean(element.querySelector('[data-user-message-bubble="true"]')),
+    isUser: Boolean(element.querySelector(USER_MESSAGE_BUBBLE_SELECTOR)),
   }));
 }
 
 export function findClosestTurnKey(element: Element): HTMLElement | null {
-  return element.closest<HTMLElement>('[data-turn-key]');
+  return element.closest<HTMLElement>(TURN_KEY_SELECTOR);
 }
 
 export function findThreadScrollContainer(root: ParentNode = document): HTMLElement | null {
@@ -429,12 +439,7 @@ export function findThreadScrollContainer(root: ParentNode = document): HTMLElem
       '.thread-scroll-container, [data-app-action-timeline-scroll]',
     ),
   )
-    .filter((element) => {
-      const style = getComputedStyle(element);
-      return (
-        (style.overflowY === 'auto' || style.overflowY === 'scroll') && element.clientHeight > 200
-      );
-    })
+    .filter((element) => isScrollableOverflowY(element) && element.clientHeight > 200)
     .sort((a, b) => b.clientHeight - a.clientHeight);
   if (direct[0]) return direct[0];
 
@@ -443,11 +448,7 @@ export function findThreadScrollContainer(root: ParentNode = document): HTMLElem
     root.querySelector<HTMLElement>('main');
   let current = anchor?.parentElement ?? null;
   while (current) {
-    const style = getComputedStyle(current);
-    if (
-      (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
-      current.clientHeight > 240
-    ) {
+    if (isScrollableOverflowY(current) && current.clientHeight > 240) {
       return current;
     }
     current = current.parentElement;
@@ -457,9 +458,9 @@ export function findThreadScrollContainer(root: ParentNode = document): HTMLElem
 
 export function getThreadDomSignal(root: ParentNode = document): string {
   return [
-    root.querySelectorAll('[data-turn-key]').length,
-    root.querySelectorAll('[data-chatgpt-search-message-ids]').length,
-    root.querySelectorAll('[data-chatgpt-selection-message-id]').length,
+    root.querySelectorAll(TURN_KEY_SELECTOR).length,
+    root.querySelectorAll(SEARCH_MESSAGE_IDS_SELECTOR).length,
+    root.querySelectorAll(ASSISTANT_MESSAGE_ID_SELECTOR).length,
   ].join(':');
 }
 

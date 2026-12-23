@@ -45,20 +45,32 @@ const SYSTEM_PROMPT = [
 export function buildSessionAgentMessages(input: SessionAgentPromptInput): ChatMessage[] {
   const history: ChatMessage[] = [];
   let historySize = 0;
-  const recent = input.history.slice(-MAX_SESSION_HISTORY_TURNS);
+  const rawHistory = Array.isArray(input.history) ? input.history : [];
+  const recent = rawHistory.slice(-MAX_SESSION_HISTORY_TURNS);
 
   for (let index = recent.length - 1; index >= 0; index -= 1) {
-    const turn = recent[index]!;
+    const turn = recent[index];
+    if (!turn || typeof turn !== 'object') continue;
+    if (turn.role !== 'user' && turn.role !== 'assistant') continue;
+    if (typeof turn.content !== 'string') continue;
     if (historySize + turn.content.length > MAX_SESSION_HISTORY) break;
     history.unshift({ role: turn.role, content: turn.content });
     historySize += turn.content.length;
   }
 
-  const snapshot = neutralizeDelimiterTags(input.snapshot.slice(0, MAX_SESSION_SNAPSHOT));
-  const inspected = neutralizeDelimiterTags(
-    (input.inspected ?? '').trim().slice(0, MAX_SESSION_INSPECTED),
+  const snapshot = neutralizeDelimiterTags(
+    typeof input.snapshot === 'string' ? input.snapshot.slice(0, MAX_SESSION_SNAPSHOT) : '',
   );
-  const instruction = neutralizeDelimiterTags(input.instruction.slice(0, MAX_SESSION_INSTRUCTION));
+  const inspected = neutralizeDelimiterTags(
+    typeof input.inspected === 'string'
+      ? input.inspected.trim().slice(0, MAX_SESSION_INSPECTED)
+      : '',
+  );
+  const instruction = neutralizeDelimiterTags(
+    typeof input.instruction === 'string'
+      ? input.instruction.slice(0, MAX_SESSION_INSTRUCTION)
+      : '',
+  );
 
   return [
     { role: 'system', content: SYSTEM_PROMPT },

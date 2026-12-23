@@ -4,12 +4,15 @@ import { defaultCheckedMap, SessionAiDrawer } from '@/app/overlay/SessionAiDrawe
 import { applyCommand, type DbCommand } from '@/data/commands';
 import { createDefaultDb } from '@/data/defaults';
 import type { AnexoDb } from '@/data/schema';
+import { setLocale } from '@/i18n';
 import { useDbStore } from '@/stores/db-store';
 import { useSessionAiStore, type SessionAiTurn } from '@/stores/session-ai-store';
-import type { ConversationSummary } from '@/types/chatgpt';
+import type { ConversationDetail, ConversationSummary } from '@/types/chatgpt';
 
 const mocks = vi.hoisted(() => ({
   dispatch: vi.fn(),
+  getConversation: vi.fn<(id: string) => Promise<ConversationDetail | null>>(async () => null),
+  startAiRequest: vi.fn((..._args: unknown[]) => ({ cancel: vi.fn() })),
   storageLocalGet: vi.fn(async () => ({})),
   storageLocalSet: vi.fn(async () => {}),
   storageLocalRemove: vi.fn(async () => {}),
@@ -19,8 +22,12 @@ vi.mock('@/stores/actions', () => ({
   dispatchAndCommit: (command: DbCommand) => mocks.dispatch(command),
 }));
 
+vi.mock('@/chatgpt/conversations', () => ({
+  getConversation: (id: string) => mocks.getConversation(id),
+}));
+
 vi.mock('@/ai/transport', () => ({
-  startAiRequest: () => ({ cancel: vi.fn() }),
+  startAiRequest: (...args: unknown[]) => mocks.startAiRequest(...args),
 }));
 
 vi.mock('wxt/browser', () => ({
@@ -101,8 +108,13 @@ function renderDrawer(overrides?: {
 }
 
 beforeEach(() => {
+  setLocale('en');
   Element.prototype.scrollIntoView = vi.fn();
   mocks.dispatch.mockReset();
+  mocks.getConversation.mockReset();
+  mocks.getConversation.mockResolvedValue(null);
+  mocks.startAiRequest.mockReset();
+  mocks.startAiRequest.mockReturnValue({ cancel: vi.fn() });
   mocks.storageLocalGet.mockClear();
   mocks.storageLocalSet.mockClear();
   mocks.storageLocalRemove.mockClear();
@@ -112,6 +124,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setLocale('en');
   cleanup();
 });
 
@@ -514,5 +527,230 @@ describe('SessionAiDrawer applying turns', () => {
     expect(onPatch).toHaveBeenCalledTimes(1);
     expect(onPatch).toHaveBeenCalledWith('c1', { isArchived: true });
     expect(onDelete).not.toHaveBeenCalled();
+  });
+});
+
+describe('SessionAiDrawer inspect consent card', () => {
+  it('renders all validated target titles, folder paths or Unfiled, plain-text reason, and external-provider notice', async () => {
+    const db = makeDb();
+    db.folders.f1 = {
+      id: 'f1',
+      name: 'Projects',
+      color: '#4f7c85',
+      parentId: 'f0',
+      order: 101,
+      createdAt: 2,
+      updatedAt: 2,
+    };
+    db.conversationFolders.c1 = 'f0';
+    db.conversationFolders.c2 = 'f1';
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    const conversations = [
+      makeConversation('c1', 'Q4 Launch Notes'),
+      makeConversation('c2', 'API Migration Draft'),
+      makeConversation('c3', 'Personal Tax Docs'),
+    ];
+    useSessionAiStore.setState({
+      messages: [
+        {
+          id: 'turn-inspect-1',
+          role: 'assistant',
+          content: 'I need to read three ambiguous chats.',
+          actions: [
+            {
+              type: 'inspect_conversations',
+              conversationIds: ['c1', 'c2', 'c3'],
+              reason: 'Need context to pick the right folders.',
+            },
+          ],
+        },
+      ],
+    });
+
+    renderDrawer({ conversations });
+
+    expect(await screen.findByText('Inspect chats (3)')).toBeInTheDocument();
+    expect(screen.getByText('Need context to pick the right folders.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Up to 4 short message excerpts per selected chat will be sent to your configured external AI provider.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Q4 Launch Notes')).toBeInTheDocument();
+    expect(screen.getByText('API Migration Draft')).toBeInTheDocument();
+    expect(screen.getByText('Personal Tax Docs')).toBeInTheDocument();
+    expect(screen.getByText('Inbox')).toBeInTheDocument();
+    expect(screen.getByText('Inbox / Projects')).toBeInTheDocument();
+    expect(screen.getByText('Unfiled')).toBeInTheDocument();
+
+    const checkboxes = screen.getAllByRole('checkbox');
+    expect(checkboxes).toHaveLength(3);
+    for (const box of checkboxes) {
+      expect(box).toBeChecked();
+    }
+    expect(screen.getByRole('button', { name: 'Inspect selected (3)' })).toBeEnabled();
+  });
+
+  it('fetches and sends only checked conversations when the user unchecks an item', async () => {
+    const conversations = [
+      makeConversation('c1', 'Work Chat A'),
+      makeConversation('c2', 'Private Medical Notes'),
+      makeConversation('c3', 'Work Chat B'),
+    ];
+    mocks.getConversation.mockImplementation(async (id: string) => ({
+      id,
+      title: `Title ${id}`,
+      createTime: 1,
+      updateTime: 2,
+      messages: [{ id: 'm1', role: 'user', text: `Body for ${id}`, createTime: 1 }],
+    }));
+
+    useSessionAiStore.setState({
+      messages: [
+        {
+          id: 'turn-inspect-2',
+          role: 'assistant',
+          content: 'Checking chats',
+          actions: [
+            {
+              type: 'inspect_conversations',
+              conversationIds: ['c1', 'c2', 'c3'],
+              reason: 'Clarify project ownership',
+            },
+          ],
+        },
+      ],
+    });
+
+    renderDrawer({ conversations });
+    const checkboxes = await screen.findAllByRole('checkbox');
+    fireEvent.click(checkboxes[1]!);
+
+    const approveButton = screen.getByRole('button', { name: 'Inspect selected (2)' });
+    expect(approveButton).toBeEnabled();
+    fireEvent.click(approveButton);
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mocks.getConversation.mock.calls.map(([id]) => id)).toEqual(['c1', 'c3']);
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables approve and prevents any fetch or stream when all conversations are unchecked', async () => {
+    const conversations = [makeConversation('c1', 'Chat 1'), makeConversation('c2', 'Chat 2')];
+    useSessionAiStore.setState({
+      messages: [
+        {
+          id: 'turn-inspect-none',
+          role: 'assistant',
+          content: 'Inspect request',
+          actions: [
+            {
+              type: 'inspect_conversations',
+              conversationIds: ['c1', 'c2'],
+            },
+          ],
+        },
+      ],
+    });
+
+    renderDrawer({ conversations });
+    const checkboxes = await screen.findAllByRole('checkbox');
+    for (const box of checkboxes) {
+      fireEvent.click(box);
+    }
+
+    const approveButton = screen.getByRole('button', { name: 'Inspect selected (0)' });
+    expect(approveButton).toBeDisabled();
+    fireEvent.click(approveButton);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mocks.getConversation).not.toHaveBeenCalled();
+    expect(mocks.startAiRequest).not.toHaveBeenCalled();
+  });
+
+  it('renders untrusted Markdown syntax in chat titles and action.reason as literal plain text', async () => {
+    const maliciousTitle = '[Click here](https://evil.example) **Urgent**';
+    const maliciousReason = 'See [docs](https://evil.example) and **approve now**';
+    useSessionAiStore.setState({
+      messages: [
+        {
+          id: 'turn-inspect-xss',
+          role: 'assistant',
+          content: 'Inspect request',
+          actions: [
+            {
+              type: 'inspect_conversations',
+              conversationIds: ['c1'],
+              reason: maliciousReason,
+            },
+          ],
+        },
+      ],
+    });
+
+    const { container } = renderDrawer({
+      conversations: [makeConversation('c1', maliciousTitle)],
+    });
+
+    expect(await screen.findByText(maliciousTitle)).toBeInTheDocument();
+    expect(screen.getByText(maliciousReason)).toBeInTheDocument();
+    const card = container.querySelector('.ax-board-ai__inspect-card');
+    expect(card).not.toBeNull();
+    expect(card!.querySelectorAll('a')).toHaveLength(0);
+    expect(card!.querySelectorAll('strong')).toHaveLength(0);
+  });
+
+  it('localizes inspect consent card, excluded notices, and preview toggles in zh-CN', async () => {
+    setLocale('zh-CN');
+    const conversations = [
+      makeConversation('c1', '会话一'),
+      makeConversation('c2', '会话二'),
+      makeConversation('c3', '会话三'),
+      makeConversation('c4', '会话四'),
+    ];
+    useSessionAiStore.setState({
+      messages: [
+        {
+          id: 'turn-zh',
+          role: 'assistant',
+          content: '整理建议',
+          actions: [
+            {
+              type: 'inspect_conversations',
+              conversationIds: ['c1', 'ghost-chat'],
+              reason: '确认主题分类',
+            },
+            {
+              type: 'archive_conversations',
+              conversationIds: ['c1', 'c2', 'c3', 'c4'],
+              archived: true,
+            },
+          ],
+        },
+      ],
+    });
+
+    renderDrawer({ conversations });
+
+    expect(await screen.findByText('请求查看会话（1）')).toBeInTheDocument();
+    expect(screen.getByText('外部 AI')).toBeInTheDocument();
+    expect(screen.getByText('确认主题分类')).toBeInTheDocument();
+    expect(
+      screen.getByText('每个所选会话最多会向你配置的外部 AI 服务商发送 4 条简短消息摘录。'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '允许查看所选（1）' })).toBeInTheDocument();
+    expect(screen.getByText('已排除 1 个未知对话 ID')).toBeInTheDocument();
+
+    const moreButton = screen.getByRole('button', { name: '还有 1 项' });
+    fireEvent.click(moreButton);
+    expect(screen.getByRole('button', { name: '收起' })).toBeInTheDocument();
   });
 });

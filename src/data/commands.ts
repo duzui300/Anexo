@@ -42,6 +42,7 @@ export type DbCommand =
   | { kind: 'batch'; commands: DbCommand[] }
   | { kind: 'db/merge'; db: AnexoDb; options?: DbMergeOptions }
   | { kind: 'db/replace'; db: AnexoDb }
+  | { kind: 'db/resetWorkspace' }
   | { kind: 'db/reset' };
 
 function assertFolder(db: AnexoDb, id: string): Folder {
@@ -227,6 +228,7 @@ export function applyCommand(current: AnexoDb, command: DbCommand): AnexoDb {
           item.kind === 'batch' ||
           item.kind === 'db/merge' ||
           item.kind === 'db/replace' ||
+          item.kind === 'db/resetWorkspace' ||
           item.kind === 'db/reset'
         ) {
           throw new Error(`Unsupported command inside batch: ${item.kind}`);
@@ -242,6 +244,12 @@ export function applyCommand(current: AnexoDb, command: DbCommand): AnexoDb {
 
     case 'db/replace': {
       const next = structuredClone(command.db);
+      next.settings.ai = structuredClone(current.settings.ai);
+      return next;
+    }
+
+    case 'db/resetWorkspace': {
+      const next = createDefaultDb();
       next.settings.ai = structuredClone(current.settings.ai);
       return next;
     }

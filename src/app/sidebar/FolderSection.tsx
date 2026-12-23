@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -22,6 +22,7 @@ import { FOLDER_COLORS, folderColor, nextFolderColor } from '@/domain/folder-col
 import { t } from '@/i18n';
 import { dispatchAndCommit, updateSettings } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
+import { InlineRenameInput } from '@/ui/primitives/InlineRenameInput';
 
 export type FolderSelection = 'all' | 'unfiled' | string;
 type DropPosition = 'before' | 'after' | 'inside';
@@ -32,47 +33,6 @@ interface FolderSectionProps {
   onNewSubfolder: (parentId: string) => void;
   unfiledCount: number;
   allCount: number | null;
-}
-
-function RenameInput({
-  value,
-  onCommit,
-  onCancel,
-}: {
-  value: string;
-  onCommit: (name: string) => void;
-  onCancel: () => void;
-}) {
-  const [draft, setDraft] = useState(value);
-  const cancelled = useRef(false);
-
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      event.currentTarget.blur();
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      cancelled.current = true;
-      event.currentTarget.blur();
-    }
-  };
-
-  return (
-    <input
-      className="ax-input ax-folder-rename"
-      value={draft}
-      autoFocus
-      maxLength={120}
-      aria-label={t('sidebar.rename')}
-      onChange={(event) => setDraft(event.target.value)}
-      onKeyDown={onKeyDown}
-      onBlur={() => {
-        if (cancelled.current) onCancel();
-        else onCommit(draft);
-      }}
-      onClick={(event) => event.stopPropagation()}
-    />
-  );
 }
 
 function FolderRow({
@@ -202,8 +162,12 @@ function FolderRow({
         />
 
         {renaming ? (
-          <RenameInput
+          <InlineRenameInput
+            className="ax-folder-rename"
             value={folder.name}
+            ariaLabel={t('sidebar.rename')}
+            maxLength={120}
+            stopClickPropagation
             onCommit={(name) => void rename(name)}
             onCancel={() => setRenaming(false)}
           />

@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AI_REQUEST_LIMITS, AiSemanticRequestSchema } from '@/ai/types';
 import { OptimizerDialog } from '@/app/overlay/OptimizerDialog';
 import { useUiStore } from '@/stores/ui-store';
 import { resetUiStore } from '../helpers/test-harness';
@@ -175,5 +176,29 @@ describe('OptimizerDialog', () => {
     expect(screen.getByText('Configure an AI provider first.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open AI settings' }));
     expect(mocks.request).toHaveBeenCalledWith({ type: 'ui:openOptions' });
+  });
+
+  it('clips oversized composer prompt and high-count context so the emitted payload passes AiSemanticRequestSchema', async () => {
+    mocks.getConversationContextForChat.mockResolvedValueOnce(
+      Array.from({ length: 25 }, (_, index) => ({
+        role: index % 2 === 0 ? ('user' as const) : ('assistant' as const),
+        content: `msg-${index}`,
+      })) as unknown as string,
+    );
+    resetUiStore({
+      optimizerOpen: true,
+      optimizerInput: 'p'.repeat(AI_REQUEST_LIMITS.optimizer.maxInputChars + 5_000),
+    });
+
+    render(<OptimizerDialog />);
+    await waitFor(() => expect(mocks.stream.start).toHaveBeenCalled());
+
+    const payload = mocks.stream.start.mock.calls[0]?.[0];
+    const parsed = AiSemanticRequestSchema.safeParse(payload);
+    expect(parsed.success).toBe(true);
+    if (parsed.success && parsed.data.kind === 'optimizer') {
+      expect(parsed.data.input.length).toBe(AI_REQUEST_LIMITS.optimizer.maxInputChars);
+      expect(parsed.data.context).toHaveLength(AI_REQUEST_LIMITS.optimizer.maxContextMessages);
+    }
   });
 });

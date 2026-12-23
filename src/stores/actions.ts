@@ -19,6 +19,6 @@ export async function updateSettings(patch: DeepPartial<Settings>): Promise<void
 }
 
 export async function resetData(): Promise<void> {
-  const next = await dispatchDbCommand({ kind: 'db/reset' });
+  const next = await dispatchDbCommand({ kind: 'db/resetWorkspace' });
   await commit(next);
 }

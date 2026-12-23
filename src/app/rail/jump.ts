@@ -6,6 +6,7 @@ import {
   getThreadDomSignal,
   hasMessageIdAttributes,
 } from '@/chatgpt/selectors';
+import { findTextRange, normalizeSearchText, stripMarkdownToPlainText } from '@/chatgpt/text-range';
 
 export interface JumpTarget {
   messageId?: string | null;
@@ -19,28 +20,18 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-function normalize(text: string): string {
-  return text.replace(/\s+/g, ' ').trim().toLowerCase();
-}
-
-function stripMarkdown(text: string): string {
-  return text
-    .replace(/```[^\n]*/g, ' ')
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/^#{1,6}\s+/gm, ' ')
-    .replace(/[*_`~]/g, ' ');
-}
-
 /** Strip the markdown syntax ChatGPT removes when it renders a message. */
 function searchable(text: string): string {
-  return normalize(stripMarkdown(text).replace(/[#>*_`~|]/g, ' '));
+  return normalizeSearchText(
+    stripMarkdownToPlainText(text)
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/[#>*_`~|]/g, ' '),
+  );
 }
 
 /** A normalized needle that can still be located in the rendered text. */
 function plainNeedle(text: string): string | null {
-  const plain = normalize(stripMarkdown(text).replace(/[>|]/g, ' '));
+  const plain = normalizeSearchText(stripMarkdownToPlainText(text).replace(/[>|]/g, ' '));
   return plain.length >= 16 ? plain.slice(0, 100) : null;
 }
 
@@ -147,49 +138,6 @@ function findTarget(target: JumpTarget): JumpHit | null {
   return findByText(target);
 }
 
-function findRange(root: HTMLElement, needle: string): Range | null {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const nodes: Text[] = [];
-  let current = walker.nextNode();
-  while (current) {
-    const text = current as Text;
-    if (text.nodeValue?.trim()) nodes.push(text);
-    current = walker.nextNode();
-  }
-
-  let haystack = '';
-  const map: { node: Text; offset: number }[] = [];
-  for (const node of nodes) {
-    const value = node.nodeValue ?? '';
-    for (let offset = 0; offset < value.length; offset += 1) {
-      const char = value[offset]!;
-      if (/\s/.test(char)) {
-        if (haystack.length > 0 && !haystack.endsWith(' ')) {
-          haystack += ' ';
-          map.push({ node, offset });
-        }
-      } else {
-        haystack += char.toLowerCase();
-        map.push({ node, offset });
-      }
-    }
-    if (haystack.length > 0 && !haystack.endsWith(' ')) {
-      haystack += ' ';
-      map.push({ node, offset: value.length - 1 });
-    }
-  }
-
-  const start = haystack.indexOf(needle);
-  if (start < 0) return null;
-  const first = map[start];
-  const last = map[start + needle.length - 1];
-  if (!first || !last) return null;
-  const range = document.createRange();
-  range.setStart(first.node, first.offset);
-  range.setEnd(last.node, Math.min(last.offset + 1, (last.node.nodeValue ?? '').length));
-  return range;
-}
-
 interface FlashState {
   timer: number;
   outline: string;
@@ -233,7 +181,7 @@ function flashElement(element: HTMLElement): void {
 
 function flash(hit: JumpHit): void {
   const { element, text } = hit;
-  const range = text ? findRange(element, text) : null;
+  const range = text ? findTextRange(document, element, text) : null;
   const rangeRect = range?.getBoundingClientRect();
   if (range && rangeRect && rangeRect.height > 0) {
     const scroller = findThreadScrollContainer();

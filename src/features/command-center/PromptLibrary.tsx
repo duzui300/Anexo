@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Download, Package, Pencil, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
 import { extractEnhanced } from '@/ai/prompts/optimizer';
+import { clipSemanticRequest } from '@/ai/types';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { setComposerText } from '@/chatgpt/composer';
 import type { DbCommand } from '@/data/commands';
@@ -8,6 +9,7 @@ import { downloadText } from '@/data/import-export';
 import type { InstalledPack, Prompt } from '@/data/schema';
 import { newId } from '@/domain/id';
 import { PROMPT_PACKS, packSource, type PromptPack } from '@/domain/prompt-packs';
+import { extractPromptVariables } from '@/domain/prompt-variables';
 import { t } from '@/i18n';
 import { request } from '@/platform/messaging';
 import { dispatchAndCommit } from '@/stores/actions';
@@ -81,6 +83,7 @@ export function PromptLibrary() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [insertedId, setInsertedId] = useState<string | null>(null);
+  const [insertNotice, setInsertNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
@@ -88,6 +91,7 @@ export function PromptLibrary() {
   const importRef = useRef<HTMLInputElement>(null);
   const promptDraft = useUiStore((state) => state.promptDraft);
   const closePromptDraft = useUiStore((state) => state.closePromptDraft);
+  const openPromptVariables = useUiStore((state) => state.openPromptVariables);
   const {
     text: aiText,
     status: aiStatus,
@@ -128,7 +132,7 @@ export function PromptLibrary() {
       setAiNotice(t('prompts.aiNeedsSetup'));
       return;
     }
-    startAi({ kind: 'optimizer', input: draft, context: [] });
+    startAi(clipSemanticRequest({ kind: 'optimizer', input: draft, context: [] }));
   };
 
   const prompts = useMemo(() => {
@@ -279,10 +283,18 @@ export function PromptLibrary() {
   };
 
   const insert = (prompt: Prompt) => {
+    if (extractPromptVariables(prompt.content).length > 0) {
+      setInsertNotice(null);
+      openPromptVariables(prompt);
+      return;
+    }
     if (setComposerText(prompt.content)) {
+      setInsertNotice(null);
       setInsertedId(prompt.id);
       window.setTimeout(() => setInsertedId(null), 1_800);
+      return;
     }
+    setInsertNotice(t('palette.noComposer'));
   };
 
   const exportPrompts = () => {
@@ -508,6 +520,12 @@ export function PromptLibrary() {
       </div>
 
       <p className="ax-prompt-library__hint">{t('prompts.paletteHint')}</p>
+
+      {insertNotice ? (
+        <div className="ax-error" role="alert">
+          {insertNotice}
+        </div>
+      ) : null}
 
       {prompts.length === 0 ? <div className="ax-empty">{t('prompts.noResults')}</div> : null}
 

@@ -209,6 +209,63 @@ test('jumps to and deletes a bookmark in the right rail', async ({ openChatGptPa
   await page.close();
 });
 
+test('creates and toggles bookmarks from BookmarksPanel and SelectionActions when minimap is disabled', async ({
+  openChatGptPage,
+  openCommandCenter,
+}) => {
+  const page = await openChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+
+  // Disable Minimap in Command Center while keeping Bookmarks enabled.
+  await openCommandCenter(page);
+  const minimapSwitch = page
+    .locator('#anexo-overlay-host')
+    .getByRole('switch', { name: 'Minimap', exact: true });
+  if ((await minimapSwitch.getAttribute('aria-checked')) === 'true') {
+    await minimapSwitch.click();
+  }
+  await expect(minimapSwitch).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#anexo-overlay-host .ax-command')).toBeHidden();
+
+  // Open Bookmarks tab (now the first whisker tab since Minimap is hidden).
+  await page.locator('#anexo-rail-host .ax-whisker-tab[aria-label="Bookmarks"]').click();
+  const bookmarks = page.locator('#anexo-rail-host .ax-bookmarks');
+  await expect(bookmarks).toBeVisible();
+
+  // Empty state must not instruct the user to use the disabled minimap.
+  await expect(bookmarks.locator('.ax-empty')).not.toContainText(/minimap/i);
+
+  // Turn picker defaults to the latest assistant turn and allows bookmarking directly.
+  const turnSelect = bookmarks.getByRole('combobox', { name: 'Message to bookmark' });
+  await expect(turnSelect).toBeVisible();
+  await expect(turnSelect.locator('option')).toHaveCount(2);
+  await bookmarks.getByRole('button', { name: 'Bookmark message' }).click();
+  await expect(bookmarks.locator('.ax-outline-row')).toHaveCount(1);
+  await expect(bookmarks.getByRole('button', { name: 'Remove bookmark' })).toBeVisible();
+
+  // Highlight text in the already-bookmarked assistant message: toolbar shows Remove bookmark (no duplicate).
+  const assistantParagraph = page
+    .locator('[data-message-id="msg-assistant-1"] .markdown p')
+    .first();
+  await assistantParagraph.selectText();
+  const toolbar = page.locator('#anexo-overlay-host .ax-selection-actions');
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar.getByRole('button', { name: 'Remove bookmark' })).toBeVisible();
+  await toolbar.getByRole('button', { name: 'Remove bookmark' }).click();
+  await expect(toolbar).toBeHidden();
+  await expect(bookmarks.locator('.ax-outline-row')).toHaveCount(0);
+
+  // Highlight text again to add a bookmark directly from SelectionActions.
+  await assistantParagraph.selectText();
+  await expect(toolbar).toBeVisible();
+  await toolbar.getByRole('button', { name: 'Bookmark', exact: true }).click();
+  await expect(toolbar).toBeHidden();
+  await expect(bookmarks.locator('.ax-outline-row')).toHaveCount(1);
+
+  await page.close();
+});
+
 test('adds a prompt and inserts it from the palette', async ({
   openChatGptPage,
   openCommandCenter,
@@ -241,6 +298,79 @@ test('adds a prompt and inserts it from the palette', async ({
   await palette.locator('.ax-prompt-palette__item').filter({ hasText: 'Review prompt' }).click();
   await expect(page.locator('#prompt-textarea')).toContainText(
     'Review this code for bugs and edge cases.',
+  );
+
+  await page.close();
+});
+
+test('groups tool steps in the minimap, filters toolsOnly, and bookmarks a grouped turn', async ({
+  openChatGptPage,
+}) => {
+  const page = await openChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+
+  const minimapTab = page.locator('#anexo-rail-host .ax-whisker-tab').nth(0);
+  const minimap = page.locator('#anexo-rail-host .ax-minimap');
+  await minimapTab.click();
+  await expect(minimap).toBeVisible();
+
+  // Switch to All to verify user and grouped assistant turns.
+  await minimap.getByRole('button', { name: 'All', exact: true }).click();
+  const rows = minimap.locator('.ax-outline-row');
+  await expect(rows).toHaveCount(2, { timeout: 15_000 });
+
+  const userRow = rows.nth(0);
+  const assistantRow = rows.nth(1);
+  await expect(userRow.locator('.ax-tool-pill')).toHaveCount(0);
+
+  const toolPill = assistantRow.locator('.ax-tool-pill');
+  await expect(toolPill).toBeVisible();
+  await expect(toolPill).toContainText('2 tool steps');
+  await expect(toolPill).toHaveAttribute('aria-expanded', 'false');
+  await expect(assistantRow.locator('.ax-tool-steps')).toHaveCount(0);
+
+  // Expand and collapse the collapsible .ax-tool-steps summary list.
+  await toolPill.click();
+  await expect(toolPill).toHaveAttribute('aria-expanded', 'true');
+  const toolSteps = assistantRow.locator('.ax-tool-steps');
+  await expect(toolSteps).toBeVisible();
+  await expect(toolSteps.locator('.ax-tool-step')).toHaveCount(2);
+  await expect(toolSteps).toContainText('Web search');
+  await expect(toolSteps).toContainText('local-first bookmark architecture');
+  await expect(toolSteps).toContainText(
+    'Found 3 references on stable message IDs and DOM anchoring.',
+  );
+
+  await toolPill.click();
+  await expect(toolPill).toHaveAttribute('aria-expanded', 'false');
+  await expect(assistantRow.locator('.ax-tool-steps')).toHaveCount(0);
+
+  // Toggle toolsOnly filter so only turns with tool steps remain visible.
+  const toolsButton = minimap.getByRole('button', { name: 'Tools', exact: true });
+  await toolsButton.click();
+  await expect(toolsButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Anchor to stable identifiers');
+  await expect(rows.first().locator('.ax-tool-pill')).toContainText('2 tool steps');
+
+  // Bookmark the grouped assistant turn and verify it anchors back to msg-assistant-1.
+  await rows.first().getByRole('button', { name: 'Bookmark message' }).click();
+  await expect(rows.first().getByRole('button', { name: 'Remove bookmark' })).toBeVisible();
+
+  await toolsButton.click();
+  await expect(toolsButton).toHaveAttribute('aria-pressed', 'false');
+  await expect(rows).toHaveCount(2);
+
+  await page.locator('#anexo-rail-host .ax-whisker-tab').nth(1).click();
+  const bookmarks = page.locator('#anexo-rail-host .ax-bookmarks');
+  const bookmarkRow = bookmarks.locator('.ax-outline-row').first();
+  await expect(bookmarkRow).toBeVisible();
+  await expect(bookmarkRow).toContainText('Anchor to stable identifiers');
+
+  await bookmarkRow.locator('.ax-outline-row__main').click();
+  await expect(page.locator('[data-chatgpt-selection-message-id="msg-assistant-1"]')).toHaveCSS(
+    'outline-color',
+    'rgb(139, 157, 119)',
   );
 
   await page.close();

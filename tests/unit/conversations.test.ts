@@ -3,10 +3,12 @@ import { ChatGptApiError } from '../../src/chatgpt/client';
 import {
   checkBackend,
   deleteConversation,
+  getConversation,
   listConversationPage,
   listProjects,
   normalizeConversationDetail,
   normalizeConversationSummary,
+  patchConversation,
   toTimestamp,
 } from '../../src/chatgpt/conversations';
 
@@ -379,5 +381,79 @@ describe('backend calls', () => {
       String(input).includes('/backend-api/gizmos/snorlax/sidebar'),
     );
     expect(sidebarCall).toBeTruthy();
+  });
+
+  it('forwards AbortSignal in getConversation, deleteConversation, and patchConversation and rejects with AbortError', async () => {
+    vi.stubGlobal('location', { origin: 'https://chatgpt.com' });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/auth/session') {
+        return jsonResponse({
+          accessToken: 'session-token',
+          expires: new Date(Date.now() + 3_600_000).toISOString(),
+        });
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+        });
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Pre-aborted signals reject immediately with AbortError and never call fetch
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await expect(getConversation('conv-1', { signal: preAborted.signal })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    await expect(deleteConversation('conv-1', { signal: preAborted.signal })).rejects.toMatchObject(
+      { name: 'AbortError' },
+    );
+    await expect(
+      patchConversation('conv-1', { isStarred: true }, { signal: preAborted.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // In-flight aborts propagate AbortError (and deleteConversation does not swallow it)
+    const getCtrl = new AbortController();
+    const getPromise = getConversation('conv-1', { signal: getCtrl.signal });
+    await vi.waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes('/backend-api/conversation/conv-1'),
+        ),
+      ).toBe(true);
+    });
+    getCtrl.abort();
+    await expect(getPromise).rejects.toMatchObject({ name: 'AbortError' });
+
+    const delCtrl = new AbortController();
+    const delPromise = deleteConversation('conv-2', { signal: delCtrl.signal });
+    await vi.waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes('/backend-api/conversation/id/conv-2'),
+        ),
+      ).toBe(true);
+    });
+    delCtrl.abort();
+    await expect(delPromise).rejects.toMatchObject({ name: 'AbortError' });
+
+    const patchCtrl = new AbortController();
+    const patchPromise = patchConversation(
+      'conv-3',
+      { isArchived: true },
+      { signal: patchCtrl.signal },
+    );
+    await vi.waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes('/backend-api/conversation/conv-3'),
+        ),
+      ).toBe(true);
+    });
+    patchCtrl.abort();
+    await expect(patchPromise).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

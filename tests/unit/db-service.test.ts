@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DbCommand } from '@/data/commands';
-import { createDefaultDb } from '@/data/defaults';
+import { createDefaultDb, DEFAULT_SETTINGS } from '@/data/defaults';
 import { BACKUP_PREFIX, DB_KEY, LEGACY_SESSION_AI_HISTORY_KEY, MAX_BACKUPS } from '@/data/keys';
 import { DbTooNewError } from '@/data/migrations';
 import { SCHEMA_VERSION, type Folder } from '@/data/schema';
@@ -94,6 +94,8 @@ vi.mock('@/platform/logger', () => ({
 }));
 
 import {
+  clearBackups,
+  deleteBackup,
   dispatchCommand,
   getDb,
   initDb,
@@ -325,6 +327,33 @@ describe('db-service schema version protection and corruption recovery', () => {
     expect(mocks.logError).toHaveBeenCalled();
   });
 
+  it('sanitizes settings.ai when backing up corrupted object payloads during recovery', async () => {
+    const corrupted = {
+      schemaVersion: 1,
+      folders: 'not-a-record',
+      settings: {
+        theme: 'dark',
+        ai: {
+          enabled: true,
+          baseUrl: 'https://secret.example/v1',
+          model: 'gpt-5',
+          keyHint: '9999',
+        },
+      },
+    };
+    storage.store.set(DB_KEY, corrupted);
+
+    vi.spyOn(Date, 'now').mockReturnValue(1_700_000_234_567);
+    const recovered = await initDb();
+
+    expect(recovered.schemaVersion).toBe(SCHEMA_VERSION);
+    const backedUp = storage.store.get(`${BACKUP_PREFIX}1700000234567`) as {
+      settings: { theme: string; ai: unknown };
+    };
+    expect(backedUp.settings.theme).toBe('dark');
+    expect(backedUp.settings.ai).toEqual(DEFAULT_SETTINGS.ai);
+  });
+
   it('prunes oldest backups when exceeding MAX_BACKUPS while preserving other keys', async () => {
     storage.store.set('anexo:unrelated', { keep: true });
     const nowSpy = vi.spyOn(Date, 'now');
@@ -364,10 +393,23 @@ describe('db-service schema version protection and corruption recovery', () => {
 });
 
 describe('db-service replace and reset commands', () => {
-  it('backs up current DB on db/replace without calling clearApiKey', async () => {
+  it('backs up current DB with sanitized settings.ai on db/replace without calling clearApiKey', async () => {
     const nowSpy = vi.spyOn(Date, 'now');
     nowSpy.mockReturnValue(1_700_000_001_000);
     await initDb();
+    await dispatchCommand({
+      kind: 'settings/patch',
+      patch: {
+        ai: {
+          enabled: true,
+          baseUrl: 'https://private.example/v1',
+          model: 'gpt-5',
+          utilityModel: 'gpt-5-mini',
+          keyHint: '4242',
+          consentAt: 1_700_000_001_000,
+        },
+      },
+    });
     const beforeReplace = await dispatchCommand({
       kind: 'folder/create',
       folder: makeFolder('f-old', 'Old Folder', 1_700_000_001_000),
@@ -384,17 +426,73 @@ describe('db-service replace and reset commands', () => {
     expect(afterReplace.updatedAt).toBe(1_700_000_003_000);
     expect(afterReplace.settings.theme).toBe('light');
     expect(afterReplace.folders).toEqual({});
-    expect(storage.store.get(`${BACKUP_PREFIX}1700000003000`)).toEqual(beforeReplace);
+    const expectedBackup = structuredClone(beforeReplace);
+    expectedBackup.settings.ai = structuredClone(DEFAULT_SETTINGS.ai);
+    expect(storage.store.get(`${BACKUP_PREFIX}1700000003000`)).toEqual(expectedBackup);
     expect(mocks.clearApiKey).not.toHaveBeenCalled();
   });
 
-  it('backs up current DB and calls clearApiKey on db/reset', async () => {
+  it('backs up sanitized DB, preserves settings.ai, and skips clearApiKey/permission revocation on db/resetWorkspace', async () => {
     const nowSpy = vi.spyOn(Date, 'now');
     nowSpy.mockReturnValue(1_700_000_001_000);
     await initDb();
+    await dispatchCommand({
+      kind: 'settings/patch',
+      patch: {
+        theme: 'dark',
+        ai: {
+          enabled: true,
+          baseUrl: 'https://private.example/v1',
+          model: 'gpt-5',
+          keyHint: '7777',
+          consentAt: 1_700_000_001_000,
+        },
+      },
+    });
+    const beforeReset = await dispatchCommand({
+      kind: 'folder/create',
+      folder: makeFolder('f-work', 'Work', 1_700_000_001_000),
+    });
+    mocks.permissions.remove.mockClear();
+    mocks.permissions.getAll.mockResolvedValue({
+      origins: ['https://chatgpt.com/*', 'https://private.example/*'],
+    });
+
+    nowSpy.mockReturnValue(1_700_000_008_000);
+    const afterReset = await dispatchCommand({ kind: 'db/resetWorkspace' });
+
+    expect(afterReset.revision).toBe(beforeReset.revision + 1);
+    expect(afterReset.updatedAt).toBe(1_700_000_008_000);
+    expect(afterReset.folders).toEqual({});
+    expect(afterReset.settings.theme).toBe('system');
+    expect(afterReset.settings.ai).toEqual(beforeReset.settings.ai);
+
+    const expectedBackup = structuredClone(beforeReset);
+    expectedBackup.settings.ai = structuredClone(DEFAULT_SETTINGS.ai);
+    expect(storage.store.get(`${BACKUP_PREFIX}1700000008000`)).toEqual(expectedBackup);
+    expect(mocks.clearApiKey).not.toHaveBeenCalled();
+    expect(mocks.permissions.remove).not.toHaveBeenCalled();
+  });
+
+  it('writes no backup, purges existing backups, and calls clearApiKey on db/reset', async () => {
+    const nowSpy = vi.spyOn(Date, 'now');
+    nowSpy.mockReturnValue(1_700_000_001_000);
+    await initDb();
+    storage.store.set(`${BACKUP_PREFIX}1700000000100`, createDefaultDb(1_700_000_000_100));
+    storage.store.set(`${BACKUP_PREFIX}1700000000200`, createDefaultDb(1_700_000_000_200));
+    storage.store.set('anexo:unrelated', { keep: true });
+
     const beforeReset = await dispatchCommand({
       kind: 'settings/patch',
-      patch: { theme: 'dark' },
+      patch: {
+        theme: 'dark',
+        ai: {
+          enabled: true,
+          baseUrl: 'https://private.example/v1',
+          model: 'gpt-5',
+          keyHint: '1234',
+        },
+      },
     });
 
     nowSpy.mockReturnValue(1_700_000_009_000);
@@ -403,7 +501,12 @@ describe('db-service replace and reset commands', () => {
     expect(afterReset.revision).toBe(beforeReset.revision + 1);
     expect(afterReset.updatedAt).toBe(1_700_000_009_000);
     expect(afterReset.settings.theme).toBe('system');
-    expect(storage.store.get(`${BACKUP_PREFIX}1700000009000`)).toEqual(beforeReset);
+    expect(afterReset.settings.ai).toEqual(DEFAULT_SETTINGS.ai);
+    const remainingBackups = Array.from(storage.store.keys()).filter((k) =>
+      k.startsWith(BACKUP_PREFIX),
+    );
+    expect(remainingBackups).toEqual([]);
+    expect(storage.store.get('anexo:unrelated')).toEqual({ keep: true });
     expect(mocks.clearApiKey).toHaveBeenCalledTimes(1);
   });
 
@@ -415,10 +518,21 @@ describe('db-service replace and reset commands', () => {
     expect(mocks.clearApiKey).toHaveBeenCalledTimes(1);
   });
 
-  it('backs up current DB before applying db/merge without calling clearApiKey', async () => {
+  it('backs up sanitized DB before applying db/merge without calling clearApiKey', async () => {
     const nowSpy = vi.spyOn(Date, 'now');
     nowSpy.mockReturnValue(1_700_000_001_000);
     await initDb();
+    await dispatchCommand({
+      kind: 'settings/patch',
+      patch: {
+        ai: {
+          enabled: true,
+          baseUrl: 'https://merge.example/v1',
+          model: 'gpt-5',
+          keyHint: '8888',
+        },
+      },
+    });
     const beforeMerge = await dispatchCommand({
       kind: 'folder/create',
       folder: makeFolder('f-local', 'Local Folder', 1_700_000_001_000),
@@ -432,7 +546,9 @@ describe('db-service replace and reset commands', () => {
 
     expect(afterMerge.revision).toBe(beforeMerge.revision + 1);
     expect(Object.keys(afterMerge.folders).sort()).toEqual(['f-incoming', 'f-local']);
-    expect(storage.store.get(`${BACKUP_PREFIX}1700000005000`)).toEqual(beforeMerge);
+    const expectedBackup = structuredClone(beforeMerge);
+    expectedBackup.settings.ai = structuredClone(DEFAULT_SETTINGS.ai);
+    expect(storage.store.get(`${BACKUP_PREFIX}1700000005000`)).toEqual(expectedBackup);
     expect(mocks.clearApiKey).not.toHaveBeenCalled();
   });
 
@@ -518,13 +634,48 @@ describe('db-service replace and reset commands', () => {
     expect(restored.folders['f-current']).toBeUndefined();
     expect(restored.settings.theme).toBe('dark');
     expect(restored.settings.ai).toEqual(current.settings.ai);
-    expect(storage.store.get(`${BACKUP_PREFIX}1700000010000`)).toEqual(current);
+    const expectedBackup = structuredClone(current);
+    expectedBackup.settings.ai = structuredClone(DEFAULT_SETTINGS.ai);
+    expect(storage.store.get(`${BACKUP_PREFIX}1700000010000`)).toEqual(expectedBackup);
   });
 
   it('rejects invalid or missing keys in restoreBackup without overwriting current DB', async () => {
     await initDb();
     await expect(restoreBackup('anexo:db')).rejects.toThrow(/Invalid backup key/);
     await expect(restoreBackup(`${BACKUP_PREFIX}9999`)).rejects.toThrow(/Backup not found/);
+  });
+
+  it('deletes a single backup key and rejects non-backup keys in deleteBackup', async () => {
+    await initDb();
+    const key1 = `${BACKUP_PREFIX}1700000001000`;
+    const key2 = `${BACKUP_PREFIX}1700000002000`;
+    storage.store.set(key1, createDefaultDb(1_700_000_001_000));
+    storage.store.set(key2, createDefaultDb(1_700_000_002_000));
+
+    await deleteBackup(key1);
+    expect(storage.store.has(key1)).toBe(false);
+    expect(storage.store.has(key2)).toBe(true);
+    expect(storage.store.has(DB_KEY)).toBe(true);
+
+    await expect(deleteBackup(DB_KEY)).rejects.toThrow(/Invalid backup key/);
+    await expect(deleteBackup('anexo:other')).rejects.toThrow(/Invalid backup key/);
+    expect(storage.store.has(DB_KEY)).toBe(true);
+  });
+
+  it('clears all backup keys while leaving anexo:db and unrelated keys intact in clearBackups', async () => {
+    await initDb();
+    storage.store.set(`${BACKUP_PREFIX}1700000001000`, createDefaultDb(1_700_000_001_000));
+    storage.store.set(`${BACKUP_PREFIX}1700000002000`, 'corrupted');
+    storage.store.set('anexo:unrelated', { keep: true });
+
+    await clearBackups();
+
+    const remainingBackups = Array.from(storage.store.keys()).filter((k) =>
+      k.startsWith(BACKUP_PREFIX),
+    );
+    expect(remainingBackups).toEqual([]);
+    expect(storage.store.has(DB_KEY)).toBe(true);
+    expect(storage.store.get('anexo:unrelated')).toEqual({ keep: true });
   });
 
   it('removes legacy anexo:sessionAiHistory during initDb and db/reset', async () => {

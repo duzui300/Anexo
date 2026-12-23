@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw, Sparkles, X } from 'lucide-react';
 import { extractEnhanced } from '@/ai/prompts/optimizer';
+import { clipSemanticRequest } from '@/ai/types';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { getComposerText, setComposerText } from '@/chatgpt/composer';
 import { getConversationContextForChat } from '@/chatgpt/context';
@@ -38,7 +39,7 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
     try {
       const context = await getConversationContextForChat(4_000);
       if (!mountedRef.current || runIdRef.current !== runId) return;
-      startRef.current({ kind: 'optimizer', input: prompt, context });
+      startRef.current(clipSemanticRequest({ kind: 'optimizer', input: prompt, context }));
     } finally {
       if (mountedRef.current && runIdRef.current === runId) setPreparing(false);
     }

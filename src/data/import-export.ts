@@ -56,17 +56,52 @@ export function exportFileName(prefix = 'anexo-backup'): string {
   return `${prefix}-${date}.json`;
 }
 
+function shadowRootMode(): ShadowRootMode {
+  return typeof __ANEXO_E2E__ !== 'undefined' && __ANEXO_E2E__ === true ? 'open' : 'closed';
+}
+
+function createDownloadContainer(): { mount: ParentNode; host: HTMLDivElement | null } | null {
+  const container = document.documentElement ?? document.body;
+  if (!container) return null;
+
+  const host = document.createElement('div');
+  host.style.display = 'none';
+  host.setAttribute('aria-hidden', 'true');
+
+  if (typeof host.attachShadow === 'function') {
+    const shadow = host.attachShadow({ mode: shadowRootMode() });
+    container.append(host);
+    return { mount: shadow, host };
+  }
+
+  return { mount: container, host: null };
+}
+
 export function downloadBlob(filename: string, data: string | Uint8Array, mime: string): void {
   const blob = new Blob([data as BlobPart], { type: mime });
   const url = URL.createObjectURL(blob);
+  const target = createDownloadContainer();
+  if (!target) {
+    URL.revokeObjectURL(url);
+    return;
+  }
+
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = filename;
   anchor.style.display = 'none';
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  anchor.addEventListener('click', (event) => {
+    event.stopPropagation();
+  });
+
+  target.mount.append(anchor);
+  try {
+    anchor.click();
+  } finally {
+    anchor.remove();
+    target.host?.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }
 
 export function downloadText(filename: string, text: string, mime = 'application/json'): void {
