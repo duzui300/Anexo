@@ -6,6 +6,7 @@ import {
   getTurnElements,
   indexMessageElementsById,
 } from './selectors';
+import { findTextRange } from './text-range';
 
 export const BOOKMARK_BADGE_SELECTOR = '[data-anexo-bookmark-badge]';
 export const NOTE_HIGHLIGHT_NAME = 'anexo-note-anchor';
@@ -259,69 +260,6 @@ function removeHighlightStyle(doc: Document): void {
   }
 }
 
-function normalizeAnchorText(text: string): string {
-  return text.replace(/\s+/g, ' ').trim().toLowerCase();
-}
-
-function isIgnoredTextNode(node: Text): boolean {
-  const parent = node.parentElement;
-  if (!parent) return false;
-  const tag = parent.tagName;
-  if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') return true;
-  return Boolean(parent.closest(`${BOOKMARK_BADGE_SELECTOR}, [data-ax-turn-time]`));
-}
-
-function findAnchorRange(doc: Document, searchRoot: Node, anchorText: string): Range | null {
-  const needle = normalizeAnchorText(anchorText);
-  if (!needle) return null;
-
-  const walker = doc.createTreeWalker(searchRoot, NodeFilter.SHOW_TEXT);
-  const textNodes: Text[] = [];
-  let current = walker.nextNode();
-  while (current) {
-    const textNode = current as Text;
-    if (textNode.nodeValue && !isIgnoredTextNode(textNode)) {
-      textNodes.push(textNode);
-    }
-    current = walker.nextNode();
-  }
-
-  let haystack = '';
-  const map: { node: Text; offset: number }[] = [];
-
-  for (const node of textNodes) {
-    const value = node.nodeValue ?? '';
-    for (let offset = 0; offset < value.length; offset += 1) {
-      const char = value[offset]!;
-      if (/\s/.test(char)) {
-        if (haystack.length > 0 && !haystack.endsWith(' ')) {
-          haystack += ' ';
-          map.push({ node, offset });
-        }
-      } else {
-        haystack += char.toLowerCase();
-        map.push({ node, offset });
-      }
-    }
-    if (haystack.length > 0 && !haystack.endsWith(' ') && value.length > 0) {
-      haystack += ' ';
-      map.push({ node, offset: value.length - 1 });
-    }
-  }
-
-  const start = haystack.indexOf(needle);
-  if (start < 0) return null;
-
-  const first = map[start];
-  const last = map[start + needle.length - 1];
-  if (!first || !last) return null;
-
-  const range = doc.createRange();
-  range.setStart(first.node, first.offset);
-  range.setEnd(last.node, Math.min(last.offset + 1, (last.node.nodeValue ?? '').length));
-  return range;
-}
-
 /**
  * Locate note `anchorText` passages via `TreeWalker` and register them in
  * `CSS.highlights` under `anexo-note-anchor` without mutating text nodes.
@@ -364,7 +302,7 @@ export function applyNoteHighlights(root: ParentNode, notes: Note[]): number {
       searchRoot = root as Node;
     }
 
-    const range = findAnchorRange(doc, searchRoot, anchorText);
+    const range = findTextRange(doc, searchRoot, anchorText);
     if (range) ranges.push(range);
   }
 

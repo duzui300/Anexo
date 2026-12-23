@@ -1,10 +1,12 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MinimapPanel } from '@/app/rail/MinimapPanel';
 import { jumpToMessage } from '@/app/rail/jump';
 import { createDefaultDb } from '@/data/defaults';
 import { useDbStore } from '@/stores/db-store';
+import { useUiStore } from '@/stores/ui-store';
 import type { ConversationMessage } from '@/types/chatgpt';
+import { appendTranscriptTurn, createTranscriptScroller } from '../helpers/test-harness';
 
 const mocks = vi.hoisted(() => ({
   currentConversationId: 'minimap-conversation',
@@ -151,5 +153,364 @@ describe('MinimapPanel grouped tool steps', () => {
     expect(toolsFilter).toHaveAttribute('aria-pressed', 'true');
     expect(container.querySelectorAll('.ax-outline-row')).toHaveLength(1);
     expect(screen.getByText(/Here is the tier comparison/i)).toBeInTheDocument();
+  });
+
+  it('strips Markdown markers when adding a note from a minimap row', () => {
+    mocks.messages = [
+      {
+        id: 'md-1',
+        role: 'assistant',
+        text: '## **Summary**\nUse `foo()` and see [docs](https://example.com).',
+        createTime: 1,
+      },
+    ];
+    useUiStore.setState({ noteTarget: null });
+
+    render(<MinimapPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
+
+    expect(useUiStore.getState().noteTarget?.anchorText).toBe('Summary\nUse foo() and see docs.');
+  });
+});
+
+interface MockObserverRecord {
+  callback: IntersectionObserverCallback;
+  options?: IntersectionObserverInit;
+  observed: Set<Element>;
+  disconnect: ReturnType<typeof vi.fn<() => void>>;
+  observe: ReturnType<typeof vi.fn<(target: Element) => void>>;
+  unobserve: ReturnType<typeof vi.fn<(target: Element) => void>>;
+  trigger: (
+    entries: Array<{
+      target: Element;
+      isIntersecting: boolean;
+      top: number;
+      bottom: number;
+      ratio?: number;
+      rootTop?: number;
+      rootHeight?: number;
+    }>,
+  ) => void;
+}
+
+function installIntersectionObserverMock(): MockObserverRecord[] {
+  const instances: MockObserverRecord[] = [];
+
+  class MockIntersectionObserver implements IntersectionObserver {
+    readonly root: Element | Document | null;
+    readonly rootMargin = '0px';
+    readonly thresholds = [0, 0.1, 0.25, 0.5, 0.75, 1];
+    private readonly record: MockObserverRecord;
+
+    constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+      this.root = options?.root ?? null;
+      const observed = new Set<Element>();
+      const observe = vi.fn((el: Element) => {
+        observed.add(el);
+      });
+      const unobserve = vi.fn((el: Element) => {
+        observed.delete(el);
+      });
+      const disconnect = vi.fn(() => {
+        observed.clear();
+      });
+
+      this.record = {
+        callback,
+        options,
+        observed,
+        observe,
+        unobserve,
+        disconnect,
+        trigger: (items) => {
+          const entries = items.map((item) => {
+            const rootTop = item.rootTop ?? 0;
+            const rootHeight = item.rootHeight ?? 500;
+            return {
+              target: item.target,
+              isIntersecting: item.isIntersecting,
+              intersectionRatio: item.ratio ?? (item.isIntersecting ? 0.6 : 0),
+              boundingClientRect: {
+                top: item.top,
+                bottom: item.bottom,
+                height: Math.max(0, item.bottom - item.top),
+                left: 0,
+                right: 600,
+                width: 600,
+                x: 0,
+                y: item.top,
+                toJSON: () => ({}),
+              } as DOMRectReadOnly,
+              rootBounds: {
+                top: rootTop,
+                bottom: rootTop + rootHeight,
+                height: rootHeight,
+                left: 0,
+                right: 600,
+                width: 600,
+                x: 0,
+                y: rootTop,
+                toJSON: () => ({}),
+              } as DOMRectReadOnly,
+              intersectionRect: {} as DOMRectReadOnly,
+              time: 0,
+            } as IntersectionObserverEntry;
+          });
+          callback(entries, this);
+        },
+      };
+      instances.push(this.record);
+    }
+
+    observe(target: Element): void {
+      this.record.observe(target);
+    }
+
+    unobserve(target: Element): void {
+      this.record.unobserve(target);
+    }
+
+    disconnect(): void {
+      this.record.disconnect();
+    }
+
+    takeRecords(): IntersectionObserverEntry[] {
+      return [];
+    }
+  }
+
+  vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+  return instances;
+}
+
+describe('MinimapPanel automatic viewport tracking and hover-pause', () => {
+  let observers: MockObserverRecord[];
+  let scroller: HTMLDivElement;
+  let elA1: HTMLElement;
+  let elA2: HTMLElement;
+  let scrollIntoViewMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    document.body.innerHTML = '';
+    scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock as unknown as (
+      arg?: boolean | ScrollIntoViewOptions,
+    ) => void;
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) =>
+      window.setTimeout(() => cb(0), 16),
+    );
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => window.clearTimeout(id));
+    observers = installIntersectionObserverMock();
+
+    mocks.messages = [
+      { id: 'u1', role: 'user', text: 'First prompt', createTime: 1 },
+      { id: 'a1', role: 'assistant', text: 'First answer', createTime: 2 },
+      { id: 'u2', role: 'user', text: 'Second prompt', createTime: 3 },
+      { id: 'a2', role: 'assistant', text: 'Second answer', createTime: 4 },
+    ];
+
+    scroller = createTranscriptScroller({ clientHeight: 500, scrollHeight: 2000 });
+    elA1 = appendTranscriptTurn(scroller, {
+      turnKey: 'u1',
+      selectionMessageId: 'a1',
+      html: '<p>First answer</p>',
+    }).messageEl;
+    elA2 = appendTranscriptTurn(scroller, {
+      turnKey: 'u2',
+      selectionMessageId: 'a2',
+      html: '<p>Second answer</p>',
+    }).messageEl;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    document.body.innerHTML = '';
+  });
+
+  it('highlights the active visible turn and scrolls the active row into view', () => {
+    const { container } = render(<MinimapPanel />);
+    expect(observers).toHaveLength(1);
+    const observer = observers[0]!;
+    expect(observer.observed.has(elA1)).toBe(true);
+    expect(observer.observed.has(elA2)).toBe(true);
+
+    act(() => {
+      observer.trigger([
+        { target: elA1, isIntersecting: true, top: 20, bottom: 260 },
+        { target: elA2, isIntersecting: true, top: 280, bottom: 520 },
+      ]);
+      vi.advanceTimersByTime(16);
+    });
+
+    const rows = container.querySelectorAll<HTMLElement>('.ax-outline-row');
+    expect(rows[1]).toHaveAttribute('data-active', 'true');
+    expect(rows[1]).toHaveAttribute('aria-current', 'location');
+    expect(rows[3]).not.toHaveAttribute('data-active');
+    expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' });
+  });
+
+  it('uses instant scroll when prefers-reduced-motion: reduce is active', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({
+        matches: true,
+        media: '(prefers-reduced-motion: reduce)',
+      })),
+    );
+
+    render(<MinimapPanel />);
+    const observer = observers[0]!;
+
+    act(() => {
+      observer.trigger([{ target: elA2, isIntersecting: true, top: 40, bottom: 300 }]);
+      vi.advanceTimersByTime(16);
+    });
+
+    expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: 'nearest', behavior: 'auto' });
+  });
+
+  it('pauses auto-scrolling while hovering, focusing, or manually scrolling the outline', () => {
+    const { container } = render(<MinimapPanel />);
+    const observer = observers[0]!;
+    const outline = container.querySelector<HTMLElement>('.ax-outline')!;
+
+    // Hover pauses auto-scroll while still updating active highlight.
+    fireEvent.mouseEnter(outline);
+    act(() => {
+      observer.trigger([{ target: elA1, isIntersecting: true, top: 40, bottom: 220 }]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(container.querySelectorAll('.ax-outline-row')[1]).toHaveAttribute('data-active', 'true');
+    expect(scrollIntoViewMock).not.toHaveBeenCalled();
+
+    // Leaving hover allows subsequent active turn changes to auto-scroll.
+    fireEvent.mouseLeave(outline);
+    act(() => {
+      observer.trigger([
+        { target: elA1, isIntersecting: false, top: -300, bottom: -50 },
+        { target: elA2, isIntersecting: true, top: 30, bottom: 260 },
+      ]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+
+    // Manual wheel input pauses auto-scroll during cooldown.
+    scrollIntoViewMock.mockClear();
+    fireEvent.wheel(outline);
+    act(() => {
+      observer.trigger([
+        { target: elA2, isIntersecting: false, top: 600, bottom: 800 },
+        { target: elA1, isIntersecting: true, top: 40, bottom: 220 },
+      ]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(scrollIntoViewMock).not.toHaveBeenCalled();
+
+    // Focus inside outline also pauses auto-scroll.
+    vi.advanceTimersByTime(2_000);
+    const firstMainBtn = container.querySelector<HTMLElement>('.ax-outline-row__main')!;
+    fireEvent.focus(firstMainBtn);
+    act(() => {
+      observer.trigger([
+        { target: elA1, isIntersecting: false, top: -200, bottom: -10 },
+        { target: elA2, isIntersecting: true, top: 50, bottom: 250 },
+      ]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(scrollIntoViewMock).not.toHaveBeenCalled();
+  });
+
+  it('highlights the nearest preceding visible turn when the active turn is hidden by Prompts filter', () => {
+    const db = createDefaultDb(1000);
+    db.settings.ui.minimapDepth = 'prompts';
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    const { container } = render(<MinimapPanel />);
+    const observer = observers[0]!;
+
+    act(() => {
+      observer.trigger([{ target: elA2, isIntersecting: true, top: 50, bottom: 300 }]);
+      vi.advanceTimersByTime(16);
+    });
+
+    // Only user prompts (u1, u2) are rendered; active turn a2 (index 3) falls back to u2 (index 2).
+    const rows = container.querySelectorAll<HTMLElement>('.ax-outline-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).not.toHaveAttribute('data-active');
+    expect(rows[1]).toHaveAttribute('data-active', 'true');
+    expect(rows[1]).toHaveAttribute('aria-current', 'location');
+  });
+
+  it('marks a clicked row active immediately and suppresses intermediate observer updates while jumping', async () => {
+    let resolveJump!: (value: boolean) => void;
+    vi.mocked(jumpToMessage).mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveJump = resolve;
+        }),
+    );
+
+    const { container } = render(<MinimapPanel />);
+    const observer = observers[0]!;
+    const rows = container.querySelectorAll<HTMLElement>('.ax-outline-row');
+
+    fireEvent.click(screen.getByRole('button', { name: /Second answer/i }));
+    expect(rows[3]).toHaveAttribute('data-active', 'true');
+    expect(rows[3]).toHaveAttribute('aria-current', 'location');
+
+    // Intermediate observer callback while jump is in flight must not flicker active row.
+    act(() => {
+      observer.trigger([{ target: elA1, isIntersecting: true, top: 40, bottom: 220 }]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(rows[3]).toHaveAttribute('data-active', 'true');
+    expect(rows[1]).not.toHaveAttribute('data-active');
+
+    await act(async () => {
+      resolveJump(true);
+      await Promise.resolve();
+    });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+
+    // After settle window, observer updates resume normally.
+    act(() => {
+      observer.trigger([{ target: elA1, isIntersecting: true, top: 40, bottom: 220 }]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(rows[1]).toHaveAttribute('data-active', 'true');
+  });
+
+  it('disconnects observers on unmount and resets active turn when conversationId changes', () => {
+    const { container, rerender, unmount } = render(<MinimapPanel />);
+    const firstObserver = observers[0]!;
+
+    act(() => {
+      firstObserver.trigger([{ target: elA1, isIntersecting: true, top: 40, bottom: 220 }]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(container.querySelectorAll('.ax-outline-row')[1]).toHaveAttribute('data-active', 'true');
+
+    // Switch conversation -> previous observer disconnects and active highlight resets.
+    mocks.currentConversationId = 'other-conversation';
+    rerender(<MinimapPanel />);
+    expect(firstObserver.disconnect).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('.ax-outline-row[data-active="true"]')).toBeNull();
+
+    const secondObserver = observers[1]!;
+    unmount();
+    expect(secondObserver.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('degrades gracefully when thread scroll container or IntersectionObserver is unavailable', () => {
+    document.body.innerHTML = '';
+    expect(() => render(<MinimapPanel />)).not.toThrow();
+    cleanup();
+
+    vi.stubGlobal('IntersectionObserver', undefined);
+    expect(() => render(<MinimapPanel />)).not.toThrow();
   });
 });
