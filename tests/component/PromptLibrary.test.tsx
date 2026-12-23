@@ -12,6 +12,15 @@ import { useUiStore } from '@/stores/ui-store';
 const mocks = vi.hoisted(() => ({
   dispatch: vi.fn(async (command: unknown) => command),
   setComposerText: vi.fn((_text: string) => true),
+  downloadText: vi.fn(),
+  request: vi.fn(async (_payload: unknown) => ({})),
+  startAiRequest: vi.fn(),
+  cancelAiRequest: vi.fn(),
+  aiCallbacks: null as {
+    onDelta?: (delta: string) => void;
+    onDone?: (full: string) => void;
+    onError?: (code: string, message: string) => void;
+  } | null,
 }));
 
 vi.mock('@/stores/actions', () => ({
@@ -20,6 +29,29 @@ vi.mock('@/stores/actions', () => ({
 
 vi.mock('@/chatgpt/composer', () => ({
   setComposerText: (text: string) => mocks.setComposerText(text),
+}));
+
+vi.mock('@/data/import-export', () => ({
+  downloadText: (filename: string, text: string) => mocks.downloadText(filename, text),
+}));
+
+vi.mock('@/platform/messaging', () => ({
+  request: (payload: unknown) => mocks.request(payload),
+}));
+
+vi.mock('@/ai/transport', () => ({
+  startAiRequest: (
+    req: unknown,
+    callbacks: {
+      onDelta?: (delta: string) => void;
+      onDone?: (full: string) => void;
+      onError?: (code: string, message: string) => void;
+    },
+  ) => {
+    mocks.startAiRequest(req);
+    mocks.aiCallbacks = callbacks;
+    return { cancel: mocks.cancelAiRequest };
+  },
 }));
 
 vi.mock('wxt/browser', () => ({
@@ -39,9 +71,13 @@ vi.mock('wxt/browser', () => ({
 }));
 
 beforeEach(() => {
-  mocks.dispatch.mockClear();
-  mocks.setComposerText.mockClear();
-  mocks.setComposerText.mockReturnValue(true);
+  mocks.dispatch.mockReset().mockImplementation(async (command: unknown) => command);
+  mocks.setComposerText.mockReset().mockReturnValue(true);
+  mocks.downloadText.mockReset();
+  mocks.request.mockReset().mockResolvedValue({});
+  mocks.startAiRequest.mockReset();
+  mocks.cancelAiRequest.mockReset();
+  mocks.aiCallbacks = null;
   const db = createDefaultDb(1000);
   useDbStore.setState({ db, hydrated: true, error: null });
   useUiStore.setState({ promptDraft: null, promptPaletteOpen: false, pendingPrompt: null });
@@ -380,5 +416,233 @@ describe('PromptLibrary insertion and variable-fill modal handoff', () => {
       'Review the following TypeScript change for correctness, edge cases, and maintainability. List concrete issues by severity and suggest minimal fixes:\n\nconst a = 1;\nconst b = 2;',
     );
     expect(useUiStore.getState().pendingPrompt).toBeNull();
+  });
+});
+
+describe('PromptLibrary search, CRUD, two-step delete, draft handoff, and export', () => {
+  it('filters prompts by label or content and shows empty state when nothing matches', () => {
+    const db = createDefaultDb(1000);
+    db.prompts.p1 = {
+      id: 'p1',
+      label: 'SQL helper',
+      content: 'Optimize this Postgres query.',
+      source: 'manual',
+      sourceMessageId: null,
+      createdAt: 1000,
+      updatedAt: 2000,
+    };
+    db.prompts.p2 = {
+      id: 'p2',
+      label: 'Release notes',
+      content: 'Draft changelog bullets for stakeholders.',
+      source: 'manual',
+      sourceMessageId: null,
+      createdAt: 1000,
+      updatedAt: 3000,
+    };
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    render(<PromptLibrary />);
+    const search = screen.getByRole('textbox', { name: 'Search prompts…' });
+
+    fireEvent.change(search, { target: { value: 'postgres' } });
+    expect(screen.getByText('SQL helper')).toBeInTheDocument();
+    expect(screen.queryByText('Release notes')).toBeNull();
+
+    fireEvent.change(search, { target: { value: 'release' } });
+    expect(screen.getByText('Release notes')).toBeInTheDocument();
+    expect(screen.queryByText('SQL helper')).toBeNull();
+
+    fireEvent.change(search, { target: { value: 'nonexistent' } });
+    expect(screen.getByText('No prompts yet. Add one above.')).toBeInTheDocument();
+  });
+
+  it('creates, edits, cancels edit, and deletes prompts via two-step confirmation', async () => {
+    mocks.dispatch.mockImplementation(async (command: unknown) => {
+      const next = applyCommand(useDbStore.getState().db, command as DbCommand);
+      useDbStore.setState({ db: next });
+      return next;
+    });
+
+    render(<PromptLibrary />);
+
+    const nameInput = screen.getByPlaceholderText('e.g. Code review') as HTMLInputElement;
+    const contentInput = screen.getByPlaceholderText(
+      'Write the prompt. Use {{variable}} placeholders if you like.',
+    ) as HTMLTextAreaElement;
+
+    fireEvent.change(nameInput, { target: { value: '  Bug triage  ' } });
+    fireEvent.change(contentInput, { target: { value: '  Summarize the root cause.  ' } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add prompt' }));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText('Bug triage')).toBeInTheDocument();
+    expect(nameInput.value).toBe('');
+    expect(contentInput.value).toBe('');
+
+    // Edit flow + cancel
+    fireEvent.click(screen.getByRole('button', { name: 'Edit prompt' }));
+    expect(screen.getByRole('heading', { name: 'Edit prompt' })).toBeInTheDocument();
+    expect(nameInput.value).toBe('Bug triage');
+    expect(contentInput.value).toBe('Summarize the root cause.');
+
+    fireEvent.change(nameInput, { target: { value: 'Bug triage v2' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Bug triage v2')).toBeInTheDocument();
+
+    // Open edit again and cancel via Cancel button
+    fireEvent.click(screen.getByRole('button', { name: 'Edit prompt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(nameInput.value).toBe('');
+
+    // Two-step delete: first click shows Confirm + Cancel, Cancel aborts
+    fireEvent.click(screen.getByRole('button', { name: 'Edit prompt' }));
+    const promptRow = screen.getByText('Bug triage v2').closest('.ax-prompt-row')!;
+    const rowButtons = Array.from(promptRow.querySelectorAll('button'));
+    const deleteBtn = rowButtons[rowButtons.length - 1]!;
+    fireEvent.click(deleteBtn);
+
+    const confirmBtn = screen.getByRole('button', { name: 'Confirm' });
+    const cancelDeleteBtns = screen.getAllByRole('button', { name: 'Cancel' });
+    fireEvent.click(cancelDeleteBtns[cancelDeleteBtns.length - 1]!);
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+
+    // Confirm delete removes prompt and resets edit form since it was being edited
+    fireEvent.click(deleteBtn);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+      await Promise.resolve();
+    });
+    expect(confirmBtn).not.toBeInTheDocument();
+    expect(screen.queryByText('Bug triage v2')).toBeNull();
+    expect(nameInput.value).toBe('');
+  });
+
+  it('populates form from promptDraft, exports JSON, and surfaces dispatch errors', async () => {
+    const db = createDefaultDb(1000);
+    db.prompts.p1 = {
+      id: 'p1',
+      label: 'Export me',
+      content: 'Prompt body',
+      source: 'manual',
+      sourceMessageId: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    useDbStore.setState({ db, hydrated: true, error: null });
+    useUiStore.setState({
+      promptDraft: { label: 'From selection', content: 'Drafted prompt content' },
+    });
+
+    render(<PromptLibrary />);
+
+    const nameInput = screen.getByPlaceholderText('e.g. Code review') as HTMLInputElement;
+    const contentInput = screen.getByPlaceholderText(
+      'Write the prompt. Use {{variable}} placeholders if you like.',
+    ) as HTMLTextAreaElement;
+    expect(nameInput.value).toBe('From selection');
+    expect(contentInput.value).toBe('Drafted prompt content');
+    expect(useUiStore.getState().promptDraft).toBeNull();
+
+    // Export JSON
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(mocks.downloadText).toHaveBeenCalledTimes(1);
+    const [filename, serialized] = mocks.downloadText.mock.calls[0] as [string, string];
+    expect(filename).toBe('anexo-prompts.json');
+    const parsed = JSON.parse(serialized) as {
+      version: number;
+      prompts: { label: string; content: string }[];
+    };
+    expect(parsed.version).toBe(1);
+    expect(parsed.prompts).toEqual([{ label: 'Export me', content: 'Prompt body' }]);
+
+    // Dispatch failure on save displays error message
+    mocks.dispatch.mockRejectedValueOnce(new Error('Storage quota exceeded'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add prompt' }));
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Storage quota exceeded')).toBeInTheDocument();
+  });
+});
+
+describe('PromptLibrary AI optimization and error/notice actions', () => {
+  it('shows setup notice and Open AI settings action when AI is disabled', () => {
+    const db = createDefaultDb(1000);
+    db.settings.ai.enabled = false;
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    render(<PromptLibrary />);
+
+    const contentInput = screen.getByPlaceholderText(
+      'Write the prompt. Use {{variable}} placeholders if you like.',
+    );
+    fireEvent.change(contentInput, { target: { value: 'make this better' } });
+    fireEvent.click(screen.getByRole('button', { name: 'AI optimize' }));
+
+    expect(
+      screen.getByText('Configure an AI provider in Options to use AI optimization.'),
+    ).toBeInTheDocument();
+    expect(mocks.startAiRequest).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open AI settings' }));
+    expect(mocks.request).toHaveBeenCalledWith({ type: 'ui:openOptions' });
+  });
+
+  it('optimizes draft via AI stream, handles empty response, and shows Open AI settings for config errors', async () => {
+    const db = createDefaultDb(1000);
+    db.settings.ai.enabled = true;
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    render(<PromptLibrary />);
+
+    const contentInput = screen.getByPlaceholderText(
+      'Write the prompt. Use {{variable}} placeholders if you like.',
+    ) as HTMLTextAreaElement;
+    fireEvent.change(contentInput, { target: { value: 'summarize code' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'AI optimize' }));
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Optimizing…' })).toBeDisabled();
+    expect(contentInput).toHaveAttribute('readonly');
+
+    // Successful AI response updates textarea and shows notice
+    await act(async () => {
+      mocks.aiCallbacks?.onDone?.('<enhanced>Summarize this code with concrete risks.</enhanced>');
+    });
+    expect(contentInput.value).toBe('Summarize this code with concrete risks.');
+    expect(
+      screen.getByText('AI optimized the draft. Review it before saving.'),
+    ).toBeInTheDocument();
+
+    // Empty AI response shows error
+    fireEvent.click(screen.getByRole('button', { name: 'AI optimize' }));
+    await act(async () => {
+      mocks.aiCallbacks?.onDone?.('   ');
+    });
+    expect(screen.getByText('The AI returned an empty draft. Try again.')).toBeInTheDocument();
+
+    // Error with not_configured shows Open AI settings button
+    fireEvent.click(screen.getByRole('button', { name: 'AI optimize' }));
+    await act(async () => {
+      mocks.aiCallbacks?.onError?.('not_configured', 'Missing API key');
+    });
+    expect(screen.getByText('Missing API key')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open AI settings' }));
+    expect(mocks.request).toHaveBeenCalledWith({ type: 'ui:openOptions' });
+
+    // Error with non-settings code hides Open AI settings button
+    fireEvent.click(screen.getByRole('button', { name: 'AI optimize' }));
+    await act(async () => {
+      mocks.aiCallbacks?.onError?.('rate_limited', 'Too many requests');
+    });
+    expect(screen.getByText('Too many requests')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open AI settings' })).toBeNull();
   });
 });
