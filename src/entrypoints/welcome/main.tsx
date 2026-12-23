@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowLeft,
@@ -10,11 +10,12 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { browser } from 'wxt/browser';
-import { dispatchDbCommand, fetchDbSnapshot } from '@/data/repository';
-import type { AnexoDb, DeepPartial, Settings } from '@/data/schema';
+import { dispatchDbCommand } from '@/data/repository';
+import type { DeepPartial, Settings } from '@/data/schema';
 import { setLocale, t } from '@/i18n';
-import { applyPageTheme, watchPageTheme } from '@/ui/page-theme';
+import { applyPageTheme } from '@/ui/page-theme';
 import { AnexoMark } from '@/ui/AnexoMark';
+import { useExtensionPageBootstrap } from '@/ui/use-extension-page-bootstrap';
 import './style.css';
 
 applyPageTheme();
@@ -31,30 +32,13 @@ const LANGUAGE_OPTIONS = [
 
 function Welcome() {
   const [step, setStep] = useState(0);
-  const [, setDb] = useState<AnexoDb | null>(null);
   const [locale, setLocaleState] = useState('auto');
-  const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    let live = true;
-    let stopTheme = () => {};
-    void fetchDbSnapshot()
-      .then((value) => {
-        if (!live) return;
-        setDb(value);
-        setLocaleState(value.settings.locale);
-        setLocale(value.settings.locale);
-        stopTheme = watchPageTheme(value.settings.theme);
-      })
-      .catch((loadError: unknown) => {
-        if (live) setError(loadError instanceof Error ? loadError.message : String(loadError));
-      });
-    return () => {
-      live = false;
-      stopTheme();
-    };
-  }, []);
+  const { setDb, error, setError } = useExtensionPageBootstrap({
+    onSnapshot: (value) => setLocaleState(value.settings.locale),
+    onDbChange: (next) => setLocaleState(next.settings.locale),
+  });
 
   const patch = async (value: DeepPartial<Settings>) => {
     try {

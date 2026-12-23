@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { HostPermissionsSection } from '@/entrypoints/options/HostPermissionsSection';
+import { HostPermissionsSection } from '@/features/options/HostPermissionsSection';
 
 describe('HostPermissionsSection', () => {
   it('renders empty state and hides Revoke all when no optional origins are granted', () => {
