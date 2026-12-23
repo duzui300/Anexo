@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
+import { stripMarkdownToPlainText } from '@/chatgpt/text-range';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { newId } from '@/domain/id';
@@ -53,7 +54,7 @@ export function NotesPanel() {
       messageId: lastTurn.message.id || null,
       messageIndex: lastTurn.index,
       role: lastTurn.role,
-      anchorText: lastTurn.message.text.slice(0, 2_000),
+      anchorText: stripMarkdownToPlainText(lastTurn.message.text).slice(0, 2_000),
     };
   }, [noteTarget, conversationId, turns, detail.data]);
 

@@ -3510,6 +3510,26 @@ textarea.ax-input {
   background: var(--ax-surface-sunken);
 }
 
+.ax-outline-row[data-active='true'],
+.ax-outline-row--turn[data-active='true'] {
+  background: var(--ax-active);
+  box-shadow: inset 3px 0 0 var(--ax-accent-500);
+}
+
+.ax-outline-row[data-active='true']:hover,
+.ax-outline-row--turn[data-active='true']:hover {
+  background: var(--ax-active);
+}
+
+.ax-outline-row[data-active='true'] .ax-outline-row__index {
+  color: var(--ax-accent-strong);
+  font-weight: 700;
+}
+
+.ax-outline-row[data-active='true'] .ax-outline-row__main {
+  font-weight: 500;
+}
+
 .ax-outline-row__top {
   display: flex;
   align-items: stretch;

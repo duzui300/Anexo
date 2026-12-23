@@ -435,6 +435,70 @@ describe('applyNoteHighlights', () => {
     expect(userBubble.innerHTML).toBe(initialUserHtml);
     expect(assistantDil.innerHTML).toBe(initialAssistantHtml);
   });
+
+  it('highlights adjacent inline tags, code token spans, and multi-paragraph/br anchors without mutating DOM', () => {
+    document.body.innerHTML = `
+      <article data-testid="conversation-turn-1">
+        <div data-message-author-role="assistant" data-message-id="m-rich">
+          <p>Use <code>foo()</code>.</p>
+          <pre><code><span>applyNoteHighlights</span><span>(</span><span>doc</span><span>)</span></code></pre>
+          <p>First line<br>Second line</p>
+        </div>
+      </article>
+    `;
+    const container = document.querySelector('[data-message-id="m-rich"]')!;
+    const initialHtml = container.innerHTML;
+
+    const count = applyNoteHighlights(document, [
+      makeNote({ id: 'n-inline', messageId: 'm-rich', anchorText: 'Use foo().' }),
+      makeNote({ id: 'n-code', messageId: 'm-rich', anchorText: 'applyNoteHighlights(doc)' }),
+      makeNote({ id: 'n-br', messageId: 'm-rich', anchorText: 'First line Second line' }),
+    ]);
+
+    expect(count).toBe(3);
+    const ranges = registry.get(NOTE_HIGHLIGHT_NAME)?.ranges ?? [];
+    expect(ranges).toHaveLength(3);
+    expect(ranges[0]?.toString()).toBe('Use foo().');
+    expect(ranges[1]?.toString()).toBe('applyNoteHighlights(doc)');
+    expect(ranges[2]?.toString().replace(/\s+/g, '')).toBe('FirstlineSecondline');
+    expect(container.innerHTML).toBe(initialHtml);
+  });
+
+  it('highlights legacy raw Markdown anchors and falls back across code-block header chrome', () => {
+    document.body.innerHTML = `
+      <article data-testid="conversation-turn-1">
+        <div data-message-author-role="assistant" data-message-id="m-md">
+          <h2>Summary Heading</h2>
+          <p>Check the <a href="https://example.com">docs</a> and call <code>init()</code> safely.</p>
+          <pre>
+            <div class="code-chrome"><span>ts</span><button>Copy code</button></div>
+            <code><span>init</span><span>()</span>;</code>
+          </pre>
+        </div>
+      </article>
+    `;
+
+    const count = applyNoteHighlights(document, [
+      makeNote({
+        id: 'n-legacy',
+        messageId: 'm-md',
+        anchorText:
+          '## **Summary Heading**\nCheck the [docs](https://example.com) and call `init()` safely.',
+      }),
+      makeNote({
+        id: 'n-chrome',
+        messageId: 'm-md',
+        anchorText:
+          'Check the [docs](https://example.com) and call `init()` safely.\n```ts\ninit();\n```',
+      }),
+    ]);
+
+    expect(count).toBe(2);
+    const ranges = registry.get(NOTE_HIGHLIGHT_NAME)?.ranges ?? [];
+    expect(ranges).toHaveLength(2);
+    expect(ranges[0]?.toString()).toContain('Summary Heading');
+    expect(ranges[1]?.toString()).toBe('Check the docs and call init() safely.');
+  });
 });
 
 describe('TurnDecorations component', () => {

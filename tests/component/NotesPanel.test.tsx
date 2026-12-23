@@ -258,4 +258,37 @@ describe('NotesPanel', () => {
       expect(assignMock).toHaveBeenCalledWith('/c/conv-2');
     });
   });
+
+  it('strips Markdown from default anchorText and renders a clean anchor preview', async () => {
+    mocks.messages = [
+      { id: 'm1', role: 'user', text: 'Explain the API', createTime: null },
+      {
+        id: 'm2',
+        role: 'assistant',
+        text: '## **Overview**\nCall `applyNoteHighlights(doc)` from [the guide](https://example.com).',
+        createTime: null,
+      },
+    ];
+
+    render(<NotesPanel />);
+
+    expect(
+      screen.getByText('Overview Call applyNoteHighlights(doc) from the guide.'),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'New note…' }), {
+      target: { value: 'Key API detail' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
+
+    await waitFor(() => {
+      expect(mocks.dispatchAndCommit).toHaveBeenCalledWith({
+        kind: 'note/add',
+        note: expect.objectContaining({
+          anchorText: 'Overview\nCall applyNoteHighlights(doc) from the guide.',
+          text: 'Key API detail',
+        }),
+      });
+    });
+  });
 });
