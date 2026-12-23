@@ -4,32 +4,39 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getDeepActiveElement, useDialogFocus } from '@/ui/use-dialog-focus';
 
 function DialogHarness({
+  label = 'Dialog',
   onClose,
   onEscape,
+  shouldRestoreFocus,
   empty = false,
 }: {
+  label?: string;
   onClose: () => void;
   onEscape?: () => boolean;
+  shouldRestoreFocus?: () => boolean;
   empty?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const firstRef = useRef<HTMLButtonElement>(null);
-  useDialogFocus(dialogRef, onClose, empty ? undefined : firstRef, onEscape);
+  useDialogFocus(dialogRef, onClose, empty ? undefined : firstRef, onEscape, shouldRestoreFocus);
 
   return (
-    <div ref={dialogRef} role="dialog" aria-modal="true">
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={label}>
       {empty ? (
         <span>No focusable elements</span>
       ) : (
         <>
           <button ref={firstRef} type="button">
-            First
+            {label === 'Dialog' ? 'First' : `${label} First`}
           </button>
           <button type="button" disabled>
             Disabled
           </button>
-          <input type="text" aria-label="Middle input" />
-          <button type="button">Last</button>
+          <input
+            type="text"
+            aria-label={label === 'Dialog' ? 'Middle input' : `${label} Middle input`}
+          />
+          <button type="button">{label === 'Dialog' ? 'Last' : `${label} Last`}</button>
         </>
       )}
     </div>
@@ -126,5 +133,69 @@ describe('useDialogFocus', () => {
 
     innerButton.focus();
     expect(getDeepActiveElement()).toBe(innerButton);
+  });
+
+  it('traps Tab and Escape in the topmost stacked dialog only and restores focus on unmount', () => {
+    const closeBase = vi.fn();
+    const closeTop = vi.fn();
+
+    const { rerender } = render(
+      <>
+        <DialogHarness label="Base" onClose={closeBase} />
+        <DialogHarness label="Top" onClose={closeTop} />
+      </>,
+    );
+
+    const topFirst = screen.getByRole('button', { name: 'Top First' });
+    const topLast = screen.getByRole('button', { name: 'Top Last' });
+    const baseFirst = screen.getByRole('button', { name: 'Base First' });
+
+    expect(document.activeElement).toBe(topFirst);
+
+    // Shift+Tab from Top First wraps to Top Last without moving focus to Base
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(topLast);
+
+    // Tab from Top Last wraps to Top First
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(topFirst);
+
+    // Escape closes only Top
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(closeTop).toHaveBeenCalledTimes(1);
+    expect(closeBase).not.toHaveBeenCalled();
+
+    // Unmount Top -> Base becomes topmost and receives restored focus
+    rerender(<DialogHarness label="Base" onClose={closeBase} />);
+    expect(document.activeElement).toBe(baseFirst);
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(closeBase).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores keydown events that already have defaultPrevented set', () => {
+    const onClose = vi.fn();
+    render(<DialogHarness onClose={onClose} />);
+
+    const event = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+    event.preventDefault();
+    window.dispatchEvent(event);
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('skips focus restoration on unmount when shouldRestoreFocus returns false', () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Trigger';
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    const { unmount } = render(
+      <DialogHarness onClose={vi.fn()} shouldRestoreFocus={() => false} />,
+    );
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'First' }));
+
+    unmount();
+    expect(document.activeElement).not.toBe(trigger);
   });
 });

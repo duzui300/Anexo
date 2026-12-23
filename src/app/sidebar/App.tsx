@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { LayoutGrid, Settings, X } from 'lucide-react';
 import { onLocationChange } from '@/chatgpt/navigation';
 import { findHeaderShareButton, getConversationId } from '@/chatgpt/selectors';
+import { isBoardAvailable, isOrganizerAvailable } from '@/domain/feature-capabilities';
 import { t } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
@@ -80,6 +81,8 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
   const settings = useSettings();
   const hydrated = useDbStore((state) => state.hydrated);
   const features = settings.features;
+  const organizerAvailable = isOrganizerAvailable(features);
+  const boardAvailable = isBoardAvailable(features);
   const openCommandCenter = useUiStore((state) => state.openCommandCenter);
   const openBoard = useUiStore((state) => state.openBoard);
   const organizerRequest = useUiStore((state) => state.organizerRequest);
@@ -87,14 +90,25 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
+  const lastOrganizerNonceRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (organizerRequest) setOpen(true);
-  }, [organizerRequest]);
+    if (!organizerAvailable) {
+      setOpen(false);
+      if (organizerRequest) {
+        lastOrganizerNonceRef.current = organizerRequest.nonce;
+      }
+      return;
+    }
+    if (organizerRequest && organizerRequest.nonce !== lastOrganizerNonceRef.current) {
+      lastOrganizerNonceRef.current = organizerRequest.nonce;
+      setOpen(true);
+    }
+  }, [organizerAvailable, organizerRequest]);
 
   useEffect(() => {
-    host.style.display = features.sidebar ? '' : 'none';
-  }, [host, features.sidebar]);
+    host.style.display = organizerAvailable ? '' : 'none';
+  }, [host, organizerAvailable]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -153,7 +167,7 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
     };
   }, [host, open]);
 
-  if (!features.sidebar) return null;
+  if (!organizerAvailable) return null;
 
   const railOpen = features.rightRail && settings.ui.railOpen;
   const preferredPanelRight = railOpen ? 12 + settings.ui.railWidth + 12 : 68;
@@ -199,18 +213,20 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
             <AnexoMark />
             <span className="ax-sidebar__title">{t('sidebar.title')}</span>
           </div>
-          <button
-            type="button"
-            className="ax-icon-btn"
-            title={t('sidebar.openBoard')}
-            aria-label={t('sidebar.openBoard')}
-            onClick={() => {
-              setOpen(false);
-              openBoard();
-            }}
-          >
-            <LayoutGrid size={15} />
-          </button>
+          {boardAvailable ? (
+            <button
+              type="button"
+              className="ax-icon-btn"
+              title={t('sidebar.openBoard')}
+              aria-label={t('sidebar.openBoard')}
+              onClick={() => {
+                setOpen(false);
+                openBoard();
+              }}
+            >
+              <LayoutGrid size={15} />
+            </button>
+          ) : null}
           <button
             type="button"
             className="ax-icon-btn"

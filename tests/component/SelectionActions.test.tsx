@@ -217,3 +217,57 @@ describe('SelectionActions bookmark button', () => {
     expect(screen.queryByRole('button', { name: 'Remove bookmark' })).toBeNull();
   });
 });
+
+describe('SelectionActions note button', () => {
+  it('hides the Note button when rightRail is disabled even if notes is enabled', () => {
+    const db = createDefaultDb(1000);
+    db.settings.features.selectionActions = true;
+    db.settings.features.rightRail = false;
+    db.settings.features.notes = true;
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    const host = document.createElement('div');
+    host.dataset.messageAuthorRole = 'assistant';
+    host.dataset.messageId = 'message-a';
+    host.textContent = 'selected text';
+    document.body.appendChild(host);
+    vi.spyOn(window, 'getSelection').mockReturnValue(selectionFor(host) as unknown as Selection);
+
+    render(<SelectionActions />);
+    act(() => {
+      document.dispatchEvent(new Event('selectionchange'));
+      vi.advanceTimersByTime(120);
+    });
+
+    expect(screen.getByRole('toolbar')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Note' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('shows the Note button and opens the notes rail tab when both rightRail and notes are enabled', () => {
+    const db = createDefaultDb(1000);
+    db.settings.features.selectionActions = true;
+    db.settings.features.rightRail = true;
+    db.settings.features.notes = true;
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    const host = document.createElement('div');
+    host.dataset.messageAuthorRole = 'assistant';
+    host.dataset.messageId = 'message-a';
+    host.textContent = 'selected text';
+    document.body.appendChild(host);
+    vi.spyOn(window, 'getSelection').mockReturnValue(selectionFor(host) as unknown as Selection);
+
+    render(<SelectionActions />);
+    act(() => {
+      document.dispatchEvent(new Event('selectionchange'));
+      vi.advanceTimersByTime(120);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Note' }));
+    expect(mocks.updateSettings).toHaveBeenCalledWith({
+      ui: { railTab: 'notes', railOpen: true },
+    });
+  });
+});

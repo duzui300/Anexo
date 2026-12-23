@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { addOutsidePointerDownListener, getSurfaceShadowRoot } from '@/app/surface-host';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
-import type { UiSettings } from '@/data/schema';
+import { isRailTabAvailable, type RailTab } from '@/domain/feature-capabilities';
 import { groupConversationTurns } from '@/domain/tool-steps';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { t, type MessageKey } from '@/i18n';
@@ -26,8 +26,6 @@ import { MinimapPanel } from './MinimapPanel';
 import { NotesPanel } from './NotesPanel';
 import { takePendingJump } from './pending-jump';
 import { SideChatPanel } from './SideChatPanel';
-
-type RailTab = UiSettings['railTab'];
 
 const TABS: { id: RailTab; label: MessageKey; icon: LucideIcon }[] = [
   { id: 'minimap', label: 'rail.minimap', icon: Map },
@@ -72,21 +70,15 @@ export function RailApp({ host }: { host: HTMLElement }) {
       active = false;
     };
   }, [detail.data, conversationId]);
-  const availableTabs = TABS.filter((tab) => {
-    if (tab.id === 'minimap') return settings.features.minimap;
-    if (tab.id === 'bookmarks') return settings.features.bookmarks;
-    if (tab.id === 'notes') return settings.features.notes;
-    if (tab.id === 'followups') return settings.features.followUps !== 'off';
-    return true;
-  });
+  const availableTabs = TABS.filter((tab) => isRailTabAvailable(settings.features, tab.id));
   const active = availableTabs.find((tab) => tab.id === railTab) ?? availableTabs[0] ?? null;
   const hasTools = active !== null;
 
   useEffect(() => {
     host.style.width = railOpen ? `${railWidth}px` : '44px';
     host.dataset.open = String(railOpen);
-    host.style.display = settings.features.rightRail && hasTools ? '' : 'none';
-  }, [host, railOpen, railWidth, settings.features.rightRail, hasTools]);
+    host.style.display = hasTools ? '' : 'none';
+  }, [host, railOpen, railWidth, hasTools]);
 
   useEffect(() => {
     if (!railOpen) return;
@@ -104,7 +96,7 @@ export function RailApp({ host }: { host: HTMLElement }) {
     );
   }, [host, railOpen]);
 
-  if (!settings.features.rightRail || !active) return null;
+  if (!active) return null;
 
   const selectTab = (tab: RailTab) => {
     const nextOpen = railTab === tab ? !railOpen : true;

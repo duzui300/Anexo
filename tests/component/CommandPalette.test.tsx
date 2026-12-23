@@ -1,8 +1,12 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { useRef } from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommandPalette } from '@/app/overlay/CommandPalette';
 import { createDefaultDb } from '@/data/defaults';
 import { useDbStore } from '@/stores/db-store';
+import { useUiStore } from '@/stores/ui-store';
+import { useDialogFocus } from '@/ui/use-dialog-focus';
+import { resetUiStore } from '../helpers/test-harness';
 
 vi.mock('@/features/conversations/hooks', () => ({
   conversationItems: () => [],
@@ -41,6 +45,7 @@ vi.mock('wxt/browser', () => ({
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
+  resetUiStore();
   const db = createDefaultDb(1000);
   db.prompts.p1 = {
     id: 'p1',
@@ -48,6 +53,15 @@ beforeEach(() => {
     content: 'Should stay hidden while the prompt library is off.',
     source: 'manual',
     sourceMessageId: null,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  db.folders.f1 = {
+    id: 'f1',
+    name: 'Work folder',
+    color: null,
+    parentId: null,
+    order: 100,
     createdAt: 1,
     updatedAt: 1,
   };
@@ -59,10 +73,98 @@ afterEach(() => {
   cleanup();
 });
 
+function UnderlyingModal({ onClose }: { onClose: () => void }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useDialogFocus(dialogRef, onClose, closeRef);
+  return (
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Underlying modal">
+      <button ref={closeRef} type="button">
+        Underlying Close
+      </button>
+      <button type="button">Underlying Secondary</button>
+    </div>
+  );
+}
+
 describe('CommandPalette feature gating', () => {
   it('hides registered prompts when the prompt library setting is off', () => {
     render(<CommandPalette />);
 
     expect(screen.queryByText('Disabled prompt')).toBeNull();
+  });
+
+  it('hides organizer, board, and all folder entries when features.sidebar is false', () => {
+    const db = useDbStore.getState().db;
+    db.settings.features.sidebar = false;
+    useDbStore.setState({ db: { ...db } });
+
+    render(<CommandPalette />);
+
+    expect(screen.queryByText('Open organizer')).toBeNull();
+    expect(screen.queryByText('Board view')).toBeNull();
+    expect(screen.queryByText('All chats')).toBeNull();
+    expect(screen.queryByText('Unfiled')).toBeNull();
+    expect(screen.queryByText('Work folder')).toBeNull();
+  });
+
+  it('hides all rail tab actions when features.rightRail is false and respects child toggles when true', () => {
+    const db = useDbStore.getState().db;
+    db.settings.features.rightRail = false;
+    useDbStore.setState({ db: { ...db } });
+
+    const { rerender } = render(<CommandPalette />);
+
+    expect(screen.queryByText('Minimap')).toBeNull();
+    expect(screen.queryByText('Bookmarks')).toBeNull();
+    expect(screen.queryByText('Notes')).toBeNull();
+    expect(screen.queryByText('Side Chat')).toBeNull();
+    expect(screen.queryByText('Follow-ups')).toBeNull();
+
+    const nextDb = createDefaultDb(2000);
+    nextDb.settings.features.rightRail = true;
+    nextDb.settings.features.minimap = false;
+    nextDb.settings.features.bookmarks = true;
+    nextDb.settings.features.notes = false;
+    nextDb.settings.features.followUps = 'off';
+    act(() => {
+      useDbStore.setState({ db: nextDb });
+    });
+
+    rerender(<CommandPalette />);
+
+    expect(screen.queryByText('Minimap')).toBeNull();
+    expect(screen.getByText('Bookmarks')).toBeInTheDocument();
+    expect(screen.queryByText('Notes')).toBeNull();
+    expect(screen.getByText('Side Chat')).toBeInTheDocument();
+    expect(screen.queryByText('Follow-ups')).toBeNull();
+  });
+});
+
+describe('CommandPalette stacked modal coordination', () => {
+  it('keeps Tab inside Quick Switch and closes only Quick Switch on Escape over an underlying modal', () => {
+    const onCloseUnderlying = vi.fn();
+    useUiStore.setState({ commandCenterOpen: true, paletteOpen: true });
+
+    const { rerender } = render(
+      <>
+        <UnderlyingModal onClose={onCloseUnderlying} />
+        <CommandPalette />
+      </>,
+    );
+
+    const input = screen.getByRole('combobox');
+    const underlyingClose = screen.getByRole('button', { name: 'Underlying Close' });
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useUiStore.getState().paletteOpen).toBe(false);
+    expect(onCloseUnderlying).not.toHaveBeenCalled();
+
+    rerender(<UnderlyingModal onClose={onCloseUnderlying} />);
+    expect(document.activeElement).toBe(underlyingClose);
   });
 });

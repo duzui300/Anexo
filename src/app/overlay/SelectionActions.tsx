@@ -3,6 +3,7 @@ import { Bookmark, BookmarkCheck, Copy, Sparkles, StickyNote } from 'lucide-reac
 import { findMessageHost, getMessageId, getMessageRole, getTurnIndex } from '@/chatgpt/selectors';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { MessageRole } from '@/data/schema';
+import { isNotesInteractive } from '@/domain/feature-capabilities';
 import { newId } from '@/domain/id';
 import { groupConversationTurns } from '@/domain/tool-steps';
 import { useConversationDetail } from '@/features/conversations/hooks';
@@ -195,8 +196,10 @@ export function SelectionActions() {
     clearSelection();
   };
 
+  const notesInteractive = isNotesInteractive(settings.features);
+
   const addNote = () => {
-    if (!conversationId) return;
+    if (!conversationId || !notesInteractive) return;
     openNoteTarget({
       conversationId,
       conversationTitle: detail.data?.title ?? null,
@@ -235,7 +238,7 @@ export function SelectionActions() {
           {existingBookmarkId ? t('selection.removeBookmark') : t('selection.bookmark')}
         </button>
       ) : null}
-      {settings.features.notes ? (
+      {notesInteractive ? (
         <button type="button" onClick={addNote}>
           <StickyNote size={13} />
           {t('selection.note')}
