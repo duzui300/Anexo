@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  EXPORTED_HTML_CSP,
   conversationFileName,
   conversationToHtml,
   conversationToMarkdown,
@@ -128,6 +129,18 @@ describe('conversation export', () => {
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
   });
+
+  it('includes a restrictive Content-Security-Policy meta tag in HTML export', () => {
+    const html = conversationToHtml(detail);
+    expect(html).toContain(
+      `<meta http-equiv="Content-Security-Policy" content="${EXPORTED_HTML_CSP}">`,
+    );
+    expect(EXPORTED_HTML_CSP).toContain("default-src 'none'");
+    expect(EXPORTED_HTML_CSP).toContain("style-src 'unsafe-inline'");
+    expect(EXPORTED_HTML_CSP).toContain("base-uri 'none'");
+    expect(EXPORTED_HTML_CSP).toContain("form-action 'none'");
+    expect(EXPORTED_HTML_CSP).not.toContain('frame-ancestors');
+  });
 });
 
 describe('PDF print helpers', () => {
@@ -171,6 +184,9 @@ describe('PDF print helpers', () => {
     expect(capturedIframe!.getAttribute('sandbox')).not.toContain('allow-scripts');
     expect(capturedIframe!.getAttribute('aria-hidden')).toBe('true');
     expect(capturedIframe!.srcdoc).toContain('@media print');
+    expect(capturedIframe!.srcdoc).toContain(
+      `<meta http-equiv="Content-Security-Policy" content="${EXPORTED_HTML_CSP}">`,
+    );
     expect(capturedIframe!.srcdoc).toContain('Local-first &lt;notes&gt;');
     expect(focusMock).toHaveBeenCalledTimes(1);
     expect(printMock).toHaveBeenCalledTimes(1);

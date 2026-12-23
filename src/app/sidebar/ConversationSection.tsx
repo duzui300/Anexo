@@ -252,7 +252,7 @@ export function ConversationSection({
     }
   };
 
-  const exportConversation = async (id: string, format: 'md' | 'html') => {
+  const exportConversation = async (id: string, format: 'md' | 'html' | 'pdf') => {
     if (exportingId) return;
     setExportingId(id);
     setMenuId(null);
@@ -260,30 +260,17 @@ export function ConversationSection({
     try {
       const detail = await getConversation(id);
       if (!detail) throw new Error(t('sidebar.exportFailed'));
+      if (format === 'pdf') {
+        const ok = await printConversationAsPdf(detail);
+        if (!ok) throw new Error(t('sidebar.exportFailed'));
+        return;
+      }
       const text = format === 'md' ? conversationToMarkdown(detail) : conversationToHtml(detail);
       downloadText(
         conversationFileName(detail, format),
         text,
         format === 'md' ? 'text/markdown;charset=utf-8' : 'text/html;charset=utf-8',
       );
-    } catch {
-      setExportNotice(t('sidebar.exportFailed'));
-      window.setTimeout(() => setExportNotice(null), 3000);
-    } finally {
-      setExportingId(null);
-    }
-  };
-
-  const exportPdf = async (id: string) => {
-    if (exportingId) return;
-    setExportingId(id);
-    setMenuId(null);
-    setExportNotice(null);
-    try {
-      const detail = await getConversation(id);
-      if (!detail) throw new Error(t('sidebar.exportFailed'));
-      const ok = await printConversationAsPdf(detail);
-      if (!ok) throw new Error(t('sidebar.exportFailed'));
     } catch {
       setExportNotice(t('sidebar.exportFailed'));
       window.setTimeout(() => setExportNotice(null), 3000);
@@ -307,7 +294,7 @@ export function ConversationSection({
     }
   };
 
-  const bulkExport = async () => {
+  const bulkExport = async (format: 'zip' | 'pdf') => {
     if (selectedIds.size === 0 || bulkExporting) return;
     setBulkExporting(true);
     setBulkExportNotice(null);
@@ -316,6 +303,11 @@ export function ConversationSection({
       const details = fetched.filter((detail): detail is ConversationDetail => detail !== null);
       if (details.length === 0) {
         setBulkExportNotice(t('sidebar.bulkExportNone'));
+        return;
+      }
+      if (format === 'pdf') {
+        const ok = await printBulkConversationsAsPdf(details);
+        if (!ok) throw new Error(t('sidebar.exportFailed'));
         return;
       }
       const result = buildConversationZip(details, new Date(), { includePrintableHtml: true });
@@ -325,26 +317,6 @@ export function ConversationSection({
         'application/zip',
       );
       setBulkExportNotice(t('sidebar.bulkExportDone', { count: String(details.length) }));
-    } catch {
-      setBulkExportNotice(t('sidebar.exportFailed'));
-    } finally {
-      setBulkExporting(false);
-    }
-  };
-
-  const bulkPrintPdf = async () => {
-    if (selectedIds.size === 0 || bulkExporting) return;
-    setBulkExporting(true);
-    setBulkExportNotice(null);
-    try {
-      const fetched = await Promise.all([...selectedIds].map((id) => getConversation(id)));
-      const details = fetched.filter((detail): detail is ConversationDetail => detail !== null);
-      if (details.length === 0) {
-        setBulkExportNotice(t('sidebar.bulkExportNone'));
-        return;
-      }
-      const ok = await printBulkConversationsAsPdf(details);
-      if (!ok) throw new Error(t('sidebar.exportFailed'));
     } catch {
       setBulkExportNotice(t('sidebar.exportFailed'));
     } finally {
@@ -593,7 +565,7 @@ export function ConversationSection({
                         <button
                           type="button"
                           disabled={exportingId === conversation.id}
-                          onClick={() => void exportPdf(conversation.id)}
+                          onClick={() => void exportConversation(conversation.id, 'pdf')}
                         >
                           <Download size={12} style={{ verticalAlign: 'middle' }} />
                           {exportingId === conversation.id
@@ -678,7 +650,7 @@ export function ConversationSection({
                   type="button"
                   className="ax-btn ax-btn--primary"
                   disabled={selectedIds.size === 0 || bulkExporting || bulkBusy}
-                  onClick={() => void bulkExport()}
+                  onClick={() => void bulkExport('zip')}
                 >
                   {bulkExporting ? t('sidebar.bulkExporting') : t('sidebar.bulkExport')}
                 </button>
@@ -686,7 +658,7 @@ export function ConversationSection({
                   type="button"
                   className="ax-btn"
                   disabled={selectedIds.size === 0 || bulkExporting || bulkBusy}
-                  onClick={() => void bulkPrintPdf()}
+                  onClick={() => void bulkExport('pdf')}
                 >
                   {bulkExporting ? t('sidebar.bulkExporting') : t('sidebar.exportPdf')}
                 </button>
