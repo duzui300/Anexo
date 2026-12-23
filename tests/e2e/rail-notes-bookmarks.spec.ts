@@ -209,6 +209,63 @@ test('jumps to and deletes a bookmark in the right rail', async ({ openChatGptPa
   await page.close();
 });
 
+test('creates and toggles bookmarks from BookmarksPanel and SelectionActions when minimap is disabled', async ({
+  openChatGptPage,
+  openCommandCenter,
+}) => {
+  const page = await openChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+
+  // Disable Minimap in Command Center while keeping Bookmarks enabled.
+  await openCommandCenter(page);
+  const minimapSwitch = page
+    .locator('#anexo-overlay-host')
+    .getByRole('switch', { name: 'Minimap', exact: true });
+  if ((await minimapSwitch.getAttribute('aria-checked')) === 'true') {
+    await minimapSwitch.click();
+  }
+  await expect(minimapSwitch).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#anexo-overlay-host .ax-command')).toBeHidden();
+
+  // Open Bookmarks tab (now the first whisker tab since Minimap is hidden).
+  await page.locator('#anexo-rail-host .ax-whisker-tab[aria-label="Bookmarks"]').click();
+  const bookmarks = page.locator('#anexo-rail-host .ax-bookmarks');
+  await expect(bookmarks).toBeVisible();
+
+  // Empty state must not instruct the user to use the disabled minimap.
+  await expect(bookmarks.locator('.ax-empty')).not.toContainText(/minimap/i);
+
+  // Turn picker defaults to the latest assistant turn and allows bookmarking directly.
+  const turnSelect = bookmarks.getByRole('combobox', { name: 'Message to bookmark' });
+  await expect(turnSelect).toBeVisible();
+  await expect(turnSelect.locator('option')).toHaveCount(2);
+  await bookmarks.getByRole('button', { name: 'Bookmark message' }).click();
+  await expect(bookmarks.locator('.ax-outline-row')).toHaveCount(1);
+  await expect(bookmarks.getByRole('button', { name: 'Remove bookmark' })).toBeVisible();
+
+  // Highlight text in the already-bookmarked assistant message: toolbar shows Remove bookmark (no duplicate).
+  const assistantParagraph = page
+    .locator('[data-message-id="msg-assistant-1"] .markdown p')
+    .first();
+  await assistantParagraph.selectText();
+  const toolbar = page.locator('#anexo-overlay-host .ax-selection-actions');
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar.getByRole('button', { name: 'Remove bookmark' })).toBeVisible();
+  await toolbar.getByRole('button', { name: 'Remove bookmark' }).click();
+  await expect(toolbar).toBeHidden();
+  await expect(bookmarks.locator('.ax-outline-row')).toHaveCount(0);
+
+  // Highlight text again to add a bookmark directly from SelectionActions.
+  await assistantParagraph.selectText();
+  await expect(toolbar).toBeVisible();
+  await toolbar.getByRole('button', { name: 'Bookmark', exact: true }).click();
+  await expect(toolbar).toBeHidden();
+  await expect(bookmarks.locator('.ax-outline-row')).toHaveCount(1);
+
+  await page.close();
+});
+
 test('adds a prompt and inserts it from the palette', async ({
   openChatGptPage,
   openCommandCenter,

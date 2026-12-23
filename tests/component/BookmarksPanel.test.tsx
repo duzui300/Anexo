@@ -57,6 +57,11 @@ let assignMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   mocks.currentConversationId = 'conv-1';
+  mocks.messages = [
+    { id: 'm1', role: 'user', text: 'First prompt', createTime: null },
+    { id: 'm2', role: 'assistant', text: 'First reply', createTime: null },
+    { id: 'm-sys', role: 'system', text: 'System notice', createTime: null },
+  ];
   mocks.dispatchAndCommit.mockReset().mockResolvedValue(undefined);
   mocks.jumpToMessage.mockReset().mockResolvedValue(true);
   mocks.setPendingJump.mockReset().mockResolvedValue(undefined);
@@ -202,5 +207,150 @@ describe('BookmarksPanel', () => {
     mocks.dispatchAndCommit.mockRejectedValueOnce(new Error('Delete failed'));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('Delete failed')).toBeInTheDocument();
+  });
+
+  it('defaults the turn picker to the latest turn and bookmarks user and assistant turns with minimap off', async () => {
+    seedDbStore((db) => {
+      db.settings.features.minimap = false;
+      db.settings.ui.minimapDepth = 'prompts';
+    });
+
+    render(<BookmarksPanel />);
+
+    // Empty state must not mention minimap when minimap is disabled.
+    const empty = screen.getByText(/No bookmarks in this conversation\./);
+    expect(empty.textContent).not.toMatch(/minimap/i);
+
+    // Turn picker lists both user and assistant turns (independent of minimapDepth) and defaults to latest (#2).
+    const select = screen.getByRole('combobox', {
+      name: 'Message to bookmark',
+    }) as HTMLSelectElement;
+    expect(select.options).toHaveLength(2);
+    expect(select.value).toBe('m2');
+    expect(select.options[0]?.textContent).toBe('#1 · You · First prompt');
+    expect(select.options[1]?.textContent).toBe('#2 · Assistant · First reply');
+
+    // Add bookmark for the default assistant turn.
+    fireEvent.click(screen.getByRole('button', { name: 'Bookmark message' }));
+    await waitFor(() => {
+      expect(mocks.dispatchAndCommit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'bookmark/add',
+          bookmark: expect.objectContaining({
+            conversationId: 'conv-1',
+            messageId: 'm2',
+            messageIndex: 1,
+            role: 'assistant',
+            preview: 'First reply',
+            conversationTitle: 'Active chat',
+          }),
+        }),
+      );
+    });
+
+    // Switch turn picker to user turn #1 and add bookmark.
+    fireEvent.change(select, { target: { value: 'm1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Bookmark message' }));
+    await waitFor(() => {
+      expect(mocks.dispatchAndCommit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          kind: 'bookmark/add',
+          bookmark: expect.objectContaining({
+            conversationId: 'conv-1',
+            messageId: 'm1',
+            messageIndex: 0,
+            role: 'user',
+            preview: 'First prompt',
+          }),
+        }),
+      );
+    });
+  });
+
+  it('removes an existing bookmark instead of duplicating when the selected turn is already bookmarked', async () => {
+    seedDbStore((db) => {
+      db.bookmarks.b2 = makeBookmark({
+        id: 'b2',
+        conversationId: 'conv-1',
+        messageId: 'm2',
+        messageIndex: 1,
+        role: 'assistant',
+        preview: 'First reply',
+      });
+    });
+
+    render(<BookmarksPanel />);
+
+    // Default selected turn (m2) is already bookmarked.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove bookmark' }));
+    await waitFor(() => {
+      expect(mocks.dispatchAndCommit).toHaveBeenCalledWith({
+        kind: 'bookmark/remove',
+        id: 'b2',
+      });
+    });
+  });
+
+  it('deduplicates bookmarks saved by index fallback when messageId is null', async () => {
+    seedDbStore((db) => {
+      db.bookmarks.bIndex = makeBookmark({
+        id: 'bIndex',
+        conversationId: 'conv-1',
+        messageId: null,
+        messageIndex: 1,
+        role: 'assistant',
+        preview: 'First reply',
+      });
+    });
+
+    render(<BookmarksPanel />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove bookmark' }));
+    await waitFor(() => {
+      expect(mocks.dispatchAndCommit).toHaveBeenCalledWith({
+        kind: 'bookmark/remove',
+        id: 'bIndex',
+      });
+    });
+  });
+
+  it('hides the bookmark creator when no conversation is open or there are zero turns', () => {
+    mocks.currentConversationId = null;
+    const { rerender } = render(<BookmarksPanel />);
+
+    expect(screen.queryByRole('combobox', { name: 'Message to bookmark' })).toBeNull();
+    expect(
+      screen.getByText('Open a chat with messages to add a bookmark. Stored on this device only.'),
+    ).toBeInTheDocument();
+
+    mocks.currentConversationId = 'conv-empty';
+    mocks.messages = [];
+    rerender(<BookmarksPanel />);
+
+    expect(screen.queryByRole('combobox', { name: 'Message to bookmark' })).toBeNull();
+    expect(
+      screen.getByText('Open a chat with messages to add a bookmark. Stored on this device only.'),
+    ).toBeInTheDocument();
+  });
+
+  it('truncates preview and surfaces errors when bookmark creation fails', async () => {
+    mocks.messages = [{ id: 'm-long', role: 'assistant', text: 'x'.repeat(700), createTime: null }];
+    render(<BookmarksPanel />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bookmark message' }));
+    await waitFor(() => {
+      expect(mocks.dispatchAndCommit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'bookmark/add',
+          bookmark: expect.objectContaining({
+            preview: 'x'.repeat(500),
+          }),
+        }),
+      );
+    });
+
+    mocks.dispatchAndCommit.mockRejectedValueOnce(new Error('Save failed'));
+    fireEvent.click(screen.getByRole('button', { name: 'Bookmark message' }));
+    expect(await screen.findByText('Save failed')).toBeInTheDocument();
   });
 });
