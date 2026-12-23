@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { jumpToMessage, type JumpTarget } from '@/app/rail/jump';
+import { appendTranscriptTurn, createTranscriptScroller } from '../helpers/test-harness';
 
 function createScroller(options?: {
   overflowY?: string;
@@ -8,20 +9,7 @@ function createScroller(options?: {
   scrollTop?: number;
   className?: string;
 }): HTMLDivElement {
-  const scroller = document.createElement('div');
-  scroller.className = options?.className ?? 'thread-scroll-container';
-  scroller.style.overflowY = options?.overflowY ?? 'auto';
-  Object.defineProperty(scroller, 'clientHeight', {
-    value: options?.clientHeight ?? 600,
-    configurable: true,
-  });
-  Object.defineProperty(scroller, 'scrollHeight', {
-    value: options?.scrollHeight ?? 2400,
-    configurable: true,
-  });
-  scroller.scrollTop = options?.scrollTop ?? 0;
-  document.body.appendChild(scroller);
-  return scroller;
+  return createTranscriptScroller(options);
 }
 
 describe('jumpToMessage', () => {
@@ -425,6 +413,107 @@ describe('jumpToMessage', () => {
       expect(await pending).toBe(true);
       expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
       expect(scrollIntoViewMock.mock.instances[0]).toBe(lateMsg);
+    });
+
+    it('matches long previews (>240 chars) via multi-slice needles and scrolls range inside scroller', async () => {
+      vi.useFakeTimers();
+      const scroller = createScroller({ clientHeight: 500, scrollHeight: 3000, scrollTop: 100 });
+      Object.defineProperty(scroller, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({
+          top: 50,
+          bottom: 550,
+          height: 500,
+          left: 0,
+          right: 600,
+          width: 600,
+          x: 0,
+          y: 50,
+          toJSON: () => ({}),
+        }),
+      });
+
+      const prefix = 'Introductory context for range match '.repeat(5);
+      const uniqueTail =
+        'Unique tail segment for long preview range scrolling verification '.repeat(5);
+      const { messageEl } = appendTranscriptTurn(scroller, {
+        turnKey: 'long-turn',
+        selectionMessageId: 'msg-long',
+        html: `<p>${prefix} ${uniqueTail}</p>`,
+      });
+      const paragraph = messageEl.querySelector('p')!;
+
+      Range.prototype.getBoundingClientRect = vi.fn(
+        () =>
+          ({
+            top: 420,
+            left: 0,
+            right: 400,
+            bottom: 460,
+            width: 400,
+            height: 40,
+            x: 0,
+            y: 420,
+            toJSON: () => ({}),
+          }) as DOMRect,
+      );
+
+      // Preview > 240 chars exercises multi-slice needlesFor() and findRange() scroller.scrollTo().
+      const result = await jumpToMessage({
+        index: 0,
+        total: 1,
+        role: 'assistant',
+        preview: `${prefix} ${uniqueTail}`,
+      });
+
+      expect(result).toBe(true);
+      expect(scroller.scrollTo).toHaveBeenCalledWith({
+        top: 330,
+        behavior: 'smooth',
+      });
+      expect(paragraph.style.outline).toBe('2px solid #8b9d77');
+
+      // Overlapping flash preserves the original outline after the second timer finishes
+      vi.advanceTimersByTime(800);
+      await jumpToMessage({ messageId: 'msg-long', index: 0, total: 1 });
+      vi.advanceTimersByTime(1_600);
+      expect(paragraph.style.outline).toBe('');
+      expect(messageEl.style.outline).toBe('');
+    });
+
+    it('scrolls the matched text block into view when range has height and no scroller exists', async () => {
+      appendTranscriptTurn(document.body, {
+        turnKey: 'block-turn',
+        selectionMessageId: 'msg-block',
+        html: '<p>Exact paragraph snippet that should be scrolled directly into view</p>',
+      });
+      const paragraph = document.querySelector<HTMLElement>('p')!;
+      Range.prototype.getBoundingClientRect = vi.fn(
+        () =>
+          ({
+            top: 200,
+            left: 0,
+            right: 300,
+            bottom: 224,
+            width: 300,
+            height: 24,
+            x: 0,
+            y: 200,
+            toJSON: () => ({}),
+          }) as DOMRect,
+      );
+
+      const result = await jumpToMessage({
+        index: 0,
+        total: 1,
+        role: 'assistant',
+        preview: 'Exact paragraph snippet that should be scrolled directly into view',
+      });
+
+      expect(result).toBe(true);
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(paragraph);
+      expect(paragraph.style.outline).toBe('2px solid #8b9d77');
     });
   });
 });
