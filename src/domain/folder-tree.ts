@@ -119,47 +119,6 @@ export function nextFolderOrder(folders: Record<string, Folder>, parentId: strin
   return max + 100;
 }
 
-/**
- * Order value for dropping a folder before or after a sibling. Uses midpoints so an
- * insert does not require rewriting the other orders. Returns null when the gap no
- * longer has a representable midpoint.
- */
-export function siblingOrder(
-  folders: Record<string, Folder>,
-  targetId: string,
-  position: 'before' | 'after',
-): number | null {
-  const target = folders[targetId];
-  if (!target) return null;
-
-  const siblings = Object.values(folders)
-    .filter((folder) => folder.parentId === target.parentId)
-    .sort(sortFolders);
-  const index = siblings.findIndex((folder) => folder.id === targetId);
-
-  if (position === 'before') {
-    const previous = siblings[index - 1];
-    if (previous) {
-      const midpoint = (previous.order + target.order) / 2;
-      return Number.isFinite(midpoint) && midpoint > previous.order && midpoint < target.order
-        ? midpoint
-        : null;
-    }
-    const order = target.order - 100;
-    return Number.isFinite(order) && order < target.order ? order : null;
-  }
-
-  const next = siblings[index + 1];
-  if (next) {
-    const midpoint = (target.order + next.order) / 2;
-    return Number.isFinite(midpoint) && midpoint > target.order && midpoint < next.order
-      ? midpoint
-      : null;
-  }
-  const order = target.order + 100;
-  return Number.isFinite(order) && order > target.order ? order : null;
-}
-
 export interface SiblingDropPlan {
   order: number;
   siblingUpdates: { id: string; order: number }[];

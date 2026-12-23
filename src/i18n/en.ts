@@ -205,7 +205,6 @@ export const en = {
   'settings.general': 'General',
   'settings.library': 'Library',
   'settings.about': 'About',
-  'settings.privacy': 'Privacy',
   'settings.groupWorkspace': 'Workspace',
   'settings.groupTools': 'Conversation tools',
   'settings.groupAppearance': 'Appearance & language',
@@ -546,7 +545,6 @@ export const en = {
   'dataTransfer.backupInvalid': 'Unreadable backup',
   'dataTransfer.backupCounts':
     '{folders} folders · {bookmarks} bookmarks · {notes} notes · {prompts} prompts',
-  'dataTransfer.restored': 'Backup restored.',
 } as const;
 
 export type MessageKey = keyof typeof en;
