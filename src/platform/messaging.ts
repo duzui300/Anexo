@@ -4,6 +4,8 @@ import type { RuntimeRequest, RuntimeResult, SenderInfo } from '@/types/messages
 const REQUEST_TYPES = new Set<RuntimeRequest['type']>([
   'db:snapshot',
   'db:command',
+  'db:backups:list',
+  'db:backups:restore',
   'ui:openCommandCenter',
   'ui:openOptions',
   'ai:test',

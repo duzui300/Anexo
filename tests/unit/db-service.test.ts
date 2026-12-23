@@ -77,7 +77,14 @@ vi.mock('@/platform/logger', () => ({
   },
 }));
 
-import { dispatchCommand, getDb, initDb, resetDbCache } from '@/data/db-service';
+import {
+  dispatchCommand,
+  getDb,
+  initDb,
+  listBackups,
+  resetDbCache,
+  restoreBackup,
+} from '@/data/db-service';
 
 function makeFolder(id: string, name: string, now = 1_700_000_000_000): Folder {
   return {
@@ -375,18 +382,124 @@ describe('db-service replace and reset commands', () => {
     expect(mocks.clearApiKey).toHaveBeenCalledTimes(1);
   });
 
-  it('still resolves db/reset and logs an error if clearApiKey rejects', async () => {
+  it('propagates clearApiKey errors from db/reset', async () => {
     await initDb();
     mocks.clearApiKey.mockRejectedValueOnce(new Error('IndexedDB unavailable'));
 
-    const afterReset = await dispatchCommand({ kind: 'db/reset' });
-
-    expect(afterReset.revision).toBe(1);
+    await expect(dispatchCommand({ kind: 'db/reset' })).rejects.toThrow(/IndexedDB unavailable/);
     expect(mocks.clearApiKey).toHaveBeenCalledTimes(1);
-    expect(mocks.logError).toHaveBeenCalledWith(
-      'Failed to clear API key during db/reset',
-      expect.any(Error),
-    );
+  });
+
+  it('backs up current DB before applying db/merge without calling clearApiKey', async () => {
+    const nowSpy = vi.spyOn(Date, 'now');
+    nowSpy.mockReturnValue(1_700_000_001_000);
+    await initDb();
+    const beforeMerge = await dispatchCommand({
+      kind: 'folder/create',
+      folder: makeFolder('f-local', 'Local Folder', 1_700_000_001_000),
+    });
+
+    const incoming = createDefaultDb(1_700_000_002_000);
+    incoming.folders['f-incoming'] = makeFolder('f-incoming', 'Incoming Folder', 1_700_000_002_000);
+    nowSpy.mockReturnValue(1_700_000_005_000);
+
+    const afterMerge = await dispatchCommand({ kind: 'db/merge', db: incoming });
+
+    expect(afterMerge.revision).toBe(beforeMerge.revision + 1);
+    expect(Object.keys(afterMerge.folders).sort()).toEqual(['f-incoming', 'f-local']);
+    expect(storage.store.get(`${BACKUP_PREFIX}1700000005000`)).toEqual(beforeMerge);
+    expect(mocks.clearApiKey).not.toHaveBeenCalled();
+  });
+
+  it('lists automatic backups newest-first with counts and flags invalid backups', async () => {
+    const db1 = createDefaultDb(1_700_000_001_000);
+    db1.folders.f1 = makeFolder('f1', 'One');
+    const db2 = createDefaultDb(1_700_000_002_000);
+    db2.folders.f1 = makeFolder('f1', 'One');
+    db2.folders.f2 = makeFolder('f2', 'Two');
+
+    storage.store.set(`${BACKUP_PREFIX}1700000001000`, db1);
+    storage.store.set(`${BACKUP_PREFIX}1700000003000`, db2);
+    storage.store.set(`${BACKUP_PREFIX}1700000002000`, 'corrupted-backup');
+    storage.store.set('anexo:unrelated', { ignored: true });
+
+    const backups = await listBackups();
+
+    expect(backups).toEqual([
+      {
+        key: `${BACKUP_PREFIX}1700000003000`,
+        timestamp: 1_700_000_003_000,
+        folders: 2,
+        bookmarks: 0,
+        notes: 0,
+        prompts: 0,
+        valid: true,
+      },
+      {
+        key: `${BACKUP_PREFIX}1700000002000`,
+        timestamp: 1_700_000_002_000,
+        folders: 0,
+        bookmarks: 0,
+        notes: 0,
+        prompts: 0,
+        valid: false,
+      },
+      {
+        key: `${BACKUP_PREFIX}1700000001000`,
+        timestamp: 1_700_000_001_000,
+        folders: 1,
+        bookmarks: 0,
+        notes: 0,
+        prompts: 0,
+        valid: true,
+      },
+    ]);
+  });
+
+  it('restores a backup while backing up current DB and preserving local settings.ai', async () => {
+    const nowSpy = vi.spyOn(Date, 'now');
+    nowSpy.mockReturnValue(1_700_000_001_000);
+    await initDb();
+    await dispatchCommand({
+      kind: 'settings/patch',
+      patch: {
+        ai: {
+          enabled: true,
+          baseUrl: 'https://local.example/v1',
+          model: 'gpt-5',
+          keyHint: '5678',
+        },
+      },
+    });
+    const current = await dispatchCommand({
+      kind: 'folder/create',
+      folder: makeFolder('f-current', 'Current', 1_700_000_001_000),
+    });
+
+    const snapshot = createDefaultDb(1_700_000_000_500);
+    snapshot.folders['f-restored'] = makeFolder('f-restored', 'Restored', 1_700_000_000_500);
+    snapshot.settings.theme = 'dark';
+    snapshot.settings.ai.enabled = false;
+    snapshot.settings.ai.baseUrl = 'https://old.example/v1';
+    const backupKey = `${BACKUP_PREFIX}1700000000500`;
+    storage.store.set(backupKey, snapshot);
+
+    nowSpy.mockReturnValue(1_700_000_010_000);
+    const restored = await restoreBackup(backupKey);
+
+    expect(restored.revision).toBe(current.revision + 1);
+    expect(restored.updatedAt).toBe(1_700_000_010_000);
+    expect(restored.folders['f-restored']?.name).toBe('Restored');
+    expect(restored.folders['f-current']).toBeUndefined();
+    expect(restored.settings.theme).toBe('dark');
+    expect(restored.settings.ai).toEqual(current.settings.ai);
+    expect(storage.store.get(`${BACKUP_PREFIX}1700000010000`)).toEqual(current);
+  });
+
+  it('rejects invalid or missing keys in restoreBackup without overwriting current DB', async () => {
+    await initDb();
+    await expect(restoreBackup('anexo:db')).rejects.toThrow(/Invalid backup key/);
+    await expect(restoreBackup(`${BACKUP_PREFIX}9999`)).rejects.toThrow(/Backup not found/);
   });
 
   it('removes legacy anexo:sessionAiHistory during initDb and db/reset', async () => {

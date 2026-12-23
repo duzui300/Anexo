@@ -4,9 +4,18 @@ import { Download, KeyRound, Trash2, Upload } from 'lucide-react';
 import { browser } from 'wxt/browser';
 import type { ConnectionTestResult } from '@/ai/client';
 import { isLocalProvider, permissionPattern } from '@/ai/config';
+import type { BackupSummary } from '@/data/db-service';
 import { downloadText, exportFileName, parseDbFile, serializeDb } from '@/data/import-export';
-import { dispatchDbCommand, fetchDbSnapshot, watchDb } from '@/data/repository';
+import {
+  dispatchDbCommand,
+  fetchBackups,
+  fetchDbSnapshot,
+  restoreDbBackup,
+  watchDb,
+} from '@/data/repository';
 import type { AnexoDb, AiPreset, AiSettings, ReasoningEffort } from '@/data/schema';
+import { BackupList } from '@/features/data/BackupList';
+import { ImportPreviewDialog, type ImportDecision } from '@/features/data/ImportPreviewDialog';
 import { setLocale, t, type MessageKey } from '@/i18n';
 import { request } from '@/platform/messaging';
 import { apiKeyHint, clearApiKey, getApiKey, saveApiKey } from '@/platform/secrets';
@@ -57,6 +66,21 @@ function getVersion(): string {
   }
 }
 
+function toAiForm(ai: AiSettings): AiForm {
+  return {
+    preset: ai.preset,
+    baseUrl: ai.baseUrl,
+    model: ai.model,
+    utilityModel: ai.utilityModel,
+    reasoningEffort: ai.reasoningEffort,
+    thinkingBudget: ai.thinkingBudget,
+    temperature: ai.temperature,
+    maxOutputTokens: ai.maxOutputTokens,
+    stream: ai.stream,
+    keyStorage: ai.keyStorage,
+  };
+}
+
 function Options() {
   const [db, setDb] = useState<AnexoDb | null>(null);
   const [form, setForm] = useState<AiForm | null>(null);
@@ -68,7 +92,20 @@ function Options() {
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
+  const [pendingImport, setPendingImport] = useState<{ fileName: string; db: AnexoDb } | null>(
+    null,
+  );
+  const [backups, setBackups] = useState<BackupSummary[]>([]);
+  const [restoringKey, setRestoringKey] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
+
+  const refreshBackups = async () => {
+    try {
+      setBackups(await fetchBackups());
+    } catch {
+      // Non-fatal: keep existing list if background is momentarily unavailable.
+    }
+  };
 
   useEffect(() => {
     let live = true;
@@ -79,23 +116,17 @@ function Options() {
       stopTheme();
       stopTheme = watchPageTheme(next.settings.theme);
     });
+    void fetchBackups()
+      .then((list) => {
+        if (live) setBackups(list);
+      })
+      .catch(() => {});
     void fetchDbSnapshot()
       .then(async (value) => {
         if (!live) return;
         setLocale(value.settings.locale);
         setDb(value);
-        setForm({
-          preset: value.settings.ai.preset,
-          baseUrl: value.settings.ai.baseUrl,
-          model: value.settings.ai.model,
-          utilityModel: value.settings.ai.utilityModel,
-          reasoningEffort: value.settings.ai.reasoningEffort,
-          thinkingBudget: value.settings.ai.thinkingBudget,
-          temperature: value.settings.ai.temperature,
-          maxOutputTokens: value.settings.ai.maxOutputTokens,
-          stream: value.settings.ai.stream,
-          keyStorage: value.settings.ai.keyStorage,
-        });
+        setForm(toAiForm(value.settings.ai));
         stopTheme();
         stopTheme = watchPageTheme(value.settings.theme);
         const key = await getApiKey(value.settings.ai.keyStorage);
@@ -237,32 +268,57 @@ function Options() {
     if (db) downloadText(exportFileName(), serializeDb(db));
   };
 
+  const syncDbState = async (next: AnexoDb) => {
+    setDb(next);
+    setForm(toAiForm(next.settings.ai));
+    const key = await getApiKey(next.settings.ai.keyStorage);
+    setHasKey(Boolean(key));
+    await refreshBackups();
+  };
+
   const onImport = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
     try {
       setError(null);
       const imported = parseDbFile(await file.text());
-      const next = await dispatchDbCommand({ kind: 'db/replace', db: imported });
-      setDb(next);
-      setForm({
-        preset: next.settings.ai.preset,
-        baseUrl: next.settings.ai.baseUrl,
-        model: next.settings.ai.model,
-        utilityModel: next.settings.ai.utilityModel,
-        reasoningEffort: next.settings.ai.reasoningEffort,
-        thinkingBudget: next.settings.ai.thinkingBudget,
-        temperature: next.settings.ai.temperature,
-        maxOutputTokens: next.settings.ai.maxOutputTokens,
-        stream: next.settings.ai.stream,
-        keyStorage: next.settings.ai.keyStorage,
-      });
-      const key = await getApiKey(next.settings.ai.keyStorage);
-      setHasKey(Boolean(key));
+      setPendingImport({ fileName: file.name, db: imported });
     } catch (importError) {
       setError(importError instanceof Error ? importError.message : String(importError));
     } finally {
       event.target.value = '';
+    }
+  };
+
+  const onConfirmImport = async (decision: ImportDecision) => {
+    if (!pendingImport) return;
+    try {
+      setError(null);
+      const next =
+        decision.mode === 'merge'
+          ? await dispatchDbCommand({
+              kind: 'db/merge',
+              db: pendingImport.db,
+              options: decision.options,
+            })
+          : await dispatchDbCommand({ kind: 'db/replace', db: pendingImport.db });
+      await syncDbState(next);
+      setPendingImport(null);
+    } catch (importError) {
+      setError(importError instanceof Error ? importError.message : String(importError));
+    }
+  };
+
+  const onRestoreBackup = async (key: string) => {
+    setRestoringKey(key);
+    try {
+      setError(null);
+      const next = await restoreDbBackup(key);
+      await syncDbState(next);
+    } catch (restoreError) {
+      setError(restoreError instanceof Error ? restoreError.message : String(restoreError));
+    } finally {
+      setRestoringKey(null);
     }
   };
 
@@ -277,21 +333,11 @@ function Options() {
       setTestError(null);
       const next = await dispatchDbCommand({ kind: 'db/reset' });
       setDb(next);
-      setForm({
-        preset: next.settings.ai.preset,
-        baseUrl: next.settings.ai.baseUrl,
-        model: next.settings.ai.model,
-        utilityModel: next.settings.ai.utilityModel,
-        reasoningEffort: next.settings.ai.reasoningEffort,
-        thinkingBudget: next.settings.ai.thinkingBudget,
-        temperature: next.settings.ai.temperature,
-        maxOutputTokens: next.settings.ai.maxOutputTokens,
-        stream: next.settings.ai.stream,
-        keyStorage: next.settings.ai.keyStorage,
-      });
+      setForm(toAiForm(next.settings.ai));
       setHasKey(false);
       setKeyInput('');
       setConfirmReset(false);
+      await refreshBackups();
     } catch (resetError) {
       setError(resetError instanceof Error ? resetError.message : String(resetError));
     }
@@ -601,6 +647,7 @@ function Options() {
                 </button>
               )}
             </div>
+            <BackupList backups={backups} restoringKey={restoringKey} onRestore={onRestoreBackup} />
           </section>
 
           <section id="ax-options-about" className="ax-card ax-options__card">
@@ -617,6 +664,16 @@ function Options() {
           </section>
         </div>
       </div>
+
+      {pendingImport && db ? (
+        <ImportPreviewDialog
+          currentDb={db}
+          incomingDb={pendingImport.db}
+          fileName={pendingImport.fileName}
+          onConfirm={onConfirmImport}
+          onCancel={() => setPendingImport(null)}
+        />
+      ) : null}
     </main>
   );
 }

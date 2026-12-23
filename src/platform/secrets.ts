@@ -84,12 +84,12 @@ export async function saveApiKey(key: string, storage: KeyStorage): Promise<void
   if (storage === 'session') {
     await browser.storage.session.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
     await browser.storage.session.set({ [SESSION_SECRET_KEY]: trimmed });
-    await deleteDeviceKey().catch(() => {});
+    await deleteDeviceKey();
     return;
   }
 
   await writeDeviceKey(trimmed);
-  await browser.storage.session.remove(SESSION_SECRET_KEY).catch(() => {});
+  await browser.storage.session.remove(SESSION_SECRET_KEY);
 }
 
 export async function getApiKey(storage: KeyStorage): Promise<string | null> {
@@ -110,8 +110,19 @@ export async function hasApiKey(storage: KeyStorage): Promise<boolean> {
 }
 
 export async function clearApiKey(): Promise<void> {
-  await deleteDeviceKey().catch(() => {});
-  await browser.storage.session.remove(SESSION_SECRET_KEY).catch(() => {});
+  const results = await Promise.allSettled([
+    deleteDeviceKey(),
+    browser.storage.session.remove(SESSION_SECRET_KEY),
+  ]);
+  const failures = results.filter(
+    (result): result is PromiseRejectedResult => result.status === 'rejected',
+  );
+  if (failures.length > 0) {
+    const messages = failures.map((failure) =>
+      failure.reason instanceof Error ? failure.reason.message : String(failure.reason),
+    );
+    throw new Error(`Failed to clear API key: ${messages.join('; ')}`);
+  }
 }
 
 export function apiKeyHint(key: string): string {

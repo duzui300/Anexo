@@ -79,10 +79,24 @@ export async function getDb(): Promise<AnexoDb> {
   return initDb();
 }
 
+export interface BackupSummary {
+  key: string;
+  timestamp: number;
+  folders: number;
+  bookmarks: number;
+  notes: number;
+  prompts: number;
+  valid: boolean;
+}
+
 export async function dispatchCommand(command: DbCommand): Promise<AnexoDb> {
   return enqueue(async () => {
     const current = cached ?? (await readStored()).db;
-    if (command.kind === 'db/replace' || command.kind === 'db/reset') {
+    if (
+      command.kind === 'db/merge' ||
+      command.kind === 'db/replace' ||
+      command.kind === 'db/reset'
+    ) {
       await backupRaw(current);
     }
     const next = applyCommand(current, command);
@@ -93,10 +107,88 @@ export async function dispatchCommand(command: DbCommand): Promise<AnexoDb> {
     cached = validated;
     if (command.kind === 'db/reset') {
       await removeLegacySessionAiHistory();
-      await clearApiKey().catch((error) => {
-        log.error('Failed to clear API key during db/reset', error);
-      });
+      await clearApiKey();
     }
+    return validated;
+  });
+}
+
+export async function listBackups(): Promise<BackupSummary[]> {
+  return enqueue(async () => {
+    const all = await browser.storage.local.get(null);
+    const summaries: BackupSummary[] = [];
+
+    for (const [key, raw] of Object.entries(all)) {
+      if (!key.startsWith(BACKUP_PREFIX)) continue;
+      const rawTimestamp = Number(key.slice(BACKUP_PREFIX.length));
+      const timestamp = Number.isFinite(rawTimestamp) && rawTimestamp >= 0 ? rawTimestamp : 0;
+
+      try {
+        const parsed = normalizeDb(raw);
+        if (!parsed) {
+          summaries.push({
+            key,
+            timestamp,
+            folders: 0,
+            bookmarks: 0,
+            notes: 0,
+            prompts: 0,
+            valid: false,
+          });
+          continue;
+        }
+        summaries.push({
+          key,
+          timestamp,
+          folders: Object.keys(parsed.folders).length,
+          bookmarks: Object.keys(parsed.bookmarks).length,
+          notes: Object.keys(parsed.notes).length,
+          prompts: Object.keys(parsed.prompts).length,
+          valid: true,
+        });
+      } catch {
+        summaries.push({
+          key,
+          timestamp,
+          folders: 0,
+          bookmarks: 0,
+          notes: 0,
+          prompts: 0,
+          valid: false,
+        });
+      }
+    }
+
+    return summaries.sort((a, b) => b.timestamp - a.timestamp || b.key.localeCompare(a.key));
+  });
+}
+
+export async function restoreBackup(key: string): Promise<AnexoDb> {
+  return enqueue(async () => {
+    if (!key.startsWith(BACKUP_PREFIX)) {
+      throw new Error('Invalid backup key');
+    }
+
+    const stored = await browser.storage.local.get(key);
+    const raw = stored[key];
+    if (raw === undefined) {
+      throw new Error('Backup not found');
+    }
+
+    const restored = normalizeDb(raw);
+    if (!restored) {
+      throw new Error('Backup contains no Anexo data');
+    }
+
+    const current = cached ?? (await readStored()).db;
+    await backupRaw(current);
+
+    restored.settings.ai = structuredClone(current.settings.ai);
+    restored.revision = current.revision + 1;
+    restored.updatedAt = Date.now();
+    const validated = DbSchema.parse(restored);
+    await browser.storage.local.set({ [DB_KEY]: validated });
+    cached = validated;
     return validated;
   });
 }

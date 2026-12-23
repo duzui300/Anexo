@@ -20,6 +20,8 @@ const { EXTENSION_ID, EXTENSION_ORIGIN, mocks } = vi.hoisted(() => {
       initDb: vi.fn(),
       getDb: vi.fn(),
       dispatchCommand: vi.fn(),
+      listBackups: vi.fn(),
+      restoreBackup: vi.fn(),
       registerAiPort: vi.fn(),
       testAiConnection: vi.fn(),
       openOptionsPage: vi.fn(),
@@ -59,6 +61,8 @@ vi.mock('@/data/db-service', () => ({
   initDb: (...args: unknown[]) => mocks.initDb(...args),
   getDb: (...args: unknown[]) => mocks.getDb(...args),
   dispatchCommand: (...args: unknown[]) => mocks.dispatchCommand(...args),
+  listBackups: (...args: unknown[]) => mocks.listBackups(...args),
+  restoreBackup: (...args: unknown[]) => mocks.restoreBackup(...args),
 }));
 
 vi.mock('@/ai/background', () => ({
@@ -100,6 +104,8 @@ beforeEach(() => {
   mocks.initDb.mockReset();
   mocks.getDb.mockReset();
   mocks.dispatchCommand.mockReset();
+  mocks.listBackups.mockReset();
+  mocks.restoreBackup.mockReset();
   mocks.registerAiPort.mockReset();
   mocks.testAiConnection.mockReset();
   mocks.openOptionsPage.mockReset();
@@ -115,6 +121,8 @@ beforeEach(() => {
     ...db,
     lastCommand: command,
   }));
+  mocks.listBackups.mockResolvedValue([]);
+  mocks.restoreBackup.mockResolvedValue(db);
   mocks.testAiConnection.mockResolvedValue({ ok: true, latencyMs: 42 });
 
   background.main();
@@ -415,5 +423,31 @@ describe('background sender privilege enforcement', () => {
     const result = await sendRuntimeMessage({ type: 'db:command', command }, extensionSender);
     expect(result.ok).toBe(true);
     expect(mocks.dispatchCommand).toHaveBeenCalledWith(command);
+  });
+
+  it('routes db:backups:list and db:backups:restore from trusted senders', async () => {
+    const sampleBackups = [
+      {
+        key: 'anexo:backup:1700000000000',
+        timestamp: 1_700_000_000_000,
+        folders: 1,
+        bookmarks: 2,
+        notes: 0,
+        prompts: 1,
+        valid: true,
+      },
+    ];
+    mocks.listBackups.mockResolvedValueOnce(sampleBackups);
+
+    const listResult = await sendRuntimeMessage({ type: 'db:backups:list' }, contentScriptSender);
+    expect(listResult).toEqual({ ok: true, data: sampleBackups });
+    expect(mocks.listBackups).toHaveBeenCalledTimes(1);
+
+    const restoreResult = await sendRuntimeMessage(
+      { type: 'db:backups:restore', key: 'anexo:backup:1700000000000' },
+      extensionSender,
+    );
+    expect(restoreResult.ok).toBe(true);
+    expect(mocks.restoreBackup).toHaveBeenCalledWith('anexo:backup:1700000000000');
   });
 });

@@ -206,10 +206,77 @@ describe('batch command', () => {
     expect(db.folders['f-ai']).toBeUndefined();
   });
 
-  it('rejects nested batch or full-db reset commands', () => {
+  it('rejects nested batch or full-db reset/merge commands', () => {
     const db = createDefaultDb(1000);
     expect(() => applyCommand(db, { kind: 'batch', commands: [{ kind: 'db/reset' }] })).toThrow(
       /Unsupported command inside batch/,
     );
+    expect(() =>
+      applyCommand(db, { kind: 'batch', commands: [{ kind: 'db/merge', db: createDefaultDb() }] }),
+    ).toThrow(/Unsupported command inside batch/);
+  });
+});
+
+describe('db/replace, db/merge, and db/reset commands', () => {
+  it('preserves local settings.ai on db/replace while replacing other data', () => {
+    const current = createDefaultDb(1000);
+    current.folders.localOnly = folder('localOnly');
+    current.settings.ai.enabled = true;
+    current.settings.ai.baseUrl = 'https://local.example/v1';
+    current.settings.ai.model = 'gpt-5';
+    current.settings.ai.keyHint = '4242';
+    current.settings.ai.consentAt = 1_700_000_000_000;
+
+    const incoming = createDefaultDb(2000);
+    incoming.folders.imported = folder('imported');
+    incoming.settings.theme = 'dark';
+    incoming.settings.ai.enabled = false;
+    incoming.settings.ai.baseUrl = 'https://attacker.example/v1';
+    incoming.settings.ai.model = 'evil';
+    incoming.settings.ai.keyHint = '0000';
+
+    const next = applyCommand(current, { kind: 'db/replace', db: incoming });
+
+    expect(next.folders.localOnly).toBeUndefined();
+    expect(next.folders.imported).toBeDefined();
+    expect(next.settings.theme).toBe('dark');
+    expect(next.settings.ai).toEqual(current.settings.ai);
+    expect(next.settings.ai).not.toBe(current.settings.ai);
+  });
+
+  it('clears settings.ai on db/reset', () => {
+    const current = createDefaultDb(1000);
+    current.settings.ai.enabled = true;
+    current.settings.ai.baseUrl = 'https://local.example/v1';
+    current.settings.ai.keyHint = '4242';
+
+    const next = applyCommand(current, { kind: 'db/reset' });
+
+    expect(next.settings.ai.enabled).toBe(false);
+    expect(next.settings.ai.keyHint).toBeNull();
+  });
+
+  it('merges databases via db/merge respecting conflict strategy and AI isolation', () => {
+    const current = createDefaultDb(1000);
+    current.folders.a = folder('a');
+    current.settings.ai.enabled = true;
+    current.settings.ai.baseUrl = 'https://local.example/v1';
+
+    const incoming = createDefaultDb(2000);
+    incoming.folders.a = { ...folder('a'), name: 'Incoming A', updatedAt: 2000 };
+    incoming.folders.b = folder('b');
+    incoming.settings.theme = 'dark';
+    incoming.settings.ai.baseUrl = 'https://evil.example/v1';
+
+    const next = applyCommand(current, {
+      kind: 'db/merge',
+      db: incoming,
+      options: { strategy: 'prefer-incoming', mergeSettings: true },
+    });
+
+    expect(next.folders.a?.name).toBe('Incoming A');
+    expect(next.folders.b?.name).toBe('b');
+    expect(next.settings.theme).toBe('dark');
+    expect(next.settings.ai).toEqual(current.settings.ai);
   });
 });
