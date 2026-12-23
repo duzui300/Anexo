@@ -6,6 +6,7 @@ import { t } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
+import { addOutsidePointerDownListener, getSurfaceShadowRoot } from '@/app/surface-host';
 import { AnexoMark } from '@/ui/AnexoMark';
 import { SidebarBody } from './SidebarBody';
 import { takePendingFolderAssignment } from './pending-folder';
@@ -120,13 +121,16 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
   useEffect(() => {
     if (!open) return;
 
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0) return;
-      const path = event.composedPath();
-      if (panelRef.current && path.includes(panelRef.current)) return;
-      if (launcherRef.current && path.includes(launcherRef.current)) return;
-      setOpen(false);
-    };
+    const root = panelRef.current?.getRootNode();
+    const removePointerDown = addOutsidePointerDownListener(
+      [root instanceof ShadowRoot ? root : getSurfaceShadowRoot(host)],
+      (path) =>
+        Boolean(
+          (panelRef.current && path.includes(panelRef.current)) ||
+          (launcherRef.current && path.includes(launcherRef.current)),
+        ),
+      () => setOpen(false),
+    );
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const ui = useUiStore.getState();
@@ -142,13 +146,12 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
       setOpen(false);
     };
 
-    document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true);
+      removePointerDown();
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open]);
+  }, [host, open]);
 
   if (!features.sidebar) return null;
 

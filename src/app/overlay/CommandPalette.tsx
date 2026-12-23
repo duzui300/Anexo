@@ -35,6 +35,7 @@ import { request } from '@/platform/messaging';
 import { updateSettings } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
+import { getDeepActiveElement } from '@/ui/use-dialog-focus';
 
 type PaletteGroupKey = 'action' | 'conversation' | 'folder' | 'prompt';
 
@@ -81,11 +82,7 @@ export function CommandPalette() {
   const serverItems = useMemo(() => conversationItems(serverSearch.data), [serverSearch.data]);
 
   useEffect(() => {
-    let previous: Element | null = document.activeElement;
-    while (previous instanceof HTMLElement && previous.shadowRoot?.activeElement) {
-      previous = previous.shadowRoot.activeElement;
-    }
-    const target = previous instanceof HTMLElement ? previous : null;
+    const target = getDeepActiveElement();
     inputRef.current?.focus();
     return () => {
       const ui = useUiStore.getState();

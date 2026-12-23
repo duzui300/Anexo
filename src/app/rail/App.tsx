@@ -9,6 +9,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { addOutsidePointerDownListener, getSurfaceShadowRoot } from '@/app/surface-host';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { UiSettings } from '@/data/schema';
 import { useConversationDetail } from '@/features/conversations/hooks';
@@ -90,21 +91,18 @@ export function RailApp({ host }: { host: HTMLElement }) {
 
   useEffect(() => {
     if (!railOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0) return;
-      const path = event.composedPath();
-      if (
+    const overlayShadow = getSurfaceShadowRoot(document.getElementById('anexo-overlay-host'));
+    return addOutsidePointerDownListener(
+      [overlayShadow],
+      (path) =>
         path.includes(host) ||
         path.some(
           (node) => node instanceof Element && node.classList.contains('ax-selection-actions'),
-        )
-      ) {
-        return;
-      }
-      void updateSettings({ ui: { railOpen: false } }).catch(() => {});
-    };
-    document.addEventListener('pointerdown', onPointerDown, true);
-    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+        ),
+      () => {
+        void updateSettings({ ui: { railOpen: false } }).catch(() => {});
+      },
+    );
   }, [host, railOpen]);
 
   if (!settings.features.rightRail || !active) return null;
