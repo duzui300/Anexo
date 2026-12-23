@@ -41,6 +41,8 @@ export const EXPECTED_CONTENT_SCRIPT_MATCHES = [
   'https://chat.openai.com/*',
 ];
 
+export const EXPECTED_HTML_ENTRYPOINTS = ['options.html', 'popup.html', 'welcome.html'];
+
 export const EXPECTED_EXTENSION_PAGES_CSP = [
   "default-src 'self'",
   "base-uri 'none'",
@@ -79,6 +81,16 @@ const SCAN_FILES = ['wxt.config.ts', 'package.json'];
 const REMOTE_SCRIPT_TAG_RE = /<script\b[^>]*\bsrc\s*=\s*['"]\s*(?:https?:)?\/\//i;
 const CONTENT_SCRIPT_SECRET_RE = /\b(?:anexo-secrets|anexo:sessionKey|aiApiKey)\b/;
 const LOCAL_STORAGE_SECRET_WRITE_RE = /storage\.local\.set\s*\([^)]*(?:anexo:sessionKey|aiApiKey)/;
+const SOURCE_LOCAL_STORAGE_RE = /\bstorage\.local\b/;
+const SOURCE_LOCAL_STORAGE_SECRET_WRITE_RE =
+  /storage\.local\.set\s*\([^)]*(?:SESSION_SECRET_KEY|API_KEY_ENTRY|anexo:sessionKey|aiApiKey)/;
+const SOURCE_DANGEROUS_SINKS = [
+  { label: 'eval(', re: /\beval\s*\(/ },
+  { label: 'new Function(', re: /\bnew\s+Function\s*\(/ },
+  { label: 'innerHTML', re: /\binnerHTML\b/ },
+  { label: 'outerHTML', re: /\bouterHTML\b/ },
+  { label: 'document.write', re: /\bdocument\.write(?:ln)?\b/ },
+];
 
 const MANIFEST_REL = '.output/chrome-mv3/manifest.json';
 
@@ -167,16 +179,30 @@ export function validateManifest(manifest) {
     findings.push(`${MANIFEST_REL}: "content_scripts" must be a non-empty array`);
   } else {
     for (const [index, cs] of manifest.content_scripts.entries()) {
-      if (!cs || !Array.isArray(cs.matches) || cs.matches.length === 0) {
+      if (!cs || typeof cs !== 'object' || Array.isArray(cs)) {
+        findings.push(`${MANIFEST_REL}: content_scripts[${index}] must be an object`);
+        continue;
+      }
+      if (!Array.isArray(cs.matches) || cs.matches.length === 0) {
         findings.push(
           `${MANIFEST_REL}: content_scripts[${index}].matches must be a non-empty array`,
         );
-        continue;
-      }
-      for (const match of cs.matches) {
-        if (!allowedContentMatches.has(match)) {
-          findings.push(`${MANIFEST_REL}: unexpected content_scripts[${index}] match "${match}"`);
+      } else {
+        for (const match of cs.matches) {
+          if (!allowedContentMatches.has(match)) {
+            findings.push(`${MANIFEST_REL}: unexpected content_scripts[${index}] match "${match}"`);
+          }
         }
+      }
+      if (cs.all_frames !== undefined && cs.all_frames !== false) {
+        findings.push(
+          `${MANIFEST_REL}: content_scripts[${index}].all_frames must be false or omitted (got ${JSON.stringify(cs.all_frames)})`,
+        );
+      }
+      if (cs.world !== undefined && cs.world !== 'ISOLATED') {
+        findings.push(
+          `${MANIFEST_REL}: content_scripts[${index}].world must be "ISOLATED" or omitted (got ${JSON.stringify(cs.world)})`,
+        );
       }
     }
   }
@@ -186,6 +212,14 @@ export function validateManifest(manifest) {
     findings.push(
       `${MANIFEST_REL}: content_security_policy.extension_pages must equal "${EXPECTED_EXTENSION_PAGES_CSP}" (got ${JSON.stringify(csp)})`,
     );
+  }
+
+  if (manifest.sandbox !== undefined) {
+    findings.push(`${MANIFEST_REL}: "sandbox" must be absent`);
+  }
+
+  if (manifest.content_security_policy?.sandbox !== undefined) {
+    findings.push(`${MANIFEST_REL}: "content_security_policy.sandbox" must be absent`);
   }
 
   if (manifest.externally_connectable !== undefined) {
@@ -226,6 +260,31 @@ export function scanTextForForbidden(relPath, text) {
       findings.push(`${relPath}: contains "${needle}"`);
     }
   }
+  return findings;
+}
+
+export function scanSourceContent(relPath, text) {
+  const findings = scanTextForForbidden(relPath, text);
+  const normalizedPath = relPath.replaceAll('\\', '/');
+
+  if (
+    (normalizedPath === 'src/platform/secrets.ts' ||
+      normalizedPath.endsWith('/src/platform/secrets.ts')) &&
+    SOURCE_LOCAL_STORAGE_RE.test(text)
+  ) {
+    findings.push(`${relPath}: secrets module must not reference storage.local`);
+  }
+
+  if (SOURCE_LOCAL_STORAGE_SECRET_WRITE_RE.test(text)) {
+    findings.push(`${relPath}: writes secret key to storage.local`);
+  }
+
+  for (const sink of SOURCE_DANGEROUS_SINKS) {
+    if (sink.re.test(text)) {
+      findings.push(`${relPath}: uses disallowed sink "${sink.label}"`);
+    }
+  }
+
   return findings;
 }
 
@@ -274,7 +333,11 @@ export async function runScan({ rootDir = ROOT, sourceOnly = false } = {}) {
       continue;
     }
     const rel = relative(rootDir, file).replaceAll('\\', '/');
-    findings.push(...scanTextForForbidden(rel, text));
+    if (rel.startsWith('src/')) {
+      findings.push(...scanSourceContent(rel, text));
+    } else {
+      findings.push(...scanTextForForbidden(rel, text));
+    }
   }
 
   let bundleFileCount = 0;
@@ -304,15 +367,13 @@ export async function runScan({ rootDir = ROOT, sourceOnly = false } = {}) {
 
     findings.push(...validateManifest(manifest));
 
-    const labHtmlPath = join(outDir, 'lab.html');
-    if (await fileExists(labHtmlPath)) {
-      findings.push(
-        '.output/chrome-mv3/lab.html: internal lab entrypoint must not ship in production builds',
-      );
-    }
+    const htmlFiles = new Set();
 
     for await (const file of walk(outDir)) {
       const ext = extname(file).toLowerCase();
+      if (ext === '.html') {
+        htmlFiles.add(relative(outDir, file).replaceAll('\\', '/'));
+      }
       if (!BUNDLE_TEXT_EXTENSIONS.has(ext)) continue;
       let text;
       try {
@@ -323,6 +384,22 @@ export async function runScan({ rootDir = ROOT, sourceOnly = false } = {}) {
       bundleFileCount += 1;
       const rel = relative(rootDir, file).replaceAll('\\', '/');
       findings.push(...scanBundleContent(rel, text));
+    }
+
+    const expectedHtmlSet = new Set(EXPECTED_HTML_ENTRYPOINTS);
+    for (const htmlFile of [...htmlFiles].sort()) {
+      if (!expectedHtmlSet.has(htmlFile)) {
+        findings.push(
+          `.output/chrome-mv3/${htmlFile}: unexpected HTML entrypoint in production build`,
+        );
+      }
+    }
+    for (const expectedHtml of EXPECTED_HTML_ENTRYPOINTS) {
+      if (!htmlFiles.has(expectedHtml)) {
+        findings.push(
+          `.output/chrome-mv3/${expectedHtml}: missing expected HTML entrypoint in production build`,
+        );
+      }
     }
   }
 
