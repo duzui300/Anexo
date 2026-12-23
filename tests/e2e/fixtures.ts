@@ -7,6 +7,17 @@ export const EXTENSION_PATH = resolve(process.cwd(), '.output/chrome-mv3');
 export const MOCK_OPENAI_BASE_URL = 'http://127.0.0.1:11435/v1';
 export const DEFAULT_CHATGPT_URL = 'https://chatgpt.com/c/conv-anexo-1?theme=dark&clean=1';
 
+export const PROJECTS = [
+  {
+    id: 'g-p-anexo-alpha',
+    name: 'Research Hub',
+  },
+  {
+    id: 'g-p-anexo-beta',
+    name: 'Release Ops',
+  },
+] as const;
+
 export const CONVERSATIONS = [
   {
     id: 'conv-anexo-1',
@@ -15,7 +26,7 @@ export const CONVERSATIONS = [
     update_time: '2026-10-23T18:40:00.000Z',
     is_archived: false,
     is_starred: true,
-    gizmo_id: null,
+    gizmo_id: 'g-p-anexo-alpha',
   },
   {
     id: 'conv-anexo-2',
@@ -138,6 +149,15 @@ async function installChatGptRoutes(target: BrowserContext): Promise<ChatGptMock
       return;
     }
 
+    if (url.pathname === '/backend-api/gizmos/snorlax/sidebar') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items: PROJECTS }),
+      });
+      return;
+    }
+
     if (url.pathname === '/backend-api/conversation/conv-anexo-1') {
       await route.fulfill({
         status: 200,
@@ -152,7 +172,7 @@ async function installChatGptRoutes(target: BrowserContext): Promise<ChatGptMock
             a1: {
               id: 'a1',
               parent: null,
-              children: ['a2'],
+              children: ['a1_call'],
               message: {
                 id: 'msg-user-1',
                 author: { role: 'user' },
@@ -160,13 +180,43 @@ async function installChatGptRoutes(target: BrowserContext): Promise<ChatGptMock
                 content: { parts: ['How should I design bookmarks that survive DOM changes?'] },
               },
             },
+            a1_call: {
+              id: 'a1_call',
+              parent: 'a1',
+              children: ['a1_tool'],
+              message: {
+                id: 'msg-tool-call-1',
+                author: { role: 'assistant' },
+                recipient: 'web.search',
+                create_time: '2026-10-01T09:12:20.000Z',
+                content: {
+                  content_type: 'text',
+                  parts: ['local-first bookmark architecture stable message IDs'],
+                },
+              },
+            },
+            a1_tool: {
+              id: 'a1_tool',
+              parent: 'a1_call',
+              children: ['a2'],
+              message: {
+                id: 'msg-tool-out-1',
+                author: { role: 'tool', name: 'web.search' },
+                create_time: '2026-10-01T09:12:40.000Z',
+                content: {
+                  content_type: 'text',
+                  parts: ['Found 3 references on stable message IDs and DOM anchoring.'],
+                },
+              },
+            },
             a2: {
               id: 'a2',
-              parent: 'a1',
+              parent: 'a1_tool',
               children: [],
               message: {
                 id: 'msg-assistant-1',
                 author: { role: 'assistant' },
+                recipient: 'all',
                 create_time: '2026-10-01T09:13:00.000Z',
                 content: {
                   parts: [
