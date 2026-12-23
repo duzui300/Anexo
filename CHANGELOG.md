@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-23
+
+### Fixed
+
+- Upgraded DOMPurify to 3.5.2 to address the SAFE_FOR_TEMPLATES bypass advisories
+  (GHSA-qm7q-q8h9-jg8q, GHSA-hrxw-jjj6-2g2j).
+
 ## [0.5.0] - 2026-12-23
 
 ### Added
