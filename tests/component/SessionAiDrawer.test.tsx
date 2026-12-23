@@ -215,7 +215,9 @@ describe('SessionAiDrawer applying turns', () => {
       },
     });
     later.revision = afterApply.revision + 1;
-    useDbStore.getState().setDb(later);
+    act(() => {
+      useDbStore.getState().setDb(later);
+    });
 
     const undo = await screen.findByRole('button', { name: 'Undo local changes' });
     fireEvent.click(undo);
@@ -254,7 +256,9 @@ describe('SessionAiDrawer applying turns', () => {
       await Promise.resolve();
     });
 
-    applyToStore({ kind: 'conversation/delete', conversationId: 'c1' });
+    act(() => {
+      applyToStore({ kind: 'conversation/delete', conversationId: 'c1' });
+    });
     expect(useDbStore.getState().db.conversationFolders.c1).toBeUndefined();
 
     const undo = await screen.findByRole('button', { name: 'Undo local changes' });

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { jumpToMessage, type JumpTarget } from '@/app/rail/jump';
 import { appendTranscriptTurn, createTranscriptScroller } from '../helpers/test-harness';
