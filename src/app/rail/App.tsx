@@ -12,6 +12,7 @@ import {
 import { addOutsidePointerDownListener, getSurfaceShadowRoot } from '@/app/surface-host';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { UiSettings } from '@/data/schema';
+import { groupConversationTurns } from '@/domain/tool-steps';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { t, type MessageKey } from '@/i18n';
 import { updateSettings } from '@/stores/actions';
@@ -54,9 +55,7 @@ export function RailApp({ host }: { host: HTMLElement }) {
   useEffect(() => {
     if (!detail.data || !conversationId) return;
     let active = true;
-    const visibleCount = detail.data.messages.filter(
-      (message) => message.role === 'user' || message.role === 'assistant',
-    ).length;
+    const visibleCount = groupConversationTurns(detail.data.messages).length;
     void takePendingJump(conversationId)
       .then((pending) => {
         if (!active || !pending) return;

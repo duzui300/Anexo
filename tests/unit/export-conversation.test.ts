@@ -80,6 +80,53 @@ describe('conversation export', () => {
     expect(html).toContain('break-after: avoid');
     expect(html).toContain('overflow-wrap: anywhere');
   });
+
+  it('includes grouped tool steps under parent assistant turns in Markdown and escaped HTML exports', () => {
+    const toolDetail: ConversationDetail = {
+      ...detail,
+      messages: [
+        { id: 'u1', role: 'user', text: 'Check competitor pricing', createTime: null },
+        {
+          id: 'call1',
+          role: 'assistant',
+          recipient: 'web.search',
+          text: 'search("Q4 pricing <script>alert(1)</script>")',
+          createTime: null,
+        },
+        {
+          id: 'out1',
+          role: 'tool',
+          toolName: 'python',
+          text: 'margin = 71.8% & <img src=x onerror=alert(1)>',
+          createTime: null,
+        },
+        {
+          id: 'a1',
+          role: 'assistant',
+          recipient: 'all',
+          text: 'Pro tier gross margin is 71.8%.',
+          createTime: null,
+        },
+      ],
+    };
+
+    const markdown = conversationToMarkdown(toolDetail);
+    expect(markdown).toContain('### 🤖 Assistant');
+    expect(markdown).toContain('<summary>Tool activity (2 steps)</summary>');
+    expect(markdown).toContain('- **Web search**:');
+    expect(markdown).toContain('- **Python**:');
+    expect(markdown).toContain('Pro tier gross margin is 71.8%.');
+
+    const html = conversationToHtml(toolDetail);
+    expect(html).toContain('<details class="tool-steps">');
+    expect(html).toContain('<summary>Tool activity (2 steps)</summary>');
+    expect(html).toContain('<strong>Web search</strong>');
+    expect(html).toContain('<strong>Python</strong>');
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).not.toContain('<img src=x');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+  });
 });
 
 describe('PDF print helpers', () => {

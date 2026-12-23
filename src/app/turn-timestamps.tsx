@@ -6,6 +6,7 @@ import {
   removeTurnTimestamps,
 } from '@/chatgpt/turn-timestamps';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
+import { groupConversationTurns } from '@/domain/tool-steps';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { getLocale } from '@/i18n';
 import { useSettings } from '@/stores/db-store';
@@ -23,10 +24,7 @@ export function TurnTimestamps() {
   const detail = useConversationDetail(enabled ? conversationId : null);
 
   const messages = useMemo(
-    () =>
-      (detail.data?.messages ?? []).filter(
-        (message) => message.role === 'user' || message.role === 'assistant',
-      ),
+    () => groupConversationTurns(detail.data?.messages ?? []).map((turn) => turn.message),
     [detail.data],
   );
 

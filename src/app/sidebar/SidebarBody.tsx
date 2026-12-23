@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { FolderPlus, Search, Star, X } from 'lucide-react';
+import { FolderPlus, Lock, Search, Star, X } from 'lucide-react';
 import { newId } from '@/domain/id';
 import { FOLDER_COLORS, folderColor } from '@/domain/folder-colors';
 import { folderDescendantIds, nextFolderOrder } from '@/domain/folder-tree';
@@ -7,6 +7,7 @@ import { t, type MessageKey } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
+import { useProjects } from '@/features/conversations/hooks';
 import { useConversationFeed } from '@/features/conversations/use-conversation-feed';
 import { ConversationSection } from './ConversationSection';
 import { FolderSection, type FolderSelection } from './FolderSection';
@@ -32,6 +33,7 @@ export function SidebarBody({ open }: { open: boolean }) {
   const organizerRequest = useUiStore((state) => state.organizerRequest);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<FolderSelection>('all');
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [starredOnly, setStarredOnly] = useState(false);
   const [folderForm, setFolderForm] = useState<{ parentId: string | null } | null>(null);
   const [folderName, setFolderName] = useState('');
@@ -51,12 +53,24 @@ export function SidebarBody({ open }: { open: boolean }) {
     loadMore,
     retry,
   } = useConversationFeed({ query: search, enabled: open, debounceMode: 'settled' });
+  const projectsQuery = useProjects(open);
+  const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
+  const projectsById = useMemo(
+    () => new Map(projects.map((project) => [project.id, project])),
+    [projects],
+  );
   const knownConversationIds = useMemo(() => items.map((item) => item.id), [items]);
 
   useEffect(() => {
     if (selected === 'all' || selected === 'unfiled') return;
     if (!db.folders[selected]) setSelected('all');
   }, [db.folders, selected]);
+
+  useEffect(() => {
+    if (selectedProjectId && !projectsById.has(selectedProjectId)) {
+      setSelectedProjectId(null);
+    }
+  }, [projectsById, selectedProjectId]);
 
   useEffect(() => {
     if (organizerRequest) setSelected(organizerRequest.folderId);
@@ -70,12 +84,13 @@ export function SidebarBody({ open }: { open: boolean }) {
   const filtered = useMemo(() => {
     return sourceItems.filter((conversation) => {
       if (starredOnly && !conversation.isStarred) return false;
+      if (selectedProjectId && conversation.gizmoId !== selectedProjectId) return false;
       if (selected === 'all') return true;
       const assigned = db.conversationFolders[conversation.id] ?? null;
       if (selected === 'unfiled') return assigned === null;
       return assigned !== null && selectedSet?.has(assigned) === true;
     });
-  }, [sourceItems, starredOnly, selected, selectedSet, db.conversationFolders]);
+  }, [sourceItems, starredOnly, selectedProjectId, selected, selectedSet, db.conversationFolders]);
 
   const unfiledCount = useMemo(
     () => items.filter((item) => !db.conversationFolders[item.id]).length,
@@ -122,7 +137,7 @@ export function SidebarBody({ open }: { open: boolean }) {
 
   const parentName = folderForm?.parentId ? db.folders[folderForm.parentId]?.name : null;
   const viewTotal =
-    starredOnly || selected !== 'all'
+    starredOnly || selected !== 'all' || selectedProjectId !== null
       ? filtered.length
       : query
         ? Math.max(searchTotal ?? 0, filtered.length)
@@ -249,6 +264,51 @@ export function SidebarBody({ open }: { open: boolean }) {
           allCount={total}
         />
 
+        {projects.length > 0 ? (
+          <section className="ax-projects-strip" aria-label={t('sidebar.projects')}>
+            <div className="ax-projects-strip__head">
+              <span className="ax-projects-strip__title">{t('sidebar.projects')}</span>
+              <span
+                className="ax-projects-strip__lock"
+                title={t('sidebar.projectsReadOnly')}
+                aria-label={t('sidebar.projectsReadOnly')}
+              >
+                <Lock size={11} />
+              </span>
+            </div>
+            <div
+              className="ax-projects-strip__chips"
+              role="group"
+              aria-label={t('sidebar.projects')}
+            >
+              <button
+                type="button"
+                className="ax-project-chip"
+                data-active={selectedProjectId === null}
+                aria-pressed={selectedProjectId === null}
+                onClick={() => setSelectedProjectId(null)}
+              >
+                {t('sidebar.projectsAll')}
+              </button>
+              {projects.map((project) => (
+                <button
+                  key={project.id}
+                  type="button"
+                  className="ax-project-chip"
+                  data-active={selectedProjectId === project.id}
+                  aria-pressed={selectedProjectId === project.id}
+                  title={project.name}
+                  onClick={() =>
+                    setSelectedProjectId((current) => (current === project.id ? null : project.id))
+                  }
+                >
+                  {project.name}
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
         <ConversationSection
           items={filtered}
           total={viewTotal}
@@ -263,6 +323,7 @@ export function SidebarBody({ open }: { open: boolean }) {
           knownConversationIds={knownConversationIds}
           folders={db.folders}
           assignments={db.conversationFolders}
+          projectsById={projectsById}
           bulkEnabled={settings.features.bulk}
           exportEnabled={settings.features.export}
         />

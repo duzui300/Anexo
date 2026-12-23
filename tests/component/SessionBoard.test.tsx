@@ -3,10 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionBoard } from '@/app/overlay/SessionBoard';
 import { createDefaultDb } from '@/data/defaults';
 import { useDbStore } from '@/stores/db-store';
-import type { ConversationSummary } from '@/types/chatgpt';
+import type { ConversationSummary, ProjectSummary } from '@/types/chatgpt';
 
 const mocks = vi.hoisted(() => ({
   items: [] as ConversationSummary[],
+  projects: [] as ProjectSummary[],
   dispatch: vi.fn(async (command: unknown) => command),
 }));
 
@@ -38,6 +39,7 @@ vi.mock('@/features/conversations/hooks', () => ({
   }),
   useConversationPatch: () => ({ mutate: vi.fn() }),
   useConversationDelete: () => ({ mutateAsync: vi.fn(async () => {}) }),
+  useProjects: () => ({ data: mocks.projects, isPending: false, error: null }),
 }));
 
 vi.mock('@/stores/actions', () => ({
@@ -79,6 +81,7 @@ function fireDrag(element: Element, type: 'dragover' | 'drop', types: string[]) 
 
 beforeEach(() => {
   mocks.dispatch.mockClear();
+  mocks.projects = [];
   mocks.items = [
     {
       id: 'conv-1',
@@ -223,5 +226,57 @@ describe('SessionBoard rail and card parity', () => {
       });
       expect(container.querySelector('.ax-board__notice')).toBeTruthy();
     });
+  });
+});
+
+describe('SessionBoard native ChatGPT Projects', () => {
+  it('renders a read-only Projects rail section, filters by gizmoId, and displays card badges', () => {
+    const now = Date.now();
+    mocks.projects = [
+      { id: 'g-q4', name: 'Q4 Launch' },
+      { id: 'g-docs', name: 'Docs Audit' },
+    ];
+    mocks.items = [
+      {
+        id: 'conv-1',
+        title: 'Pricing tier check',
+        createTime: now,
+        updateTime: now,
+        isArchived: false,
+        isStarred: false,
+        gizmoId: 'g-q4',
+      },
+      {
+        id: 'conv-2',
+        title: 'Docs audit notes',
+        createTime: now,
+        updateTime: now,
+        isArchived: false,
+        isStarred: false,
+        gizmoId: 'g-docs',
+      },
+    ];
+
+    const { container } = render(<SessionBoard onClose={vi.fn()} />);
+
+    expect(container.querySelector('.ax-board-rail__projects')).toBeTruthy();
+    expect(container.querySelectorAll('.ax-board-card__project')).toHaveLength(2);
+
+    const projectButtons = container.querySelectorAll<HTMLButtonElement>('.ax-board-rail__project');
+    expect(projectButtons).toHaveLength(2);
+    fireEvent.click(projectButtons[0]!);
+
+    expect(projectButtons[0]).toHaveAttribute('data-active', 'true');
+    expect(container.querySelector('.ax-board-main__title')?.textContent).toBe('Q4 Launch');
+    expect(container.querySelectorAll('.ax-board-card')).toHaveLength(1);
+    expect(container.querySelector('.ax-board-card__title')?.textContent).toBe(
+      'Pricing tier check',
+    );
+  });
+
+  it('hides the Projects rail section when no projects exist', () => {
+    mocks.projects = [];
+    const { container } = render(<SessionBoard onClose={vi.fn()} />);
+    expect(container.querySelector('.ax-board-rail__projects')).toBeNull();
   });
 });

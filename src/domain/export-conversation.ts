@@ -1,9 +1,28 @@
-import type { ConversationDetail, ConversationMessage } from '@/types/chatgpt';
+import type { ConversationDetail } from '@/types/chatgpt';
+import { groupConversationTurns, type ToolStep } from './tool-steps';
 
-function messagesOf(detail: ConversationDetail): ConversationMessage[] {
-  return detail.messages.filter(
-    (message) => message.role === 'user' || message.role === 'assistant',
-  );
+function toolActivityHeading(count: number): string {
+  return count === 1 ? 'Tool activity (1 step)' : `Tool activity (${count} steps)`;
+}
+
+function renderToolStepsMarkdown(steps: ToolStep[]): string[] {
+  if (steps.length === 0) return [];
+  const lines = ['<details>', `<summary>${toolActivityHeading(steps.length)}</summary>`, ''];
+  for (const step of steps) {
+    lines.push(`- **${step.label}**: ${step.summary}`);
+  }
+  lines.push('', '</details>', '');
+  return lines;
+}
+
+function renderToolStepsHtml(steps: ToolStep[]): string {
+  if (steps.length === 0) return '';
+  const items = steps
+    .map(
+      (step) => `<li><strong>${escapeHtml(step.label)}</strong>: ${escapeHtml(step.summary)}</li>`,
+    )
+    .join('\n');
+  return `<details class="tool-steps">\n<summary>${escapeHtml(toolActivityHeading(steps.length))}</summary>\n<ul>\n${items}\n</ul>\n</details>\n`;
 }
 
 function slug(value: string): string {
@@ -34,10 +53,14 @@ export function conversationToMarkdown(detail: ConversationDetail): string {
   const lines: string[] = [`# ${detail.title || 'Untitled'}`, '', `> Conversation: ${detail.id}`];
   if (detail.createTime) lines.push(`> Created: ${timestampLabel(detail.createTime)}`);
 
-  for (const message of messagesOf(detail)) {
+  for (const turn of groupConversationTurns(detail.messages)) {
     lines.push('', '---', '');
-    const label = message.role === 'user' ? '### 🧑 User' : '### 🤖 Assistant';
-    lines.push(label, '', message.text);
+    const label = turn.role === 'user' ? '### 🧑 User' : '### 🤖 Assistant';
+    lines.push(label, '');
+    if (turn.toolSteps.length > 0) {
+      lines.push(...renderToolStepsMarkdown(turn.toolSteps));
+    }
+    lines.push(turn.message.text);
   }
 
   lines.push('');
@@ -54,14 +77,15 @@ export function escapeHtml(text: string): string {
 }
 
 export function renderConversationMessagesHtml(detail: ConversationDetail): string {
-  return messagesOf(detail)
-    .map((message) => {
-      const role = message.role === 'user' ? 'User' : 'Assistant';
-      const paragraphs = message.text
+  return groupConversationTurns(detail.messages)
+    .map((turn) => {
+      const role = turn.role === 'user' ? 'User' : 'Assistant';
+      const toolBlock = renderToolStepsHtml(turn.toolSteps);
+      const paragraphs = turn.message.text
         .split(/\n{2,}/)
         .map((chunk) => `<p>${escapeHtml(chunk).replace(/\n/g, '<br>')}</p>`)
         .join('\n');
-      return `<section class="message ${message.role}">\n<h2>${role}</h2>\n${paragraphs}\n</section>`;
+      return `<section class="message ${turn.role}">\n<h2>${role}</h2>\n${toolBlock}${paragraphs}\n</section>`;
     })
     .join('\n');
 }
@@ -97,6 +121,10 @@ export function conversationToHtml(detail: ConversationDetail): string {
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: #64748b; }
   .message.user { border-left: 3px solid #10a37f; padding-left: 12px; }
   .message.assistant { border-left: 3px solid #0d9488; padding-left: 12px; }
+  .tool-steps { margin: 8px 0 12px; padding: 8px 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; font-size: 13px; }
+  .tool-steps summary { cursor: pointer; font-weight: 600; color: #475569; }
+  .tool-steps ul { margin: 8px 0 0; padding-left: 18px; }
+  .tool-steps li { margin: 4px 0; overflow-wrap: anywhere; }
   p { margin: 8px 0; overflow-wrap: anywhere; }
   footer { margin-top: 32px; color: #94a3b8; font-size: 12px; }${PRINT_BASE_CSS}
 </style>

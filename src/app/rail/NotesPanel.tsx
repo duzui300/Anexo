@@ -3,6 +3,7 @@ import { Pencil, Trash2 } from 'lucide-react';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { newId } from '@/domain/id';
+import { groupConversationTurns } from '@/domain/tool-steps';
 import { t } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore } from '@/stores/db-store';
@@ -34,13 +35,7 @@ export function NotesPanel() {
   const [editText, setEditText] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  const messages = useMemo(
-    () =>
-      (detail.data?.messages ?? []).filter(
-        (message) => message.role === 'user' || message.role === 'assistant',
-      ),
-    [detail.data],
-  );
+  const turns = useMemo(() => groupConversationTurns(detail.data?.messages ?? []), [detail.data]);
 
   const target: NoteTarget | null = useMemo(() => {
     if (noteTarget && noteTarget.conversationId === conversationId) {
@@ -50,18 +45,17 @@ export function NotesPanel() {
         anchorText: noteTarget.anchorText?.slice(0, 2_000) ?? null,
       };
     }
-    if (!conversationId || messages.length === 0) return null;
-    const index = messages.length - 1;
-    const message = messages[index]!;
+    if (!conversationId || turns.length === 0) return null;
+    const lastTurn = turns[turns.length - 1]!;
     return {
       conversationId,
       conversationTitle: detail.data?.title ? detail.data.title.slice(0, 300) : null,
-      messageId: message.id || null,
-      messageIndex: index,
-      role: message.role === 'user' ? 'user' : 'assistant',
-      anchorText: message.text.slice(0, 2_000),
+      messageId: lastTurn.message.id || null,
+      messageIndex: lastTurn.index,
+      role: lastTurn.role,
+      anchorText: lastTurn.message.text.slice(0, 2_000),
     };
-  }, [noteTarget, conversationId, messages, detail.data]);
+  }, [noteTarget, conversationId, turns, detail.data]);
 
   useEffect(() => {
     setDraft('');
@@ -135,7 +129,7 @@ export function NotesPanel() {
       await jumpToMessage({
         messageId: note.messageId,
         index: note.messageIndex,
-        total: messages.length || note.messageIndex + 1,
+        total: turns.length || note.messageIndex + 1,
         preview: note.anchorText ?? '',
         role: note.role,
       });
