@@ -4,8 +4,26 @@ import { registerAiPort, testAiConnection } from '@/ai/background';
 import type { DbCommand } from '@/data/commands';
 import { dispatchCommand, getDb, initDb } from '@/data/db-service';
 import type { Settings } from '@/data/schema';
+import {
+  clearTabHandoffs,
+  clearTabPendingFolder,
+  getTabPendingFolder,
+  setTabPendingFolder,
+  setTabPendingJump,
+  takeTabPendingFolder,
+  takeTabPendingJump,
+} from '@/platform/handoffs';
 import { log } from '@/platform/logger';
 import { isExtensionPageSender, registerRequestHandler } from '@/platform/messaging';
+import type { SenderInfo } from '@/types/messages';
+
+function requireSenderTabId(sender: SenderInfo): number {
+  const tabId = sender.tab?.id;
+  if (typeof tabId !== 'number' || !Number.isInteger(tabId) || tabId < 0) {
+    throw new Error('Handoff requests require an active tab sender');
+  }
+  return tabId;
+}
 
 function touchesAiSettings(command: DbCommand): boolean {
   if (command.kind === 'settings/patch') {
@@ -91,7 +109,23 @@ export default defineBackground(() => {
         return true;
       case 'ui:openCommandCenter':
         return true;
+      case 'handoff:setPendingJump':
+        return setTabPendingJump(requireSenderTabId(sender), message.payload);
+      case 'handoff:takePendingJump':
+        return takeTabPendingJump(requireSenderTabId(sender), message.conversationId);
+      case 'handoff:setPendingFolder':
+        return setTabPendingFolder(requireSenderTabId(sender), message.payload);
+      case 'handoff:getPendingFolder':
+        return getTabPendingFolder(requireSenderTabId(sender));
+      case 'handoff:takePendingFolder':
+        return takeTabPendingFolder(requireSenderTabId(sender), message.conversationId);
+      case 'handoff:clearPendingFolder':
+        return clearTabPendingFolder(requireSenderTabId(sender));
     }
+  });
+
+  browser.tabs?.onRemoved?.addListener((tabId) => {
+    void clearTabHandoffs(tabId);
   });
 
   browser.commands.onCommand.addListener(async (command) => {

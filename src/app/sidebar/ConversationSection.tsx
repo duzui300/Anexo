@@ -472,12 +472,25 @@ export function ConversationSection({
             href="/"
             title={t('sidebar.newChat')}
             aria-label={t('sidebar.newChat')}
-            onClick={() => {
-              if (selected === 'all' || selected === 'unfiled') {
-                clearPendingFolderForNewChat();
+            onClick={(event) => {
+              if (
+                event.defaultPrevented ||
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              ) {
                 return;
               }
-              rememberFolderForNewChat(selected, knownConversationIds, getConversationId());
+              event.preventDefault();
+              const handoff =
+                selected === 'all' || selected === 'unfiled'
+                  ? clearPendingFolderForNewChat()
+                  : rememberFolderForNewChat(selected, knownConversationIds, getConversationId());
+              void handoff.finally(() => {
+                window.location.assign('/');
+              });
             }}
           >
             <Plus size={14} />

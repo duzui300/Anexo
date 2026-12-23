@@ -13,6 +13,7 @@ import { useUiStore } from '@/stores/ui-store';
 import { OverlayApp } from './overlay/App';
 import { RailApp } from './rail/App';
 import { SidebarApp } from './sidebar/App';
+import { hydratePendingFolderAssignment } from './sidebar/pending-folder';
 import { applyTheme, createSurface } from './surface-host';
 import { observeTheme, resolveTheme } from './theme';
 import { TurnDecorations } from './turn-decorations';
@@ -88,7 +89,7 @@ export async function boot(ctx?: BootContext): Promise<void> {
     });
 
     try {
-      const db = await fetchDbSnapshot();
+      const [db] = await Promise.all([fetchDbSnapshot(), hydratePendingFolderAssignment()]);
       if (db.revision >= useDbStore.getState().db.revision) {
         setLocale(db.settings.locale);
         useDbStore.getState().setDb(db);

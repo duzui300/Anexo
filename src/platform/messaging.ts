@@ -7,6 +7,12 @@ const REQUEST_TYPES = new Set<RuntimeRequest['type']>([
   'ui:openCommandCenter',
   'ui:openOptions',
   'ai:test',
+  'handoff:setPendingJump',
+  'handoff:takePendingJump',
+  'handoff:setPendingFolder',
+  'handoff:getPendingFolder',
+  'handoff:takePendingFolder',
+  'handoff:clearPendingFolder',
 ]);
 
 export function isRuntimeRequest(value: unknown): value is RuntimeRequest {
