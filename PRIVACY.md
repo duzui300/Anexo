@@ -43,7 +43,10 @@ scripts, and never inserted into ChatGPT pages. See [SECURITY.md](SECURITY.md).
 
 - `storage` — required to save your folders, bookmarks, notes, prompts, and settings.
 - Host access to ChatGPT — required to inject the UI and act on your conversations.
-- Optional host access to your AI provider — requested only when you configure BYOK.
+- Optional host access to your AI provider — requested only for the specific origin you configure
+  for BYOK. Unused optional host permissions are automatically revoked when you switch providers,
+  change the base URL, clear your API key, or clear all data. You can also inspect and manually
+  revoke granted optional origins at any time from **Granted host permissions** in Anexo Options.
 
 Anexo does not request `identity`, `cookies`, `tabs`, `webRequest`, `notifications`, or
 `unlimitedStorage`.

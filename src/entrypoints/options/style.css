@@ -203,6 +203,107 @@ body {
   flex-wrap: wrap;
 }
 
+.ax-options__permissions-wrap {
+  margin-top: 22px;
+}
+
+.ax-options__divider {
+  border: 0;
+  border-top: 1px dashed var(--ax-border);
+  margin: 0 0 20px;
+}
+
+.ax-options__permissions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-md);
+  padding: 16px;
+  background: var(--ax-surface-sunken);
+}
+
+.ax-options__permissions-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.ax-options__permissions-head h3 {
+  margin: 0;
+  font-family: var(--ax-font-serif);
+  font-size: var(--ax-text-lg);
+  font-weight: 600;
+  color: var(--ax-text);
+}
+
+.ax-options__permissions-head p {
+  margin: 4px 0 0;
+  color: var(--ax-text-muted);
+  font-size: var(--ax-text-sm);
+  line-height: 1.5;
+}
+
+.ax-options__permissions-revoke-all {
+  flex: 0 0 auto;
+}
+
+.ax-options__permissions-empty {
+  margin: 0;
+  color: var(--ax-text-subtle);
+  font-size: var(--ax-text-sm);
+  line-height: 1.5;
+}
+
+.ax-options__permissions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ax-options__permissions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-sm);
+  padding: 10px 14px;
+  background: var(--ax-surface);
+}
+
+.ax-options__permissions-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ax-options__permissions-active {
+  border-color: transparent;
+  background: var(--ax-success-bg);
+  color: var(--ax-success);
+  flex: 0 0 auto;
+}
+
+.ax-options__permissions-origin {
+  font-family: var(--ax-font-mono);
+  font-size: var(--ax-text-sm);
+  color: var(--ax-text);
+  overflow-wrap: anywhere;
+}
+
+.ax-options__permissions-revoke {
+  flex: 0 0 auto;
+  padding: 5px 12px;
+}
+
 @media (max-width: 860px) {
   .ax-options__layout {
     grid-template-columns: 1fr;

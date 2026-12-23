@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { StrictMode, useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Download, KeyRound, Trash2, Upload } from 'lucide-react';
 import { browser } from 'wxt/browser';
@@ -18,10 +18,18 @@ import { BackupList } from '@/features/data/BackupList';
 import { ImportPreviewDialog, type ImportDecision } from '@/features/data/ImportPreviewDialog';
 import { setLocale, t, type MessageKey } from '@/i18n';
 import { request } from '@/platform/messaging';
+import {
+  getActiveOptionalHostOrigin,
+  listGrantedOptionalHostPermissions,
+  reconcileOptionalHostPermissions,
+  revokeAllOptionalHostPermissions,
+  revokeOptionalHostPermissions,
+} from '@/platform/permissions';
 import { apiKeyHint, clearApiKey, getApiKey, saveApiKey } from '@/platform/secrets';
 import { applyPageTheme, watchPageTheme } from '@/ui/page-theme';
 import { Toggle } from '@/ui/primitives/Toggle';
 import { AnexoMark } from '@/ui/AnexoMark';
+import { HostPermissionsSection } from './HostPermissionsSection';
 import './style.css';
 
 applyPageTheme();
@@ -97,6 +105,9 @@ function Options() {
   );
   const [backups, setBackups] = useState<BackupSummary[]>([]);
   const [restoringKey, setRestoringKey] = useState<string | null>(null);
+  const [grantedOrigins, setGrantedOrigins] = useState<string[]>([]);
+  const [revokingOrigin, setRevokingOrigin] = useState<string | null>(null);
+  const [revokingAll, setRevokingAll] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
 
   const refreshBackups = async () => {
@@ -107,15 +118,28 @@ function Options() {
     }
   };
 
+  const refreshGrantedOrigins = useCallback(async () => {
+    const origins = await listGrantedOptionalHostPermissions();
+    setGrantedOrigins(origins);
+  }, []);
+
   useEffect(() => {
     let live = true;
     let stopTheme = () => {};
+    const syncOrigins = () => {
+      void listGrantedOptionalHostPermissions().then((origins) => {
+        if (live) setGrantedOrigins(origins);
+      });
+    };
     const unsubscribe = watchDb((next) => {
       setLocale(next.settings.locale);
       setDb(next);
       stopTheme();
       stopTheme = watchPageTheme(next.settings.theme);
     });
+    syncOrigins();
+    browser.permissions?.onAdded?.addListener(syncOrigins);
+    browser.permissions?.onRemoved?.addListener(syncOrigins);
     void fetchBackups()
       .then((list) => {
         if (live) setBackups(list);
@@ -139,6 +163,8 @@ function Options() {
       live = false;
       unsubscribe();
       stopTheme();
+      browser.permissions?.onAdded?.removeListener(syncOrigins);
+      browser.permissions?.onRemoved?.removeListener(syncOrigins);
     };
   }, []);
 
@@ -190,6 +216,7 @@ function Options() {
       setDb(next);
       setSaved(true);
       applyPageTheme(next.settings.theme);
+      await refreshGrantedOrigins();
       window.setTimeout(() => setSaved(false), 1800);
       return true;
     } catch (saveError) {
@@ -259,8 +286,30 @@ function Options() {
         patch: { ai: { enabled: false, keyHint: null } },
       });
       setDb(next);
+      await reconcileOptionalHostPermissions(next.settings.ai);
+      await refreshGrantedOrigins();
     } catch (clearError) {
       setError(clearError instanceof Error ? clearError.message : String(clearError));
+    }
+  };
+
+  const onRevokeOrigin = async (origin: string) => {
+    setRevokingOrigin(origin);
+    try {
+      await revokeOptionalHostPermissions([origin]);
+      await refreshGrantedOrigins();
+    } finally {
+      setRevokingOrigin(null);
+    }
+  };
+
+  const onRevokeAllOrigins = async () => {
+    setRevokingAll(true);
+    try {
+      await revokeAllOptionalHostPermissions();
+      await refreshGrantedOrigins();
+    } finally {
+      setRevokingAll(false);
     }
   };
 
@@ -274,6 +323,7 @@ function Options() {
     const key = await getApiKey(next.settings.ai.keyStorage);
     setHasKey(Boolean(key));
     await refreshBackups();
+    await refreshGrantedOrigins();
   };
 
   const onImport = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -338,6 +388,7 @@ function Options() {
       setKeyInput('');
       setConfirmReset(false);
       await refreshBackups();
+      await refreshGrantedOrigins();
     } catch (resetError) {
       setError(resetError instanceof Error ? resetError.message : String(resetError));
     }
@@ -601,6 +652,15 @@ function Options() {
                 </div>
               ) : null}
             </div>
+
+            <HostPermissionsSection
+              origins={grantedOrigins}
+              activeOrigin={getActiveOptionalHostOrigin(db?.settings.ai)}
+              revokingOrigin={revokingOrigin}
+              revokingAll={revokingAll}
+              onRevokeOrigin={(origin) => void onRevokeOrigin(origin)}
+              onRevokeAll={() => void onRevokeAllOrigins()}
+            />
           </section>
 
           <section id="ax-options-data" className="ax-card ax-options__card">
