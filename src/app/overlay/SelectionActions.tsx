@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Copy, Sparkles, StickyNote } from 'lucide-react';
-import { getMessageId, getMessageRole, getTurnIndex } from '@/chatgpt/selectors';
+import { findMessageHost, getMessageId, getMessageRole, getTurnIndex } from '@/chatgpt/selectors';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { MessageRole } from '@/data/schema';
 import { useConversationDetail } from '@/features/conversations/hooks';
@@ -26,20 +26,6 @@ function roleFrom(value: string | null): MessageRole {
   return value === 'user' || value === 'assistant' || value === 'system' || value === 'tool'
     ? value
     : 'unknown';
-}
-
-function messageHost(element: Element): HTMLElement | null {
-  const direct = element.closest<HTMLElement>(
-    '[data-message-author-role], [data-message-id], [data-message-uuid], [data-turn]',
-  );
-  if (direct) return direct;
-
-  const turn = element.closest<HTMLElement>('[data-testid^="conversation-turn-"]');
-  return (
-    turn?.querySelector<HTMLElement>(
-      '[data-message-author-role], [data-message-id], [data-message-uuid]',
-    ) ?? turn
-  );
 }
 
 /**
@@ -95,7 +81,7 @@ export function SelectionActions() {
         return;
       }
 
-      const host = messageHost(element);
+      const host = findMessageHost(element);
       if (!host) {
         setSnapshot(null);
         return;

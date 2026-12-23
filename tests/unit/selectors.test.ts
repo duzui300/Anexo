@@ -1,14 +1,30 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  TURN_SELECTOR,
+  escapeCssAttribute,
+  findClosestTurnKey,
+  findHeaderShareButton,
+  findMessageElementById,
+  findMessageHost,
+  findThreadScrollContainer,
+  findTurnContainer,
   getConversationId,
+  getConversationTurns,
+  getJumpTextCandidates,
   getMessageId,
   getMessageNodes,
   getMessageRole,
   getSidebarMount,
+  getThreadDomSignal,
+  getTurnElements,
   getTurnIndex,
+  hasMessageIdAttributes,
+  indexMessageElementsById,
+  probeCapabilities,
 } from '../../src/chatgpt/selectors';
 
 afterEach(() => {
+  vi.restoreAllMocks();
   document.body.innerHTML = '';
 });
 
@@ -78,9 +94,53 @@ describe('getSidebarMount', () => {
     expect(mount?.after).toBeNull();
   });
 
+  it('shares both 历史记录 and 聊天 labels between #ds-sidebar and standalone nav', () => {
+    document.body.innerHTML = `
+      <aside id="ds-sidebar">
+        <nav aria-label="历史记录"></nav>
+      </aside>
+    `;
+    const insideSidebar = getSidebarMount();
+    expect(insideSidebar?.dock).toBe('history');
+    expect(insideSidebar?.parent).toBe(document.querySelector('nav'));
+
+    document.body.innerHTML = '<div><nav aria-label="聊天"></nav></div>';
+    const standalone = getSidebarMount();
+    expect(standalone?.dock).toBe('nav');
+    expect(standalone?.parent).toBe(document.querySelector('nav'));
+  });
+
   it('returns null when no sidebar exists', () => {
     document.body.innerHTML = '<main></main>';
     expect(getSidebarMount()).toBeNull();
+  });
+});
+
+describe('escapeCssAttribute and TURN_SELECTOR', () => {
+  it('exports the canonical conversation turn selector', () => {
+    expect(TURN_SELECTOR).toBe('[data-testid^="conversation-turn-"]');
+  });
+
+  it('escapes quotes, backslashes, and closing brackets when CSS.escape is unavailable', () => {
+    const originalCss = globalThis.CSS;
+    vi.stubGlobal('CSS', undefined);
+    try {
+      expect(escapeCssAttribute('msg"a\\b]c')).toBe('msg\\"a\\\\b\\]c');
+    } finally {
+      vi.stubGlobal('CSS', originalCss);
+    }
+  });
+
+  it('delegates to CSS.escape when available', () => {
+    const escape = vi.fn((value: string) => `escaped:${value}`);
+    const originalCss = globalThis.CSS;
+    vi.stubGlobal('CSS', { escape });
+    try {
+      expect(escapeCssAttribute('id-1')).toBe('escaped:id-1');
+      expect(escape).toHaveBeenCalledWith('id-1');
+    } finally {
+      vi.stubGlobal('CSS', originalCss);
+    }
   });
 });
 
@@ -125,5 +185,180 @@ describe('message helpers', () => {
     const nodes = getMessageNodes();
     expect(nodes).toHaveLength(1);
     expect(getMessageRole(nodes[0]!)).toBe('user');
+  });
+
+  it('supports modern ChatGPT message attributes in getMessageId, getMessageRole, and getMessageNodes', () => {
+    document.body.innerHTML = `
+      <article data-turn-key="user-1">
+        <div data-chatgpt-search-message-ids="user-1 user-1b">
+          <div data-user-message-bubble="true">Hello</div>
+        </div>
+        <div data-chatgpt-selection-message-id="asst-1">
+          <div class="markdown">Hi there</div>
+        </div>
+      </article>
+      <article data-turn-key="user-2">
+        <div data-user-message-bubble="true">Follow-up</div>
+        <div data-dil-message-id="asst-2">
+          <div class="prose">Answer</div>
+        </div>
+      </article>
+    `;
+
+    const nodes = getMessageNodes();
+    expect(nodes).toHaveLength(4);
+    expect(nodes.map((node) => getMessageRole(node))).toEqual([
+      'user',
+      'assistant',
+      'user',
+      'assistant',
+    ]);
+    expect(nodes.map((node) => getMessageId(node))).toEqual(['user-1', 'asst-1', null, 'asst-2']);
+  });
+
+  it('falls back to data-turn-key nodes when no finer message markers exist', () => {
+    document.body.innerHTML = '<section data-turn-key="turn-only-1"><p>text</p></section>';
+    const nodes = getMessageNodes();
+    expect(nodes).toHaveLength(1);
+    expect(getMessageId(nodes[0]!)).toBe('turn-only-1');
+  });
+
+  it('probes capabilities on modern ChatGPT markup', () => {
+    document.body.innerHTML = `
+      <nav id="history"></nav>
+      <div data-turn-key="u1">
+        <div data-chatgpt-selection-message-id="a1">
+          <div class="markdown">Rendered answer</div>
+        </div>
+      </div>
+    `;
+    const caps = probeCapabilities();
+    expect(caps.sidebar).toBe(true);
+    expect(caps.messageIds).toBe(true);
+    expect(caps.timestamps).toBe(true);
+    expect(caps.assistantContent).toBe(true);
+  });
+});
+
+describe('consolidated DOM query adapters', () => {
+  it('findMessageHost resolves legacy and modern message hosts', () => {
+    document.body.innerHTML = `
+      <div data-testid="conversation-turn-1">
+        <span id="outside-text">outer</span>
+        <div data-message-author-role="assistant" data-message-id="m1">
+          <p id="legacy-p">legacy</p>
+        </div>
+      </div>
+      <div data-turn-key="u2">
+        <div data-chatgpt-selection-message-id="a2">
+          <p id="modern-p">modern</p>
+        </div>
+      </div>
+    `;
+
+    expect(findMessageHost(document.getElementById('legacy-p')!)?.dataset.messageId).toBe('m1');
+    expect(findMessageHost(document.getElementById('outside-text')!)?.dataset.messageId).toBe('m1');
+    expect(
+      findMessageHost(document.getElementById('modern-p')!)?.getAttribute(
+        'data-chatgpt-selection-message-id',
+      ),
+    ).toBe('a2');
+  });
+
+  it('findHeaderShareButton prefers testid and falls back to English/Chinese labels', () => {
+    document.body.innerHTML = `
+      <header>
+        <button data-testid="share-button">Export</button>
+        <button aria-label="Share">Share</button>
+      </header>
+    `;
+    expect(findHeaderShareButton()?.getAttribute('data-testid')).toBe('share-button');
+
+    document.body.innerHTML = `
+      <header>
+        <button aria-label="Menu">Menu</button>
+        <a href="#">分享对话</a>
+      </header>
+    `;
+    expect(findHeaderShareButton()?.tagName).toBe('A');
+
+    document.body.innerHTML = '<main><button data-testid="share-button">Share</button></main>';
+    expect(findHeaderShareButton()).toBeNull();
+  });
+
+  it('indexes message elements and resolves conversation turns and containers', () => {
+    document.body.innerHTML = `
+      <article data-testid="conversation-turn-1">
+        <div data-message-id="legacy-1">one</div>
+      </article>
+      <article data-turn-key="turn-2">
+        <div data-chatgpt-search-message-ids="u2 u2-alt">user</div>
+        <div data-dil-message-id="a2">assistant</div>
+      </article>
+    `;
+
+    const indexed = indexMessageElementsById();
+    expect(indexed.get('legacy-1')?.textContent).toBe('one');
+    expect(indexed.get('u2')?.textContent).toBe('user');
+    expect(indexed.get('u2-alt')?.textContent).toBe('user');
+    expect(indexed.get('a2')?.textContent).toBe('assistant');
+    expect(indexed.get('turn-2')?.tagName).toBe('ARTICLE');
+
+    const turns = getConversationTurns();
+    expect(turns).toHaveLength(1);
+    expect(findTurnContainer(indexed.get('legacy-1')!)).toBe(turns[0]);
+    expect(findTurnContainer(indexed.get('a2')!)).toBe(indexed.get('turn-2'));
+  });
+
+  it('supports jump turn lookup, ID lookup, ID detection, text candidates, and DOM signal', () => {
+    document.body.innerHTML = `
+      <section data-content-search-turn-key="t1" data-turn-key="u1">
+        <div data-chatgpt-search-message-ids="u1">
+          <div data-user-message-bubble="true">User question</div>
+        </div>
+        <div data-chatgpt-selection-message-id="a1">Assistant answer</div>
+      </section>
+      <section data-turn-key="u2">
+        <div data-message-id="m2"><div data-message-content>Legacy content</div></div>
+      </section>
+    `;
+
+    expect(getTurnElements()).toHaveLength(1);
+    expect(findMessageElementById('a1')?.textContent).toBe('Assistant answer');
+    expect(findMessageElementById('u1')?.getAttribute('data-user-message-bubble')).toBe('true');
+    expect(findMessageElementById('m2')?.hasAttribute('data-message-content')).toBe(true);
+    expect(findMessageElementById('u2')?.getAttribute('data-turn-key')).toBe('u2');
+    expect(hasMessageIdAttributes()).toBe(true);
+
+    const candidates = getJumpTextCandidates();
+    expect(candidates).toHaveLength(2);
+    expect(candidates[0]?.isUser).toBe(true);
+    expect(candidates[1]?.isUser).toBe(false);
+
+    expect(findClosestTurnKey(findMessageElementById('a1')!)?.getAttribute('data-turn-key')).toBe(
+      'u1',
+    );
+    expect(getThreadDomSignal()).toBe('2:1:1');
+  });
+
+  it('findThreadScrollContainer finds direct scroller or scrollable ancestor of main', () => {
+    document.body.innerHTML = `
+      <div id="direct-small" class="thread-scroll-container" style="overflow-y: auto"></div>
+      <div id="direct-large" data-app-action-timeline-scroll style="overflow-y: scroll"></div>
+    `;
+    const small = document.getElementById('direct-small')!;
+    const large = document.getElementById('direct-large')!;
+    Object.defineProperty(small, 'clientHeight', { value: 300 });
+    Object.defineProperty(large, 'clientHeight', { value: 600 });
+    expect(findThreadScrollContainer()).toBe(large);
+
+    document.body.innerHTML = `
+      <div id="outer-scroll" style="overflow-y: auto">
+        <main><div data-thread-find-target="conversation"></div></main>
+      </div>
+    `;
+    const outer = document.getElementById('outer-scroll')!;
+    Object.defineProperty(outer, 'clientHeight', { value: 500 });
+    expect(findThreadScrollContainer()).toBe(outer);
   });
 });
