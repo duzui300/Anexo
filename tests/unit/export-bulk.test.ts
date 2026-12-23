@@ -6,6 +6,7 @@ import {
   buildConversationZip,
   printBulkConversationsAsPdf,
 } from '@/domain/export-bulk';
+import { EXPORTED_HTML_CSP } from '@/domain/export-conversation';
 import type { ConversationDetail } from '@/types/chatgpt';
 
 const first: ConversationDetail = {
@@ -72,6 +73,20 @@ describe('buildConversationZip', () => {
     expect(printable).toContain('First question');
     expect(printable).toContain('Second answer');
   });
+
+  it('includes the restrictive Content-Security-Policy meta tag in all exported HTML files', () => {
+    const result = buildConversationZip([first, second], new Date('2026-10-24T00:00:00Z'), {
+      includePrintableHtml: true,
+    });
+    const files = unzipSync(result.bytes);
+    const htmlFiles = Object.entries(files).filter(([name]) => name.endsWith('.html'));
+    expect(htmlFiles).toHaveLength(3);
+
+    const expectedMeta = `<meta http-equiv="Content-Security-Policy" content="${EXPORTED_HTML_CSP}">`;
+    for (const [, bytes] of htmlFiles) {
+      expect(strFromU8(bytes)).toContain(expectedMeta);
+    }
+  });
 });
 
 describe('buildBulkPrintableHtml and printBulkConversationsAsPdf', () => {
@@ -109,6 +124,61 @@ describe('buildBulkPrintableHtml and printBulkConversationsAsPdf', () => {
     expect(html).toContain('Bob&#39;s &lt;script&gt;alert(1)&lt;/script&gt; Notes');
     expect(html).toContain('Check &lt;img onerror=&quot;x&quot;&gt; &amp; &#39;quotes&#39;');
     expect(html).toContain('conv-&#39;&lt;x&gt;');
+  });
+
+  it('includes the restrictive Content-Security-Policy meta tag in bulk printable HTML', () => {
+    const html = buildBulkPrintableHtml([first], new Date('2026-10-24T00:00:00Z'));
+    expect(html).toContain(
+      `<meta http-equiv="Content-Security-Policy" content="${EXPORTED_HTML_CSP}">`,
+    );
+  });
+
+  it('includes .tool-steps CSS rules and escaped tool-step markup in bulk printable HTML', () => {
+    const withTools: ConversationDetail = {
+      id: 'conv-tools',
+      title: 'Tool Run',
+      createTime: null,
+      updateTime: null,
+      messages: [
+        { id: 'u1', role: 'user', text: 'Check competitor pricing', createTime: null },
+        {
+          id: 'call1',
+          role: 'assistant',
+          recipient: 'web.search',
+          text: 'search("Q4 pricing <script>alert(1)</script>")',
+          createTime: null,
+        },
+        {
+          id: 'out1',
+          role: 'tool',
+          toolName: 'python',
+          text: 'margin = 71.8% & <img src=x onerror=alert(1)>',
+          createTime: null,
+        },
+        {
+          id: 'a1',
+          role: 'assistant',
+          recipient: 'all',
+          text: 'Pro tier gross margin is 71.8%.',
+          createTime: null,
+        },
+      ],
+    };
+
+    const html = buildBulkPrintableHtml([withTools], new Date('2026-10-24T00:00:00Z'));
+
+    expect(html).toContain('.tool-steps {');
+    expect(html).toContain('.tool-steps summary {');
+    expect(html).toContain('.tool-steps ul {');
+    expect(html).toContain('.tool-steps li {');
+    expect(html).toContain('<details class="tool-steps">');
+    expect(html).toContain('<summary>Tool activity (2 steps)</summary>');
+    expect(html).toContain('<strong>Web search</strong>');
+    expect(html).toContain('<strong>Python</strong>');
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).not.toContain('<img src=x');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
   });
 
   it('renders a clean empty state when given an empty conversation list', () => {

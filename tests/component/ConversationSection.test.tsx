@@ -171,6 +171,35 @@ describe('ConversationSection PDF export', () => {
       expect(mocks.printBulkConversationsAsPdf).toHaveBeenCalledWith([detail]);
     });
   });
+
+  it('shows an error notice when single PDF export fails', async () => {
+    mocks.getConversation.mockResolvedValue(detail);
+    mocks.printConversationAsPdf.mockResolvedValue(false);
+
+    const { container } = renderSection(['c1']);
+    fireEvent.click(container.querySelector('.ax-conv-row__menu-btn')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
+
+    await waitFor(() => {
+      expect(container.querySelector('.ax-sidebar__notice')).not.toBeNull();
+    });
+  });
+
+  it('shows an empty notice when bulk export fetches no conversations', async () => {
+    mocks.getConversation.mockResolvedValue(null);
+
+    const { container } = renderSection(['c1']);
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    fireEvent.click(container.querySelector<HTMLInputElement>('.ax-conv-check input')!);
+
+    const bulk = container.querySelector<HTMLElement>('.ax-bulk-bar')!;
+    fireEvent.click(within(bulk).getByRole('button', { name: 'Export PDF' }));
+
+    await waitFor(() => {
+      expect(within(bulk).getByText('No conversations could be exported.')).toBeInTheDocument();
+    });
+    expect(mocks.printBulkConversationsAsPdf).not.toHaveBeenCalled();
+  });
 });
 
 describe('ConversationSection bulk queue runner integration', () => {
