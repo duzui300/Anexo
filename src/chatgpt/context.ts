@@ -103,21 +103,3 @@ export function contextToText(messages: PageContextMessage[]): string {
 export function getSelectedText(): string {
   return (window.getSelection()?.toString() ?? '').trim();
 }
-
-export function getLastAssistantText(): string {
-  const messages = getConversationContext();
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message?.role === 'assistant') return message.content;
-  }
-  return '';
-}
-
-export async function getLastAssistantTextForChat(): Promise<string> {
-  const messages = await getConversationContextForChat();
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message?.role === 'assistant') return message.content;
-  }
-  return '';
-}

@@ -7,24 +7,10 @@ const COMPOSER_SELECTORS = [
   'textarea[data-id="root"]',
 ];
 
-const SEND_SELECTORS = [
-  '[data-testid="send-button"]',
-  'form[data-chatgpt-composer] button[type="submit"]',
-  'button#composer-submit-button',
-  'button[aria-label*="Send"]',
-];
-
 const STOP_SELECTORS = [
   '[data-testid="stop-button"]',
   'form[data-chatgpt-composer] button[aria-label="Stop"]',
   '[data-testid*="stop"]',
-];
-
-const ASSISTANT_SELECTORS = [
-  '[data-message-author-role="assistant"]',
-  '[data-chatgpt-search-unit-key$=":assistant"]',
-  '[data-chatgpt-selection-message-id]',
-  '[data-dil-message-id]',
 ];
 
 const CONTENT_SELECTORS = [
@@ -63,11 +49,6 @@ function sortByDocumentOrder(elements: HTMLElement[]): HTMLElement[] {
 export function isVisible(element: Element): boolean {
   const rect = element.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0;
-}
-
-export function getVisibleMain(): HTMLElement | null {
-  const mains = Array.from(document.querySelectorAll<HTMLElement>('main'));
-  return mains.find(isVisible) ?? mains[0] ?? null;
 }
 
 const CHAT_HISTORY_NAV_SELECTORS = [
@@ -194,16 +175,8 @@ export function getComposer(): HTMLElement | null {
   return firstVisible(COMPOSER_SELECTORS);
 }
 
-export function getSendButton(): HTMLElement | null {
-  return firstVisible(SEND_SELECTORS);
-}
-
 export function getStopButton(): HTMLElement | null {
   return firstVisible(STOP_SELECTORS);
-}
-
-export function getAssistantNodes(root: ParentNode = document): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(ASSISTANT_SELECTORS.join(',')));
 }
 
 export function getAssistantContent(node: Element): HTMLElement | null {

@@ -3,7 +3,7 @@ import { ChatGptApiError } from '../../src/chatgpt/client';
 import {
   checkBackend,
   deleteConversation,
-  listConversations,
+  listConversationPage,
   listProjects,
   normalizeConversationDetail,
   normalizeConversationSummary,
@@ -285,7 +285,7 @@ describe('backend calls', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const items = await listConversations({ limit: 5, offset: 10 });
+    const { items } = await listConversationPage({ limit: 5, offset: 10 });
     expect(items[0]?.id).toBe('c1');
 
     const conversationCall = fetchMock.mock.calls.find(([input]) =>
