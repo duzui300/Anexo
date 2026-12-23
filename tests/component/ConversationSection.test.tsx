@@ -76,7 +76,10 @@ function summary(id: string): ConversationSummary {
   };
 }
 
-function renderSection(ids = ['c1', 'c2']) {
+function renderSection(
+  ids = ['c1', 'c2'],
+  overrides: { bulkEnabled?: boolean; exportEnabled?: boolean; selectionResetKey?: string } = {},
+) {
   return render(
     <ConversationSection
       items={ids.map(summary)}
@@ -92,8 +95,9 @@ function renderSection(ids = ['c1', 'c2']) {
       knownConversationIds={ids}
       folders={{}}
       assignments={{}}
-      bulkEnabled
-      exportEnabled
+      selectionResetKey={overrides.selectionResetKey}
+      bulkEnabled={overrides.bulkEnabled ?? true}
+      exportEnabled={overrides.exportEnabled ?? true}
     />,
   );
 }
@@ -231,7 +235,11 @@ describe('ConversationSection bulk queue runner integration', () => {
     });
 
     expect(mocks.patchMutateAsync).toHaveBeenCalledTimes(1);
-    expect(mocks.patchMutateAsync).toHaveBeenCalledWith({ id: 'c1', patch: { isStarred: true } });
+    expect(mocks.patchMutateAsync).toHaveBeenCalledWith({
+      id: 'c1',
+      patch: { isStarred: true },
+      signal: expect.any(AbortSignal),
+    });
     expect(checkboxes[0]!.checked).toBe(false);
     expect(checkboxes[1]!.checked).toBe(true);
     expect(checkboxes[2]!.checked).toBe(true);
@@ -279,7 +287,7 @@ describe('ConversationSection bulk queue runner integration', () => {
 
   it('keeps failed items selected and retries only failed ids in one click', async () => {
     let failC2 = true;
-    mocks.deleteMutateAsync.mockImplementation(async (id: string) => {
+    mocks.deleteMutateAsync.mockImplementation(async ({ id }: { id: string }) => {
       if (id === 'c2' && failC2) {
         failC2 = false;
         throw new Error('Network error');
@@ -311,7 +319,145 @@ describe('ConversationSection bulk queue runner integration', () => {
     });
 
     expect(mocks.deleteMutateAsync).toHaveBeenCalledTimes(3);
-    expect(mocks.deleteMutateAsync).toHaveBeenLastCalledWith('c2');
+    expect(mocks.deleteMutateAsync).toHaveBeenLastCalledWith({
+      id: 'c2',
+      signal: expect.any(AbortSignal),
+    });
     expect(checkboxes[1]!.checked).toBe(false);
+  });
+
+  it('locks all bulk controls and checkboxes during queued bulk export and supports Stop', async () => {
+    const first = deferred<{
+      id: string;
+      title: string;
+      createTime: null;
+      updateTime: null;
+      messages: [];
+    } | null>();
+    mocks.getConversation.mockImplementation((_id: string, options?: { signal?: AbortSignal }) => {
+      return new Promise((resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+        });
+        void first.promise.then(resolve, reject);
+      });
+    });
+
+    const { container } = renderSection(['c1', 'c2']);
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    const checkboxes = container.querySelectorAll<HTMLInputElement>('.ax-conv-check input');
+    fireEvent.click(checkboxes[0]!);
+    fireEvent.click(checkboxes[1]!);
+
+    const bulk = container.querySelector<HTMLElement>('.ax-bulk-bar')!;
+    fireEvent.click(within(bulk).getByRole('button', { name: 'Export PDF' }));
+
+    await waitFor(() => {
+      expect(within(bulk).getByText('Processing 0 / 2…')).toBeInTheDocument();
+    });
+
+    expect(within(bulk).getByRole('button', { name: 'Star' })).toBeDisabled();
+    expect(within(bulk).getByRole('button', { name: 'Archive' })).toBeDisabled();
+    expect(within(bulk).getByRole('button', { name: 'Delete' })).toBeDisabled();
+    expect(within(bulk).getByRole('button', { name: 'Move' })).toBeDisabled();
+    expect(within(bulk).getByRole('combobox', { name: 'Move to folder' })).toBeDisabled();
+    expect(checkboxes[0]!).toBeDisabled();
+
+    fireEvent.click(within(bulk).getByRole('button', { name: 'Stop' }));
+
+    await waitFor(() => {
+      expect(within(bulk).getByText('Stopped at 0 / 2.')).toBeInTheDocument();
+    });
+    expect(mocks.printBulkConversationsAsPdf).not.toHaveBeenCalled();
+  });
+
+  it('exits selection on selectionResetKey change, prunes removed items, and hides bulk UI when bulkEnabled turns false', async () => {
+    const { container, rerender } = renderSection(['c1', 'c2'], {
+      selectionResetKey: 'all|none|false|',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    const checkboxes = container.querySelectorAll<HTMLInputElement>('.ax-conv-check input');
+    fireEvent.click(checkboxes[0]!);
+    fireEvent.click(checkboxes[1]!);
+    expect(container.querySelector('.ax-bulk-bar')).toHaveTextContent('2 selected');
+
+    // Removing c2 from items prunes it from selectedIds
+    rerender(
+      <ConversationSection
+        items={[summary('c1')]}
+        total={1}
+        loading={false}
+        error={null}
+        hasNextPage={false}
+        isFetchingNextPage={false}
+        onLoadMore={() => {}}
+        onRetry={() => {}}
+        searchQuery=""
+        selected="all"
+        knownConversationIds={['c1']}
+        folders={{}}
+        assignments={{}}
+        selectionResetKey="all|none|false|"
+        bulkEnabled
+        exportEnabled
+      />,
+    );
+    await waitFor(() => {
+      expect(container.querySelector('.ax-bulk-bar')).toHaveTextContent('1 selected');
+    });
+
+    // Changing selectionResetKey exits selection mode
+    rerender(
+      <ConversationSection
+        items={[summary('c1')]}
+        total={1}
+        loading={false}
+        error={null}
+        hasNextPage={false}
+        isFetchingNextPage={false}
+        onLoadMore={() => {}}
+        onRetry={() => {}}
+        searchQuery=""
+        selected="unfiled"
+        knownConversationIds={['c1']}
+        folders={{}}
+        assignments={{}}
+        selectionResetKey="unfiled|none|false|"
+        bulkEnabled
+        exportEnabled
+      />,
+    );
+    await waitFor(() => {
+      expect(container.querySelector('.ax-bulk-bar')).toBeNull();
+    });
+
+    // Re-enter selection then turn bulkEnabled false
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    expect(container.querySelector('.ax-bulk-bar')).not.toBeNull();
+    rerender(
+      <ConversationSection
+        items={[summary('c1')]}
+        total={1}
+        loading={false}
+        error={null}
+        hasNextPage={false}
+        isFetchingNextPage={false}
+        onLoadMore={() => {}}
+        onRetry={() => {}}
+        searchQuery=""
+        selected="unfiled"
+        knownConversationIds={['c1']}
+        folders={{}}
+        assignments={{}}
+        selectionResetKey="unfiled|none|false|"
+        bulkEnabled={false}
+        exportEnabled
+      />,
+    );
+    await waitFor(() => {
+      expect(container.querySelector('.ax-bulk-bar')).toBeNull();
+      expect(container.querySelectorAll('.ax-conv-check input')).toHaveLength(0);
+    });
   });
 });

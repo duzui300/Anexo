@@ -60,7 +60,7 @@ export function useConversationIndex(enabled: boolean) {
 export function useConversationDetail(id: string | null, enabled = true) {
   return useQuery({
     queryKey: conversationKeys.detail(id ?? 'none'),
-    queryFn: () => getConversation(id!),
+    queryFn: ({ signal }) => getConversation(id!, { signal }),
     enabled: Boolean(id) && enabled,
   });
 }
@@ -142,12 +142,20 @@ function removeFromPages(
   };
 }
 
+export type ConversationDeleteInput = string | { id: string; signal?: AbortSignal };
+
 export function useConversationDelete() {
   const client = useQueryClient();
 
   return useMutation({
-    mutationFn: async (id: string) => {
-      await deleteConversation(id);
+    mutationFn: async (input: ConversationDeleteInput) => {
+      const id = typeof input === 'string' ? input : input.id;
+      const signal = typeof input === 'string' ? undefined : input.signal;
+      if (signal) {
+        await deleteConversation(id, { signal });
+      } else {
+        await deleteConversation(id);
+      }
       await dispatchAndCommit({ kind: 'conversation/delete', conversationId: id });
       return id;
     },
@@ -171,10 +179,19 @@ export function useConversationPatch() {
   const client = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: ConversationPatch }) =>
-      patchConversation(id, patch),
-    onMutate: async ({ id, patch }) => {
+    mutationFn: ({
+      id,
+      patch,
+      signal,
+    }: {
+      id: string;
+      patch: ConversationPatch;
+      signal?: AbortSignal;
+    }) => (signal ? patchConversation(id, patch, { signal }) : patchConversation(id, patch)),
+    onMutate: async ({ id, patch, signal }) => {
+      if (signal?.aborted) return undefined;
       await client.cancelQueries({ queryKey: conversationKeys.all });
+      if (signal?.aborted) return undefined;
       const previousIndex = client.getQueriesData<InfiniteData<ConversationPage>>({
         queryKey: conversationKeys.index,
       });
@@ -201,8 +218,9 @@ export function useConversationPatch() {
       return { previous: [...previousIndex, ...previousSearch], detailKey, previousDetail };
     },
     onError: (_error, _variables, context) => {
-      for (const [key, data] of context?.previous ?? []) client.setQueryData(key, data);
-      if (context && context.previousDetail !== undefined) {
+      if (!context) return;
+      for (const [key, data] of context.previous) client.setQueryData(key, data);
+      if (context.previousDetail !== undefined) {
         client.setQueryData(context.detailKey, context.previousDetail);
       }
     },

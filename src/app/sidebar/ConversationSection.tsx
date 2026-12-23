@@ -10,7 +10,7 @@ import { addOutsidePointerDownListener } from '@/app/surface-host';
 import { getConversation } from '@/chatgpt/conversations';
 import { getConversationId } from '@/chatgpt/selectors';
 import type { Folder } from '@/data/schema';
-import { downloadBlob, downloadText } from '@/data/import-export';
+import { downloadText } from '@/data/import-export';
 import { folderColor } from '@/domain/folder-colors';
 import { buildFolderTree, flattenFolderTree } from '@/domain/folder-tree';
 import {
@@ -19,9 +19,8 @@ import {
   conversationToMarkdown,
   printConversationAsPdf,
 } from '@/domain/export-conversation';
-import { buildConversationZip, printBulkConversationsAsPdf } from '@/domain/export-bulk';
 import { groupByTimeBucket, type TimeBucket } from '@/domain/time-buckets';
-import type { ConversationDetail, ConversationSummary, ProjectSummary } from '@/types/chatgpt';
+import type { ConversationSummary, ProjectSummary } from '@/types/chatgpt';
 import { t, type MessageKey } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { formatConversationError } from '@/features/conversations/format-conversation-error';
@@ -94,6 +93,7 @@ interface ConversationSectionProps {
   folders: Record<string, Folder>;
   assignments: Record<string, string>;
   projectsById?: ReadonlyMap<string, ProjectSummary>;
+  selectionResetKey?: string;
   bulkEnabled: boolean;
   exportEnabled: boolean;
 }
@@ -113,6 +113,7 @@ export function ConversationSection({
   folders,
   assignments,
   projectsById,
+  selectionResetKey,
   bulkEnabled,
   exportEnabled,
 }: ConversationSectionProps) {
@@ -133,11 +134,10 @@ export function ConversationSection({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
-  const [bulkExporting, setBulkExporting] = useState(false);
-  const [bulkExportNotice, setBulkExportNotice] = useState<string | null>(null);
   const sentinelRef = useInfiniteScrollSentinel({ enabled: hasNextPage, onLoadMore });
+  const visibleIds = useMemo(() => items.map((item) => item.id), [items]);
   const {
-    selecting,
+    selectionActive,
     selectedIds,
     bulkMoveTarget,
     setBulkMoveTarget,
@@ -145,24 +145,29 @@ export function ConversationSection({
     bulkProgress,
     bulkAction,
     bulkBusy,
+    bulkExportNotice,
     toggleSelectMode,
     toggleSelected,
     bulkStar,
     bulkArchive,
     bulkDelete,
+    bulkExportZip,
+    bulkExportPdf,
     bulkMove,
     retryBulkFailed,
     resumeBulk,
     stopBulk,
   } = useBulkConversationActions({
     enabled: bulkEnabled,
+    resetKey: selectionResetKey,
+    visibleIds,
     initialMoveTarget: 'unfiled',
     autoEnterSelection: false,
     exitOnComplete: false,
     awaitMove: false,
     resetMoveTargetAfterMove: false,
     patchConversation: (input) => patch.mutateAsync(input),
-    deleteConversation: (id) => deleteChat.mutateAsync(id),
+    deleteConversation: (input) => deleteChat.mutateAsync(input),
   });
 
   const folderOptions = useMemo(
@@ -294,36 +299,6 @@ export function ConversationSection({
     }
   };
 
-  const bulkExport = async (format: 'zip' | 'pdf') => {
-    if (selectedIds.size === 0 || bulkExporting) return;
-    setBulkExporting(true);
-    setBulkExportNotice(null);
-    try {
-      const fetched = await Promise.all([...selectedIds].map((id) => getConversation(id)));
-      const details = fetched.filter((detail): detail is ConversationDetail => detail !== null);
-      if (details.length === 0) {
-        setBulkExportNotice(t('sidebar.bulkExportNone'));
-        return;
-      }
-      if (format === 'pdf') {
-        const ok = await printBulkConversationsAsPdf(details);
-        if (!ok) throw new Error(t('sidebar.exportFailed'));
-        return;
-      }
-      const result = buildConversationZip(details, new Date(), { includePrintableHtml: true });
-      downloadBlob(
-        `anexo-conversations-${new Date().toISOString().slice(0, 10)}.zip`,
-        result.bytes,
-        'application/zip',
-      );
-      setBulkExportNotice(t('sidebar.bulkExportDone', { count: String(details.length) }));
-    } catch {
-      setBulkExportNotice(t('sidebar.exportFailed'));
-    } finally {
-      setBulkExporting(false);
-    }
-  };
-
   const emptyText = searchQuery
     ? t('sidebar.noResults')
     : selected !== 'all' && selected !== 'unfiled'
@@ -340,11 +315,11 @@ export function ConversationSection({
             <button
               type="button"
               className="ax-icon-btn"
-              title={selecting ? t('sidebar.cancelSelect') : t('sidebar.select')}
-              aria-label={selecting ? t('sidebar.cancelSelect') : t('sidebar.select')}
+              title={selectionActive ? t('sidebar.cancelSelect') : t('sidebar.select')}
+              aria-label={selectionActive ? t('sidebar.cancelSelect') : t('sidebar.select')}
               onClick={toggleSelectMode}
             >
-              {selecting ? <CheckSquare size={14} /> : <Square size={14} />}
+              {selectionActive ? <CheckSquare size={14} /> : <Square size={14} />}
             </button>
           ) : null}
           <a
@@ -422,7 +397,7 @@ export function ConversationSection({
             return (
               <div key={conversation.id} className="ax-conv-item">
                 <div className="ax-conv-row" data-open={open}>
-                  {selecting ? (
+                  {selectionActive ? (
                     <label className="ax-conv-check">
                       <input
                         type="checkbox"
@@ -635,7 +610,7 @@ export function ConversationSection({
         </div>
       ) : null}
 
-      {selecting ? (
+      {selectionActive ? (
         <div className="ax-bulk-bar">
           <div className="ax-bulk-bar__summary">
             {t('sidebar.selectedCount', { count: String(selectedIds.size) })}
@@ -649,18 +624,22 @@ export function ConversationSection({
                 <button
                   type="button"
                   className="ax-btn ax-btn--primary"
-                  disabled={selectedIds.size === 0 || bulkExporting || bulkBusy}
-                  onClick={() => void bulkExport('zip')}
+                  disabled={selectedIds.size === 0 || bulkBusy}
+                  onClick={bulkExportZip}
                 >
-                  {bulkExporting ? t('sidebar.bulkExporting') : t('sidebar.bulkExport')}
+                  {bulkBusy && bulkAction === 'export-zip'
+                    ? t('sidebar.bulkExporting')
+                    : t('sidebar.bulkExport')}
                 </button>
                 <button
                   type="button"
                   className="ax-btn"
-                  disabled={selectedIds.size === 0 || bulkExporting || bulkBusy}
-                  onClick={() => void bulkExport('pdf')}
+                  disabled={selectedIds.size === 0 || bulkBusy}
+                  onClick={bulkExportPdf}
                 >
-                  {bulkExporting ? t('sidebar.bulkExporting') : t('sidebar.exportPdf')}
+                  {bulkBusy && bulkAction === 'export-pdf'
+                    ? t('sidebar.bulkExporting')
+                    : t('sidebar.exportPdf')}
                 </button>
               </>
             ) : null}
@@ -725,7 +704,11 @@ export function ConversationSection({
                   : t('sidebar.bulkDelete')}
             </button>
           </div>
-          {bulkExportNotice ? <div className="ax-bulk-bar__notice">{bulkExportNotice}</div> : null}
+          {bulkExportNotice ? (
+            <div className="ax-bulk-bar__notice" role="status" aria-live="polite">
+              {bulkExportNotice}
+            </div>
+          ) : null}
           {bulkProgress ? (
             <div className="ax-bulk-bar__notice" role="status" aria-live="polite">
               <div>

@@ -135,6 +135,10 @@ export function SidebarBody({ open }: { open: boolean }) {
     }
   };
 
+  const selectionResetKey = useMemo(
+    () => JSON.stringify([selected, selectedProjectId, starredOnly, search.trim()]),
+    [selected, selectedProjectId, starredOnly, search],
+  );
   const parentName = folderForm?.parentId ? db.folders[folderForm.parentId]?.name : null;
   const viewTotal =
     starredOnly || selected !== 'all' || selectedProjectId !== null
@@ -324,6 +328,7 @@ export function SidebarBody({ open }: { open: boolean }) {
           folders={db.folders}
           assignments={db.conversationFolders}
           projectsById={projectsById}
+          selectionResetKey={selectionResetKey}
           bulkEnabled={settings.features.bulk}
           exportEnabled={settings.features.export}
         />

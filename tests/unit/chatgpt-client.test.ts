@@ -265,6 +265,26 @@ describe('chatgpt HTTP client', () => {
       await vi.advanceTimersByTimeAsync(250);
       await rejection;
     });
+
+    it('throws AbortError without calling fetch if aborted while resolving access token', async () => {
+      let resolveToken!: (token: string | null) => void;
+      mockedGetToken.mockImplementationOnce(
+        () =>
+          new Promise<string | null>((resolve) => {
+            resolveToken = resolve;
+          }),
+      );
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+
+      const controller = new AbortController();
+      const request = chatGptFetch('/conversations', {}, { signal: controller.signal });
+      controller.abort();
+      resolveToken('late-token');
+
+      await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 
   describe('origin and path hardening', () => {
