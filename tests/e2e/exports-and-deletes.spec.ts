@@ -52,7 +52,8 @@ test('selects multiple conversations for bulk actions', async ({ openChatGptPage
   expect(downloadPath).toBeTruthy();
   const files = unzipSync(new Uint8Array(await readFile(downloadPath!)));
   expect(Object.keys(files).filter((name) => name.endsWith('.md'))).toHaveLength(2);
-  expect(Object.keys(files).filter((name) => name.endsWith('.html'))).toHaveLength(2);
+  expect(Object.keys(files).filter((name) => name.endsWith('.html'))).toHaveLength(3);
+  expect(Object.keys(files)).toContain('print-all.html');
   expect(Object.keys(files)).toContain('README.txt');
 
   await page.close();
