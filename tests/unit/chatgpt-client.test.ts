@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getChatGptAccessToken, invalidateChatGptAccessToken } from '@/chatgpt/auth';
 import { ChatGptApiError, chatGptFetch, chatGptJson } from '@/chatgpt/client';

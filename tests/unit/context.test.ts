@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { apiMessagesToContext, getConversationContext } from '../../src/chatgpt/context';
 import type { ConversationMessage } from '../../src/types/chatgpt';
