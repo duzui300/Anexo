@@ -4,6 +4,7 @@ import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { countAssignedConversations, folderDescendantIds } from '@/domain/folder-tree';
 import { countByConversationId, listFolderPaths } from '@/domain/session-board';
 import { groupByTimeBucket } from '@/domain/time-buckets';
+import { BulkActionBar } from '@/features/conversations/BulkActionBar';
 import { formatConversationError } from '@/features/conversations/format-conversation-error';
 import {
   useConversationDelete,
@@ -94,6 +95,10 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     return counts;
   }, [items]);
   const folderRows = useMemo(() => listFolderPaths(db.folders), [db.folders]);
+  const bulkFolderOptions = useMemo(
+    () => folderRows.map(({ folder, fullPath }) => ({ value: folder.id, label: fullPath })),
+    [folderRows],
+  );
   const pathById = useMemo(
     () => new Map(folderRows.map((row) => [row.folder.id, row.fullPath])),
     [folderRows],
@@ -541,166 +546,32 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
             ) : null}
 
             {selectionActive ? (
-              <div className="ax-board-bulk">
-                <div className="ax-board-bulk__summary">
-                  <span>{t('sidebar.selectedCount', { count: selectedIds.size })}</span>
-                  {bulkConfirm ? (
-                    <span className="ax-board-bulk__confirm">
-                      {t('board.confirmDelete', { count: selectedIds.size })}
-                    </span>
-                  ) : null}
-                  <button type="button" className="ax-board-clear" onClick={exitSelection}>
-                    {t('common.cancel')}
-                  </button>
-                </div>
-                <div className="ax-board-bulk__actions">
-                  {settings.features.export ? (
-                    <>
-                      <button
-                        type="button"
-                        className="ax-btn ax-btn--primary"
-                        disabled={selectedIds.size === 0 || bulkBusy}
-                        onClick={bulkExportZip}
-                      >
-                        {bulkBusy && bulkAction === 'export-zip'
-                          ? t('sidebar.bulkExporting')
-                          : t('sidebar.bulkExport')}
-                      </button>
-                      <button
-                        type="button"
-                        className="ax-btn"
-                        disabled={selectedIds.size === 0 || bulkBusy}
-                        onClick={bulkExportPdf}
-                      >
-                        {bulkBusy && bulkAction === 'export-pdf'
-                          ? t('sidebar.bulkExporting')
-                          : t('sidebar.exportPdf')}
-                      </button>
-                    </>
-                  ) : null}
-                  <select
-                    className="ax-select"
-                    value={bulkMoveTarget}
-                    disabled={bulkBusy}
-                    aria-label={t('sidebar.moveTo')}
-                    onChange={(event) => {
-                      setBulkMoveTarget(event.target.value);
-                      setBulkConfirm(false);
-                    }}
-                  >
-                    <option value="" disabled>
-                      {t('sidebar.moveTo')}
-                    </option>
-                    <option value="unfiled">{t('sidebar.moveToUnfiled')}</option>
-                    {folderRows.map(({ folder, fullPath }) => (
-                      <option key={folder.id} value={folder.id}>
-                        {fullPath}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    className="ax-btn"
-                    disabled={selectedIds.size === 0 || !bulkMoveTarget || bulkBusy}
-                    onClick={() => void bulkMove()}
-                  >
-                    {t('sidebar.bulkMove')}
-                  </button>
-                  <button
-                    type="button"
-                    className="ax-btn"
-                    disabled={selectedIds.size === 0 || bulkBusy}
-                    onClick={() => bulkStar(true)}
-                  >
-                    {t('sidebar.bulkStar')}
-                  </button>
-                  <button
-                    type="button"
-                    className="ax-btn"
-                    disabled={selectedIds.size === 0 || bulkBusy}
-                    onClick={() => bulkStar(false)}
-                  >
-                    {t('sidebar.bulkUnstar')}
-                  </button>
-                  <button
-                    type="button"
-                    className="ax-btn"
-                    disabled={selectedIds.size === 0 || bulkBusy}
-                    onClick={bulkArchive}
-                  >
-                    {t('sidebar.bulkArchive')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`ax-btn${bulkConfirm ? ' ax-btn--danger' : ''}`}
-                    disabled={selectedIds.size === 0 || bulkBusy}
-                    onClick={bulkDelete}
-                  >
-                    {bulkBusy && bulkAction === 'delete'
-                      ? t('sidebar.bulkDeleting')
-                      : bulkConfirm
-                        ? t('common.confirm')
-                        : t('sidebar.bulkDelete')}
-                  </button>
-                </div>
-                {bulkExportNotice ? (
-                  <div className="ax-bulk-bar__notice" role="status" aria-live="polite">
-                    {bulkExportNotice}
-                  </div>
-                ) : null}
-                {bulkProgress ? (
-                  <div className="ax-bulk-bar__notice" role="status" aria-live="polite">
-                    <div>
-                      {bulkProgress.status === 'running'
-                        ? t('sidebar.bulkRunning', {
-                            completed: bulkProgress.completed,
-                            total: bulkProgress.total,
-                          })
-                        : bulkProgress.status === 'paused' &&
-                            bulkProgress.pausedReason === 'rate_limit'
-                          ? t('sidebar.bulkPausedRateLimit', {
-                              completed: bulkProgress.completed,
-                              total: bulkProgress.total,
-                            })
-                          : bulkProgress.status === 'stopped'
-                            ? t('sidebar.bulkStopped', {
-                                completed: bulkProgress.completed,
-                                total: bulkProgress.total,
-                              })
-                            : bulkAction === 'delete'
-                              ? t('sidebar.bulkDeleteFailed', {
-                                  count: bulkProgress.failedIds.length,
-                                })
-                              : t('sidebar.bulkFailed', {
-                                  count: bulkProgress.failedIds.length,
-                                })}
-                    </div>
-                    {bulkBusy || bulkProgress.failedIds.length > 0 ? (
-                      <div className="ax-board-bulk__actions" style={{ marginTop: 4 }}>
-                        {bulkProgress.status === 'paused' ? (
-                          <button
-                            type="button"
-                            className="ax-btn ax-btn--primary"
-                            onClick={resumeBulk}
-                          >
-                            {t('sidebar.bulkResume')}
-                          </button>
-                        ) : null}
-                        {bulkBusy ? (
-                          <button type="button" className="ax-btn" onClick={stopBulk}>
-                            {t('common.stop')}
-                          </button>
-                        ) : null}
-                        {!bulkBusy && bulkProgress.failedIds.length > 0 ? (
-                          <button type="button" className="ax-btn" onClick={retryBulkFailed}>
-                            {t('sidebar.bulkRetryFailed', { count: bulkProgress.failedIds.length })}
-                          </button>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
+              <BulkActionBar
+                variant="board"
+                selectedCount={selectedIds.size}
+                exportEnabled={settings.features.export}
+                folderOptions={bulkFolderOptions}
+                moveTarget={bulkMoveTarget}
+                confirmDelete={bulkConfirm}
+                progress={bulkProgress}
+                action={bulkAction}
+                busy={bulkBusy}
+                exportNotice={bulkExportNotice}
+                onCancel={exitSelection}
+                onMoveTargetChange={(target) => {
+                  setBulkMoveTarget(target);
+                  setBulkConfirm(false);
+                }}
+                onMove={() => void bulkMove()}
+                onStar={bulkStar}
+                onArchive={bulkArchive}
+                onDelete={bulkDelete}
+                onExportZip={bulkExportZip}
+                onExportPdf={bulkExportPdf}
+                onResume={resumeBulk}
+                onStop={stopBulk}
+                onRetryFailed={retryBulkFailed}
+              />
             ) : null}
           </main>
 
