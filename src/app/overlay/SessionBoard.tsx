@@ -1,35 +1,23 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Bookmark, CheckSquare, Search, Sparkles, Square, StickyNote, X } from 'lucide-react';
-import { ChatGptApiError } from '@/chatgpt/client';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
-import {
-  retryFailedBulkItems,
-  runBulkQueue,
-  type BulkProgress,
-  type BulkRunHandle,
-} from '@/domain/bulk-runner';
-import { mergeConversationSummaries } from '@/domain/conversation-list';
 import { countAssignedConversations, folderDescendantIds } from '@/domain/folder-tree';
 import { countByConversationId, listFolderPaths } from '@/domain/session-board';
 import { groupByTimeBucket } from '@/domain/time-buckets';
-import {
-  conversationItems,
-  useConversationDelete,
-  useConversationIndex,
-  useConversationPatch,
-  useConversationSearch,
-} from '@/features/conversations/hooks';
-import { useDebouncedValue } from '@/features/conversations/use-debounced-value';
+import { formatConversationError } from '@/features/conversations/format-conversation-error';
+import { useConversationDelete, useConversationPatch } from '@/features/conversations/hooks';
+import { useBulkConversationActions } from '@/features/conversations/use-bulk-conversation-actions';
+import { useConversationFeed } from '@/features/conversations/use-conversation-feed';
 import { t } from '@/i18n';
-import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { AnexoMark } from '@/ui/AnexoMark';
+import { computeFloatingMenuPlacement } from '@/ui/floating-menu-placement';
 import { useDialogFocus } from '@/ui/use-dialog-focus';
+import { useInfiniteScrollSentinel } from '@/ui/use-infinite-scroll-sentinel';
 import { TIME_KEYS } from '../sidebar/ConversationSection';
 import { SessionAiDrawer } from './SessionAiDrawer';
 import {
   SessionBoardCard,
-  computeMoveMenuPosition,
   hasDraggedConversationIds,
   readDraggedIds,
   writeDraggedIds,
@@ -38,53 +26,23 @@ import {
 import { SessionBoardRail, type BoardScope } from './SessionBoardRail';
 import { SessionMoveMenu } from './SessionMoveMenu';
 
-type BulkActionKind = 'star' | 'unstar' | 'archive' | 'delete';
-
-function errorMessage(error: unknown): string {
-  if (error instanceof ChatGptApiError) {
-    if (error.status === 401) return t('sidebar.signIn');
-    if (error.status === 429) return t('sidebar.rateLimited');
-  }
-  return t('sidebar.loadFailed');
-}
-
 export function SessionBoard({ onClose }: { onClose: () => void }) {
   const db = useDbStore((state) => state.db);
   const settings = useSettings();
   const currentConversationId = useCurrentConversationId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
   const moveTriggerRef = useRef<HTMLElement | null>(null);
 
   const [query, setQuery] = useState('');
-  const debouncedQuery = useDebouncedValue(query.trim(), 220);
   const [scope, setScope] = useState<BoardScope>('all');
   const [notesOnly, setNotesOnly] = useState(false);
   const [bookmarksOnly, setBookmarksOnly] = useState(false);
-  const [selecting, setSelecting] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [bulkMoveTarget, setBulkMoveTarget] = useState('');
-  const [bulkConfirm, setBulkConfirm] = useState(false);
-  const [bulkProgress, setBulkProgress] = useState<BulkProgress | null>(null);
-  const [bulkAction, setBulkAction] = useState<BulkActionKind | null>(null);
-  const bulkHandleRef = useRef<BulkRunHandle | null>(null);
-  const mountedRef = useRef(true);
   const [draggingIds, setDraggingIds] = useState<Set<string>>(new Set());
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [moveMenu, setMoveMenu] = useState<MoveMenuState | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
-  const selectionActive = settings.features.bulk && selecting;
-  const bulkBusy = bulkProgress?.status === 'running' || bulkProgress?.status === 'paused';
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      bulkHandleRef.current?.stop();
-    };
-  }, []);
 
   const closeMoveMenu = (restoreFocus: boolean) => {
     setMoveMenu(null);
@@ -100,26 +58,64 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     return true;
   });
 
-  const index = useConversationIndex(true);
-  const items = useMemo(() => conversationItems(index.data), [index.data]);
-  const total = index.data?.pages[0]?.total ?? null;
-  const serverSearch = useConversationSearch(debouncedQuery);
-  const searchItems = useMemo(() => conversationItems(serverSearch.data), [serverSearch.data]);
-  const immediateQuery = query.trim();
-  const pending = immediateQuery !== debouncedQuery;
-  const needle = (pending ? immediateQuery : debouncedQuery).toLowerCase();
-  const localMatches = useMemo(() => {
-    if (!needle) return items;
-    return items.filter((conversation) => conversation.title.toLowerCase().includes(needle));
-  }, [items, needle]);
-  const sourceItems = useMemo(() => {
-    if (!needle) return items;
-    // While the debounce settles, show local title matches immediately. Once it
-    // has settled, server results can match message content, so keep them
-    // without title-filtering.
-    if (pending) return localMatches;
-    return mergeConversationSummaries(searchItems, localMatches);
-  }, [items, localMatches, needle, pending, searchItems]);
+  const {
+    items,
+    sourceItems,
+    total,
+    immediateQuery,
+    loading,
+    isSearching,
+    error,
+    hasNextPage,
+    isFetchingNextPage,
+    loadMore,
+    retry,
+  } = useConversationFeed({ query, enabled: true, debounceMode: 'immediate' });
+  const sentinelRef = useInfiniteScrollSentinel({ enabled: hasNextPage, onLoadMore: loadMore });
+
+  const patch = useConversationPatch();
+  const deleteChat = useConversationDelete();
+  const {
+    selecting,
+    selectedIds,
+    setSelectedIds,
+    bulkMoveTarget,
+    setBulkMoveTarget,
+    bulkConfirm,
+    setBulkConfirm,
+    bulkProgress,
+    bulkAction,
+    bulkBusy,
+    exitSelection,
+    toggleSelectMode,
+    toggleSelected,
+    bulkStar,
+    bulkArchive,
+    bulkDelete,
+    moveConversations,
+    bulkMove,
+    retryBulkFailed,
+    resumeBulk,
+    stopBulk,
+  } = useBulkConversationActions({
+    enabled: settings.features.bulk,
+    initialMoveTarget: '',
+    autoEnterSelection: true,
+    exitOnComplete: true,
+    awaitMove: true,
+    resetMoveTargetAfterMove: true,
+    onMoveComplete: ({ count, failed }) => {
+      setNotice(
+        failed > 0
+          ? { text: t('board.moveFailed'), error: true }
+          : { text: t('board.moved', { count }), error: false },
+      );
+      setDropTarget(null);
+    },
+    patchConversation: (input) => patch.mutateAsync(input),
+    deleteConversation: (id) => deleteChat.mutateAsync(id),
+  });
+  const selectionActive = settings.features.bulk && selecting;
 
   const folderRows = useMemo(() => listFolderPaths(db.folders), [db.folders]);
   const pathById = useMemo(
@@ -156,14 +152,8 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     if (settings.features.bulk) return;
-    bulkHandleRef.current?.stop();
-    bulkHandleRef.current = null;
-    setBulkProgress(null);
-    setBulkAction(null);
-    setSelecting(false);
-    setSelectedIds(new Set());
-    setBulkConfirm(false);
-  }, [settings.features.bulk]);
+    exitSelection();
+  }, [exitSelection, settings.features.bulk]);
 
   useEffect(() => {
     if (typeof scope === 'object' && !db.folders[scope.folderId]) setScope('all');
@@ -211,15 +201,9 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   // A scope or filter change makes a hidden selection dangerous, because the
   // bulk bar would act on chats the user can no longer see.
   useEffect(() => {
-    bulkHandleRef.current?.stop();
-    bulkHandleRef.current = null;
-    setBulkProgress(null);
-    setBulkAction(null);
+    exitSelection();
     setMoveMenu(null);
-    setSelecting(false);
-    setSelectedIds(new Set());
-    setBulkConfirm(false);
-  }, [scope, notesOnly, bookmarksOnly, immediateQuery]);
+  }, [exitSelection, scope, notesOnly, bookmarksOnly, immediateQuery]);
 
   useEffect(() => {
     setSelectedIds((current) => {
@@ -228,86 +212,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
       const next = new Set([...current].filter((id) => visible.has(id)));
       return next.size === current.size ? current : next;
     });
-  }, [filtered]);
-
-  const loading = pending || (debouncedQuery ? serverSearch.isPending : index.isPending);
-  const error = debouncedQuery ? serverSearch.error : index.error;
-  const hasNextPage = debouncedQuery ? serverSearch.hasNextPage : index.hasNextPage;
-  const isFetchingNextPage = debouncedQuery
-    ? serverSearch.isFetchingNextPage
-    : index.isFetchingNextPage;
-
-  const loadMore = () => {
-    if (debouncedQuery) void serverSearch.fetchNextPage();
-    else void index.fetchNextPage();
-  };
-  const loadMoreRef = useRef(loadMore);
-  loadMoreRef.current = loadMore;
-
-  useEffect(() => {
-    const node = sentinelRef.current;
-    if (!node || !hasNextPage) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) loadMoreRef.current();
-      },
-      { rootMargin: '240px' },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [hasNextPage]);
-
-  const retry = () => {
-    if (debouncedQuery) void serverSearch.refetch();
-    else void index.refetch();
-  };
-
-  const patch = useConversationPatch();
-  const deleteChat = useConversationDelete();
-
-  const exitSelection = () => {
-    bulkHandleRef.current?.stop();
-    bulkHandleRef.current = null;
-    setBulkProgress(null);
-    setBulkAction(null);
-    setSelecting(false);
-    setSelectedIds(new Set());
-    setBulkConfirm(false);
-  };
-
-  const toggleSelectMode = () => {
-    if (selecting) exitSelection();
-    else setSelecting(true);
-  };
-
-  const toggleSelected = (id: string, checked: boolean) => {
-    if (!settings.features.bulk || bulkBusy) return;
-    setBulkConfirm(false);
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-    if (checked) setSelecting(true);
-  };
-
-  const moveConversations = async (ids: string[], folderId: string | null) => {
-    if (ids.length === 0) return;
-    const results = await Promise.allSettled(
-      ids.map((conversationId) =>
-        dispatchAndCommit({ kind: 'conversation/move', conversationId, folderId }),
-      ),
-    );
-    const failed = results.filter((result) => result.status === 'rejected').length;
-    setNotice(
-      failed > 0
-        ? { text: t('board.moveFailed'), error: true }
-        : { text: t('board.moved', { count: ids.length }), error: false },
-    );
-    exitSelection();
-    setDropTarget(null);
-  };
+  }, [filtered, setSelectedIds]);
 
   const openMoveMenu = (conversationId: string, anchor: HTMLElement) => {
     if (moveMenu?.conversationId === conversationId) {
@@ -316,7 +221,14 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     }
 
     moveTriggerRef.current = anchor;
-    setMoveMenu(computeMoveMenuPosition(conversationId, anchor));
+    setMoveMenu({
+      conversationId,
+      ...computeFloatingMenuPlacement(
+        anchor.getBoundingClientRect(),
+        { width: window.innerWidth, height: window.innerHeight },
+        { width: 280, flipThreshold: 260, maxHeightCap: 420, align: 'start' },
+      ),
+    });
   };
 
   const chooseMoveTarget = (folderId: string | null) => {
@@ -325,85 +237,6 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     closeMoveMenu(true);
     if ((db.conversationFolders[conversationId] ?? null) === folderId) return;
     void moveConversations([conversationId], folderId);
-  };
-
-  const executeBulkItem = async (action: BulkActionKind, id: string) => {
-    if (action === 'star') {
-      await patch.mutateAsync({ id, patch: { isStarred: true } });
-    } else if (action === 'unstar') {
-      await patch.mutateAsync({ id, patch: { isStarred: false } });
-    } else if (action === 'archive') {
-      await patch.mutateAsync({ id, patch: { isArchived: true } });
-    } else {
-      await deleteChat.mutateAsync(id);
-    }
-  };
-
-  const finishBulkRun = async (action: BulkActionKind, handle: BulkRunHandle) => {
-    bulkHandleRef.current = handle;
-    setBulkAction(action);
-    setBulkConfirm(false);
-    const result = await handle.promise;
-    if (!mountedRef.current || bulkHandleRef.current !== handle) return;
-    bulkHandleRef.current = null;
-    if (result.status === 'stopped') {
-      setBulkProgress(result);
-      setSelectedIds(new Set([...result.failedIds, ...result.remainingIds]));
-    } else if (result.failedIds.length > 0) {
-      setBulkProgress(result);
-      setSelectedIds(new Set(result.failedIds));
-    } else {
-      exitSelection();
-    }
-  };
-
-  const runBulkAction = (action: BulkActionKind) => {
-    if (selectedIds.size === 0 || bulkBusy) return;
-    const handle = runBulkQueue({
-      ids: [...selectedIds],
-      runItem: (id) => executeBulkItem(action, id),
-      onProgress: (progress) => {
-        if (mountedRef.current) setBulkProgress(progress);
-      },
-    });
-    void finishBulkRun(action, handle);
-  };
-
-  const retryBulkFailed = () => {
-    if (!bulkAction || !bulkProgress || bulkProgress.failedIds.length === 0 || bulkBusy) return;
-    const handle = retryFailedBulkItems(bulkProgress, {
-      runItem: (id) => executeBulkItem(bulkAction, id),
-      onProgress: (progress) => {
-        if (mountedRef.current) setBulkProgress(progress);
-      },
-    });
-    void finishBulkRun(bulkAction, handle);
-  };
-
-  const bulkStar = (isStarred: boolean) => {
-    runBulkAction(isStarred ? 'star' : 'unstar');
-  };
-
-  const bulkArchive = () => {
-    runBulkAction('archive');
-  };
-
-  const bulkMove = async () => {
-    if (selectedIds.size === 0 || !bulkMoveTarget || bulkBusy) return;
-    const target = bulkMoveTarget === 'unfiled' ? null : bulkMoveTarget;
-    await moveConversations([...selectedIds], target);
-    setBulkMoveTarget('');
-  };
-
-  const bulkDelete = () => {
-    if (selectedIds.size === 0 || bulkBusy) return;
-    if (!bulkConfirm) {
-      setBulkConfirm(true);
-      setBulkProgress(null);
-      setBulkAction(null);
-      return;
-    }
-    runBulkAction('delete');
   };
 
   const openConversation = (id: string) => {
@@ -493,7 +326,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
               onChange={(event) => setQuery(event.target.value)}
             />
           </div>
-          {serverSearch.isFetching && debouncedQuery ? (
+          {isSearching ? (
             <span className="ax-board__search-status">{t('board.searching')}</span>
           ) : null}
           <span className="ax-spacer" />
@@ -608,7 +441,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
 
             {error && filtered.length === 0 ? (
               <div className="ax-board-state">
-                <div className="ax-empty">{errorMessage(error)}</div>
+                <div className="ax-empty">{formatConversationError(error)}</div>
                 <button type="button" className="ax-btn" onClick={retry}>
                   {t('sidebar.retry')}
                 </button>
@@ -790,17 +623,13 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                           <button
                             type="button"
                             className="ax-btn ax-btn--primary"
-                            onClick={() => bulkHandleRef.current?.resume()}
+                            onClick={resumeBulk}
                           >
                             {t('sidebar.bulkResume')}
                           </button>
                         ) : null}
                         {bulkBusy ? (
-                          <button
-                            type="button"
-                            className="ax-btn"
-                            onClick={() => bulkHandleRef.current?.stop()}
-                          >
+                          <button type="button" className="ax-btn" onClick={stopBulk}>
                             {t('common.stop')}
                           </button>
                         ) : null}
