@@ -2,7 +2,7 @@ import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { registerAiPort, testAiConnection } from '@/ai/background';
 import type { DbCommand } from '@/data/commands';
-import { dispatchCommand, getDb, initDb } from '@/data/db-service';
+import { dispatchCommand, getDb, initDb, listBackups, restoreBackup } from '@/data/db-service';
 import type { Settings } from '@/data/schema';
 import {
   clearTabHandoffs,
@@ -87,6 +87,10 @@ export default defineBackground(() => {
     switch (message.type) {
       case 'db:snapshot':
         return getDb();
+      case 'db:backups:list':
+        return listBackups();
+      case 'db:backups:restore':
+        return restoreBackup(message.key);
       case 'db:command': {
         if (!isExtensionPageSender(sender)) {
           if (touchesAiSettings(message.command)) {

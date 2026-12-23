@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import type { RuntimeResult } from '@/types/messages';
 import type { DbCommand } from './commands';
+import type { BackupSummary } from './db-service';
 import { DB_KEY } from './keys';
 import type { AnexoDb } from './schema';
 
@@ -15,6 +16,20 @@ export async function dispatchDbCommand(command: DbCommand): Promise<AnexoDb> {
   const response = (await browser.runtime.sendMessage({ type: 'db:command', command })) as
     RuntimeResult<AnexoDb> | undefined;
   if (!response?.ok) throw new Error(response?.error ?? 'Anexo command failed');
+  return response.data;
+}
+
+export async function fetchBackups(): Promise<BackupSummary[]> {
+  const response = (await browser.runtime.sendMessage({ type: 'db:backups:list' })) as
+    RuntimeResult<BackupSummary[]> | undefined;
+  if (!response?.ok) throw new Error(response?.error ?? 'Could not load Anexo backups');
+  return response.data;
+}
+
+export async function restoreDbBackup(key: string): Promise<AnexoDb> {
+  const response = (await browser.runtime.sendMessage({ type: 'db:backups:restore', key })) as
+    RuntimeResult<AnexoDb> | undefined;
+  if (!response?.ok) throw new Error(response?.error ?? 'Could not restore Anexo backup');
   return response.data;
 }
 

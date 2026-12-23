@@ -471,6 +471,47 @@ export const en = {
   'boardAi.actionArchive': 'Archive {count} chat(s)',
   'boardAi.actionUnarchive': 'Unarchive {count} chat(s)',
   'boardAi.actionDeleteChats': 'Permanently delete {count} chat(s)',
+
+  'dataTransfer.importTitle': 'Import Anexo backup',
+  'dataTransfer.importFile': 'File: {name}',
+  'dataTransfer.modeLabel': 'Import mode',
+  'dataTransfer.modeMerge': 'Merge (recommended)',
+  'dataTransfer.modeReplace': 'Replace all',
+  'dataTransfer.mergeDesc':
+    'Combine records from this backup with your local workspace. Local AI settings and API keys are never overwritten.',
+  'dataTransfer.replaceWarning':
+    'Replacing all data will overwrite your local folders, conversation assignments, bookmarks, notes, prompts, and non-AI settings. Local AI settings and API keys stay untouched, and an automatic backup is saved first.',
+  'dataTransfer.strategyLabel': 'When an item exists in both places',
+  'dataTransfer.strategyKeepLocal': 'Keep local',
+  'dataTransfer.strategyPreferIncoming': 'Prefer incoming',
+  'dataTransfer.strategyNewest': 'Keep newest',
+  'dataTransfer.summaryTitle': 'Changes preview',
+  'dataTransfer.colFolders': 'Folders',
+  'dataTransfer.colAssignments': 'Conversation assignments',
+  'dataTransfer.colBookmarks': 'Bookmarks',
+  'dataTransfer.colNotes': 'Notes',
+  'dataTransfer.colPrompts': 'Prompts',
+  'dataTransfer.colPacks': 'Starter packs',
+  'dataTransfer.countNew': '+{count} new',
+  'dataTransfer.countConflicts': '{count} conflicts',
+  'dataTransfer.countSkipped': '{count} skipped',
+  'dataTransfer.countIncoming': '{count} in backup',
+  'dataTransfer.mergeSettings': 'Also merge non-AI settings (theme, language, feature toggles)',
+  'dataTransfer.mergeSettingsHint':
+    'Local AI provider settings, API keys, and local flags remain untouched.',
+  'dataTransfer.confirmMerge': 'Merge backup',
+  'dataTransfer.confirmReplace': 'Replace all data',
+  'dataTransfer.importing': 'Importing…',
+  'dataTransfer.backupsTitle': 'Automatic backups',
+  'dataTransfer.backupsDesc':
+    'Anexo keeps up to 3 automatic snapshots before imports, restores, and resets.',
+  'dataTransfer.backupsEmpty': 'No automatic backups yet.',
+  'dataTransfer.backupRestore': 'Restore',
+  'dataTransfer.backupRestoring': 'Restoring…',
+  'dataTransfer.backupInvalid': 'Unreadable backup',
+  'dataTransfer.backupCounts':
+    '{folders} folders · {bookmarks} bookmarks · {notes} notes · {prompts} prompts',
+  'dataTransfer.restored': 'Backup restored.',
 } as const;
 
 export type MessageKey = keyof typeof en;

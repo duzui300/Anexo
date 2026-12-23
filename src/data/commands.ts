@@ -1,3 +1,4 @@
+import { mergeDatabases, type DbMergeOptions } from '@/domain/db-merge';
 import { mergeDeep } from '@/domain/deep-merge';
 import { createDefaultDb } from './defaults';
 import type {
@@ -39,6 +40,7 @@ export type DbCommand =
   | { kind: 'settings/patch'; patch: DeepPartial<Settings> }
   | { kind: 'flags/patch'; patch: Partial<LocalFlags> }
   | { kind: 'batch'; commands: DbCommand[] }
+  | { kind: 'db/merge'; db: AnexoDb; options?: DbMergeOptions }
   | { kind: 'db/replace'; db: AnexoDb }
   | { kind: 'db/reset' };
 
@@ -221,7 +223,12 @@ export function applyCommand(current: AnexoDb, command: DbCommand): AnexoDb {
     case 'batch': {
       let next = db;
       for (const item of command.commands) {
-        if (item.kind === 'batch' || item.kind === 'db/replace' || item.kind === 'db/reset') {
+        if (
+          item.kind === 'batch' ||
+          item.kind === 'db/merge' ||
+          item.kind === 'db/replace' ||
+          item.kind === 'db/reset'
+        ) {
           throw new Error(`Unsupported command inside batch: ${item.kind}`);
         }
         next = applyCommand(next, item);
@@ -229,8 +236,14 @@ export function applyCommand(current: AnexoDb, command: DbCommand): AnexoDb {
       return next;
     }
 
+    case 'db/merge': {
+      return mergeDatabases(current, command.db, command.options);
+    }
+
     case 'db/replace': {
-      return structuredClone(command.db);
+      const next = structuredClone(command.db);
+      next.settings.ai = structuredClone(current.settings.ai);
+      return next;
     }
 
     case 'db/reset': {

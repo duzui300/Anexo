@@ -13,7 +13,8 @@ vi.mock('wxt/browser', () => ({
   },
 }));
 
-import { getApiKey, saveApiKey } from '../../src/platform/secrets';
+import { browser } from 'wxt/browser';
+import { clearApiKey, getApiKey, saveApiKey } from '../../src/platform/secrets';
 
 class FakeRequest {
   result: unknown = undefined;
@@ -170,5 +171,59 @@ describe('secrets IndexedDB transactions', () => {
     expect(settled).toBe(true);
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toMatch(/aborted/);
+  });
+
+  it('propagates IndexedDB deletion failure when saving to session storage', async () => {
+    const promise = saveApiKey('session-key', 'session');
+
+    await flush();
+    const tx = idb.transactions[0]!;
+    tx.abort(new Error('Device key delete blocked'));
+
+    await expect(promise).rejects.toThrow(/Device key delete blocked/);
+  });
+
+  it('propagates session storage removal failure when saving to device storage', async () => {
+    vi.mocked(browser.storage.session.remove).mockRejectedValueOnce(
+      new Error('Session remove failed'),
+    );
+
+    const promise = saveApiKey('device-key', 'device');
+
+    await flush();
+    const tx = idb.transactions[0]!;
+    tx.requests[0]!.succeed('aiApiKey');
+    tx.complete();
+
+    await expect(promise).rejects.toThrow(/Session remove failed/);
+  });
+
+  it('clears reachable store and throws when clearApiKey fails in one backend', async () => {
+    vi.mocked(browser.storage.session.remove).mockClear();
+    vi.mocked(browser.storage.session.remove).mockResolvedValueOnce(undefined);
+
+    const promise = clearApiKey();
+
+    await flush();
+    const tx = idb.transactions[0]!;
+    tx.abort(new Error('IDB delete failed'));
+
+    await expect(promise).rejects.toThrow(/IDB delete failed/);
+    expect(browser.storage.session.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears device key and throws when session remove fails during clearApiKey', async () => {
+    vi.mocked(browser.storage.session.remove).mockRejectedValueOnce(
+      new Error('Session clear failed'),
+    );
+
+    const promise = clearApiKey();
+
+    await flush();
+    const tx = idb.transactions[0]!;
+    tx.requests[0]!.succeed(undefined);
+    tx.complete();
+
+    await expect(promise).rejects.toThrow(/Session clear failed/);
   });
 });

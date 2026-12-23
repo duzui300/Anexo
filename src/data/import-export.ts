@@ -1,13 +1,16 @@
+import { DEFAULT_SETTINGS } from './defaults';
 import { normalizeDb } from './migrations';
 import type { AnexoDb } from './schema';
 
 export function serializeDb(db: AnexoDb): string {
+  const sanitized = structuredClone(db);
+  sanitized.settings.ai = structuredClone(DEFAULT_SETTINGS.ai);
   return JSON.stringify(
     {
       app: 'anexo',
       exportedAt: new Date().toISOString(),
-      schemaVersion: db.schemaVersion,
-      db,
+      schemaVersion: sanitized.schemaVersion,
+      db: sanitized,
     },
     null,
     2,
@@ -44,6 +47,7 @@ export function parseDbFile(text: string): AnexoDb {
 
   const db = normalizeDb(candidate);
   if (!db) throw new Error('The selected file contains no Anexo data');
+  db.settings.ai = structuredClone(DEFAULT_SETTINGS.ai);
   return db;
 }
 

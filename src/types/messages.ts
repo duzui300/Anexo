@@ -4,6 +4,8 @@ import type { PendingFolderInput, PendingJumpInput } from '@/platform/handoffs';
 export type RuntimeRequest =
   | { type: 'db:snapshot' }
   | { type: 'db:command'; command: DbCommand }
+  | { type: 'db:backups:list' }
+  | { type: 'db:backups:restore'; key: string }
   | { type: 'ui:openCommandCenter' }
   | { type: 'ui:openOptions' }
   | { type: 'ai:test' }
