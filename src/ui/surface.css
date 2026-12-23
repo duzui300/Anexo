@@ -1799,6 +1799,162 @@ textarea.ax-input {
   line-height: 1.4;
 }
 
+/* Prompt variable-fill modal & shared form -------------------------------- */
+
+.ax-prompt-variables-backdrop {
+  z-index: 1060;
+}
+
+.ax-prompt-variables {
+  display: flex;
+  width: min(620px, 92vw);
+  max-height: min(82vh, 720px);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--ax-border);
+  border-radius: 22px 17px 20px 16px;
+  background-color: var(--ax-surface);
+  background-image: var(--ax-paper-texture);
+  box-shadow: var(--ax-shadow-lg);
+  pointer-events: auto;
+}
+
+.ax-prompt-variables__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--ax-border);
+}
+
+.ax-prompt-variables__heading {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ax-prompt-variables__title {
+  margin: 0;
+  color: var(--ax-text);
+  font-family: var(--ax-font-serif);
+  font-size: var(--ax-text-xl);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.ax-prompt-variables__subtitle {
+  color: var(--ax-text-muted);
+  font-size: var(--ax-text-sm);
+}
+
+.ax-prompt-var-form {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.ax-prompt-var-form__body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  padding: 18px 22px;
+}
+
+.ax-prompt-var-form--compact .ax-prompt-var-form__body {
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.ax-prompt-var-form__subtitle {
+  color: var(--ax-text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.ax-prompt-var-form .ax-field {
+  color: var(--ax-text);
+  font-family: var(--ax-font);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.ax-prompt-var-form .ax-input {
+  border-radius: var(--ax-radius-sm);
+  padding: 9px 12px;
+  font-size: var(--ax-text-md);
+}
+
+.ax-prompt-var-form__textarea {
+  min-height: 112px;
+  resize: vertical;
+  font-family: var(--ax-font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.ax-prompt-var-form--compact .ax-prompt-var-form__textarea {
+  min-height: 88px;
+}
+
+.ax-prompt-var-form__preview-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ax-prompt-var-form__preview-label {
+  color: var(--ax-text-muted);
+  font-size: var(--ax-text-sm);
+  font-weight: 500;
+}
+
+.ax-prompt-var-form__preview {
+  max-height: 168px;
+  overflow-y: auto;
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-sm);
+  padding: 12px 14px;
+  background: var(--ax-surface-sunken);
+  color: var(--ax-text);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ax-prompt-var-form__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 22px;
+  border-top: 1px solid var(--ax-border);
+  background: var(--ax-bg-subtle);
+}
+
+.ax-prompt-var-form--compact .ax-prompt-var-form__footer {
+  padding: 10px 14px;
+}
+
+.ax-prompt-var-form__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ax-prompt-var-form__hint {
+  color: var(--ax-text-subtle);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
 /* Quick switch ------------------------------------------------------------ */
 
 .ax-palette-backdrop {

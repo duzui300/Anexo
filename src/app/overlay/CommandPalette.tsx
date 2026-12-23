@@ -29,6 +29,7 @@ import {
   isRailTabAvailable,
 } from '@/domain/feature-capabilities';
 import { buildFolderTree, flattenFolderTree } from '@/domain/folder-tree';
+import { extractPromptVariables } from '@/domain/prompt-variables';
 import {
   conversationItems,
   useConversationIndex,
@@ -71,6 +72,7 @@ export function CommandPalette() {
   const openCommandCenter = useUiStore((state) => state.openCommandCenter);
   const openBoard = useUiStore((state) => state.openBoard);
   const requestOrganizer = useUiStore((state) => state.requestOrganizer);
+  const openPromptVariables = useUiStore((state) => state.openPromptVariables);
   const settings = useSettings();
   const db = useDbStore((state) => state.db);
   const currentConversationId = useCurrentConversationId();
@@ -86,6 +88,7 @@ export function CommandPalette() {
     boardOpen: useUiStore.getState().boardOpen,
     optimizerOpen: useUiStore.getState().optimizerOpen,
     promptPaletteOpen: useUiStore.getState().promptPaletteOpen,
+    pendingPrompt: Boolean(useUiStore.getState().pendingPrompt),
   });
 
   const index = useConversationIndex(true);
@@ -100,7 +103,8 @@ export function CommandPalette() {
       (!initial.commandCenterOpen && ui.commandCenterOpen) ||
       (!initial.boardOpen && ui.boardOpen) ||
       (!initial.optimizerOpen && ui.optimizerOpen) ||
-      (!initial.promptPaletteOpen && ui.promptPaletteOpen)
+      (!initial.promptPaletteOpen && ui.promptPaletteOpen) ||
+      (!initial.pendingPrompt && Boolean(ui.pendingPrompt))
     );
   });
 
@@ -276,12 +280,16 @@ export function CommandPalette() {
       hint: prompt.content.replace(/\s+/g, ' ').slice(0, 90),
       icon: Sparkles,
       run: () => {
+        if (extractPromptVariables(prompt.content).length > 0) {
+          openPromptVariables(prompt);
+          return;
+        }
         if (setComposerText(prompt.content)) return;
         setNotice(t('palette.noComposer'));
         return false;
       },
     }));
-  }, [db.prompts, settings.features.promptLibrary]);
+  }, [db.prompts, openPromptVariables, settings.features.promptLibrary]);
 
   const groups = useMemo(() => {
     const byGroup: PaletteGroup[] = [

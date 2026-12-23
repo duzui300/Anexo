@@ -287,7 +287,9 @@ export const en = {
   'prompts.openLibrary': 'Open Command Center',
   'prompts.variablesFill': 'Fill in template variables',
   'prompts.variablesBack': 'Back',
-  'prompts.variablesHint': 'Enter to insert · Esc to go back',
+  'prompts.variablesPreview': 'Preview',
+  'prompts.variablesHint': 'Ctrl/Cmd+Enter to insert · Esc to go back',
+  'prompts.variablesModalHint': 'Ctrl/Cmd+Enter to insert · Esc to cancel',
   'prompts.variablePlaceholder': 'Enter {name}…',
   'prompts.packsTitle': 'Starter packs',
   'prompts.packsDesc':

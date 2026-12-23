@@ -153,7 +153,8 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
         ui.boardOpen ||
         ui.paletteOpen ||
         ui.optimizerOpen ||
-        ui.promptPaletteOpen
+        ui.promptPaletteOpen ||
+        Boolean(ui.pendingPrompt)
       ) {
         return;
       }

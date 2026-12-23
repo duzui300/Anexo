@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { MessageRole } from '@/data/schema';
+import type { MessageRole, Prompt } from '@/data/schema';
 
 export type CommandCenterSection = 'general' | 'library' | 'about';
 
@@ -28,6 +28,7 @@ interface UiState {
   organizerRequest: { folderId: string; nonce: number } | null;
   noteTarget: NoteTarget | null;
   promptDraft: PromptDraft | null;
+  pendingPrompt: Prompt | null;
   openCommandCenter: (section?: CommandCenterSection) => void;
   closeCommandCenter: () => void;
   openBoard: () => void;
@@ -43,6 +44,8 @@ interface UiState {
   closeNoteTarget: () => void;
   openPromptDraft: (draft: PromptDraft) => void;
   closePromptDraft: () => void;
+  openPromptVariables: (prompt: Prompt) => void;
+  closePromptVariables: () => void;
 }
 
 let organizerRequestNonce = 0;
@@ -58,6 +61,7 @@ export const useUiStore = create<UiState>((set) => ({
   organizerRequest: null,
   noteTarget: null,
   promptDraft: null,
+  pendingPrompt: null,
   openCommandCenter: (section = 'general') =>
     set({ commandCenterOpen: true, commandCenterSection: section, boardOpen: false }),
   closeCommandCenter: () => set({ commandCenterOpen: false, commandCenterSection: 'general' }),
@@ -80,4 +84,6 @@ export const useUiStore = create<UiState>((set) => ({
       commandCenterSection: 'library',
     }),
   closePromptDraft: () => set({ promptDraft: null }),
+  openPromptVariables: (prompt) => set({ pendingPrompt: prompt }),
+  closePromptVariables: () => set({ pendingPrompt: null }),
 }));

@@ -50,7 +50,8 @@ export function SelectionActions() {
       state.boardOpen ||
       state.paletteOpen ||
       state.optimizerOpen ||
-      state.promptPaletteOpen,
+      state.promptPaletteOpen ||
+      Boolean(state.pendingPrompt),
   );
   const [snapshot, setSnapshot] = useState<SelectionSnapshot | null>(null);
   const detailRef = useRef(detail.data);

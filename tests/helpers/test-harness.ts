@@ -74,6 +74,7 @@ export interface UiStoreOverrides {
   organizerRequest?: { folderId: string; nonce: number } | null;
   noteTarget?: NoteTarget | null;
   promptDraft?: { label: string; content: string } | null;
+  pendingPrompt?: Prompt | null;
 }
 
 export function resetUiStore(overrides?: UiStoreOverrides): void {
@@ -88,6 +89,7 @@ export function resetUiStore(overrides?: UiStoreOverrides): void {
     organizerRequest: null,
     noteTarget: null,
     promptDraft: null,
+    pendingPrompt: null,
     ...overrides,
   });
 }
