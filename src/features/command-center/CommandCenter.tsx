@@ -23,6 +23,7 @@ import {
   restoreDbBackup,
 } from '@/data/repository';
 import type { AnexoDb, DeepPartial, Settings } from '@/data/schema';
+import { isNotesInteractive, isRailTabAvailable } from '@/domain/feature-capabilities';
 import { BackupList } from '@/features/data/BackupList';
 import { ImportPreviewDialog, type ImportDecision } from '@/features/data/ImportPreviewDialog';
 import { setLocale, t, type MessageKey } from '@/i18n';
@@ -64,11 +65,13 @@ function formatBytes(bytes: number | null): string {
 function ToggleRow({
   labelKey,
   descriptionKey,
+  hint,
   checked,
   onChange,
 }: {
   labelKey: MessageKey;
   descriptionKey?: MessageKey;
+  hint?: string;
   checked: boolean;
   onChange: (value: boolean) => void;
 }) {
@@ -77,6 +80,7 @@ function ToggleRow({
     <SettingRow
       label={label}
       description={descriptionKey ? t(descriptionKey) : undefined}
+      hint={hint}
       control={<Toggle label={label} checked={checked} onChange={onChange} />}
     />
   );
@@ -107,13 +111,7 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
 
-  useDialogFocus(dialogRef, onClose, closeRef, () => {
-    if (pendingImport) {
-      setPendingImport(null);
-      return true;
-    }
-    return false;
-  });
+  useDialogFocus(dialogRef, onClose, closeRef);
 
   useEffect(() => {
     if (section === 'about') setCapabilities(probeCapabilities());
@@ -341,6 +339,12 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                     <ToggleRow
                       labelKey="settings.minimap"
                       descriptionKey="settings.minimapDesc"
+                      hint={
+                        settings.features.minimap &&
+                        !isRailTabAvailable(settings.features, 'minimap')
+                          ? t('settings.requiresRightRail')
+                          : undefined
+                      }
                       checked={settings.features.minimap}
                       onChange={(value) => void patch({ features: { minimap: value } })}
                     />
@@ -422,6 +426,11 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                     <ToggleRow
                       labelKey="settings.notes"
                       descriptionKey="settings.notesDesc"
+                      hint={
+                        settings.features.notes && !isNotesInteractive(settings.features)
+                          ? t('settings.requiresRightRail')
+                          : undefined
+                      }
                       checked={settings.features.notes}
                       onChange={(value) => void patch({ features: { notes: value } })}
                     />
@@ -446,6 +455,12 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                     <SettingRow
                       label={t('settings.followUps')}
                       description={t('settings.followUpsDesc')}
+                      hint={
+                        settings.features.followUps !== 'off' &&
+                        !isRailTabAvailable(settings.features, 'followups')
+                          ? t('settings.requiresRightRail')
+                          : undefined
+                      }
                       control={
                         <select
                           className="ax-select"

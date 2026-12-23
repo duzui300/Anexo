@@ -339,4 +339,63 @@ describe('CommandCenter', () => {
     fireEvent.mouseDown(backdrop);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('reflects inactive rail-hosted tools when rightRail is off without resetting saved toggle values', async () => {
+    const db = createDefaultDb(1000);
+    db.settings.features.rightRail = false;
+    db.settings.features.minimap = true;
+    db.settings.features.notes = true;
+    db.settings.features.followUps = 'heuristic';
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    render(<CommandCenter onClose={vi.fn()} />);
+    await screen.findByText('2.0 KB');
+
+    expect(screen.getByRole('switch', { name: 'Right panel' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    expect(screen.getByRole('switch', { name: 'Minimap' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: 'Notes' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('combobox', { name: 'Follow-up suggestions' })).toHaveValue(
+      'heuristic',
+    );
+    expect(screen.getAllByText('Inactive while the right panel is turned off.')).toHaveLength(3);
+  });
+
+  it('keeps ImportPreviewDialog open on Escape while an import is running inside CommandCenter', async () => {
+    const onClose = vi.fn();
+    let resolveMerge!: (value: ReturnType<typeof createDefaultDb>) => void;
+    mocks.dispatchDbCommand.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveMerge = resolve;
+        }),
+    );
+
+    const { container } = render(<CommandCenter onClose={onClose} />);
+    await screen.findByText('2.0 KB');
+
+    const incoming = createDefaultDb(5_000);
+    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    fireEvent.change(fileInput, {
+      target: { files: [makeJsonFile('busy-backup.json', serializeDb(incoming))] },
+    });
+    expect(await screen.findByText(/busy-backup\.json/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Merge backup' }));
+    expect(screen.getByRole('button', { name: 'Importing…' })).toBeDisabled();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByText(/busy-backup\.json/)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    const nextDb = createDefaultDb(6_000);
+    nextDb.revision = 15;
+    resolveMerge(nextDb);
+    await waitFor(() => {
+      expect(screen.queryByText(/busy-backup\.json/)).toBeNull();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

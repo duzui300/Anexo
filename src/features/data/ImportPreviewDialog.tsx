@@ -40,7 +40,7 @@ export function ImportPreviewDialog({
   const dialogRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
 
-  useDialogFocus(dialogRef, onCancel, cancelRef);
+  useDialogFocus(dialogRef, onCancel, cancelRef, () => busy);
 
   const preview = useMemo(
     () => previewDatabaseMerge(currentDb, incomingDb),

@@ -1,10 +1,14 @@
-import { render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultDb } from '@/data/defaults';
 import type { BackupSummary } from '@/data/db-service';
 import { BackupList } from '@/features/data/BackupList';
 import { ImportPreviewDialog } from '@/features/data/ImportPreviewDialog';
+
+afterEach(() => {
+  cleanup();
+});
 
 describe('ImportPreviewDialog', () => {
   it('defaults to Merge mode with keep-local strategy and dispatches merge options on confirm', async () => {
@@ -87,6 +91,59 @@ describe('ImportPreviewDialog', () => {
 
     await user.click(screen.getByRole('button', { name: 'Replace all data' }));
     expect(onConfirm).toHaveBeenCalledWith({ mode: 'replace' });
+  });
+
+  it('closes on Escape when idle and blocks Escape while an import is running', async () => {
+    const user = userEvent.setup();
+    const onCancelIdle = vi.fn();
+    const { unmount } = render(
+      <ImportPreviewDialog
+        currentDb={createDefaultDb(1000)}
+        incomingDb={createDefaultDb(2000)}
+        fileName="idle.json"
+        onConfirm={vi.fn(async () => {})}
+        onCancel={onCancelIdle}
+      />,
+    );
+
+    await user.keyboard('{Escape}');
+    expect(onCancelIdle).toHaveBeenCalledTimes(1);
+    unmount();
+
+    let resolveConfirm!: () => void;
+    const onConfirm = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveConfirm = resolve;
+        }),
+    );
+    const onCancelBusy = vi.fn();
+
+    render(
+      <ImportPreviewDialog
+        currentDb={createDefaultDb(1000)}
+        incomingDb={createDefaultDb(2000)}
+        fileName="busy.json"
+        onConfirm={onConfirm}
+        onCancel={onCancelBusy}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Merge backup' }));
+    expect(screen.getByRole('button', { name: 'Importing…' })).toBeDisabled();
+
+    await user.keyboard('{Escape}');
+    expect(onCancelBusy).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveConfirm();
+    });
+    await vi.waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Merge backup' })).toBeEnabled();
+    });
+
+    await user.keyboard('{Escape}');
+    expect(onCancelBusy).toHaveBeenCalledTimes(1);
   });
 });
 

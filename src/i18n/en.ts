@@ -222,6 +222,7 @@ export const en = {
   'settings.timestampsDesc': 'Display timestamps beside conversation messages.',
   'settings.rightRail': 'Right panel',
   'settings.rightRailDesc': 'Enable the minimap, bookmarks and notes panel.',
+  'settings.requiresRightRail': 'Inactive while the right panel is turned off.',
   'settings.minimap': 'Minimap',
   'settings.minimapDesc': 'Show minimap navigation inside the right panel.',
   'settings.selectionActions': 'Text selection buttons',

@@ -222,6 +222,7 @@ export const zhCN: Record<MessageKey, string> = {
   'settings.timestampsDesc': '在消息旁显示时间戳。',
   'settings.rightRail': '右侧面板',
   'settings.rightRailDesc': '启用导航图、书签和笔记面板。',
+  'settings.requiresRightRail': '右侧面板关闭时此工具不会生效。',
   'settings.minimap': '导航图',
   'settings.minimapDesc': '在右侧面板中显示导航图。',
   'settings.selectionActions': '选中文本按钮',
