@@ -22,6 +22,8 @@ const { EXTENSION_ID, EXTENSION_ORIGIN, mocks } = vi.hoisted(() => {
       dispatchCommand: vi.fn(),
       listBackups: vi.fn(),
       restoreBackup: vi.fn(),
+      deleteBackup: vi.fn(),
+      clearBackups: vi.fn(),
       registerAiPort: vi.fn(),
       testAiConnection: vi.fn(),
       openOptionsPage: vi.fn(),
@@ -63,6 +65,8 @@ vi.mock('@/data/db-service', () => ({
   dispatchCommand: (...args: unknown[]) => mocks.dispatchCommand(...args),
   listBackups: (...args: unknown[]) => mocks.listBackups(...args),
   restoreBackup: (...args: unknown[]) => mocks.restoreBackup(...args),
+  deleteBackup: (...args: unknown[]) => mocks.deleteBackup(...args),
+  clearBackups: (...args: unknown[]) => mocks.clearBackups(...args),
 }));
 
 vi.mock('@/ai/background', () => ({
@@ -106,6 +110,8 @@ beforeEach(() => {
   mocks.dispatchCommand.mockReset();
   mocks.listBackups.mockReset();
   mocks.restoreBackup.mockReset();
+  mocks.deleteBackup.mockReset();
+  mocks.clearBackups.mockReset();
   mocks.registerAiPort.mockReset();
   mocks.testAiConnection.mockReset();
   mocks.openOptionsPage.mockReset();
@@ -123,6 +129,8 @@ beforeEach(() => {
   }));
   mocks.listBackups.mockResolvedValue([]);
   mocks.restoreBackup.mockResolvedValue(db);
+  mocks.deleteBackup.mockResolvedValue(undefined);
+  mocks.clearBackups.mockResolvedValue(undefined);
   mocks.testAiConnection.mockResolvedValue({ ok: true, latencyMs: 42 });
 
   background.main();
@@ -425,7 +433,54 @@ describe('background sender privilege enforcement', () => {
     expect(mocks.dispatchCommand).toHaveBeenCalledWith(command);
   });
 
-  it('routes db:backups:list and db:backups:restore from trusted senders', async () => {
+  it('rejects db/reset (direct and inside batch) from content scripts and allows it from extension pages', async () => {
+    const directDenied = await sendRuntimeMessage(
+      { type: 'db:command', command: { kind: 'db/reset' } },
+      contentScriptSender,
+    );
+    expect(directDenied.ok).toBe(false);
+    if (!directDenied.ok) {
+      expect(directDenied.error).toMatch(/extension pages/i);
+    }
+    expect(mocks.dispatchCommand).not.toHaveBeenCalled();
+
+    const batchDenied = await sendRuntimeMessage(
+      {
+        type: 'db:command',
+        command: {
+          kind: 'batch',
+          commands: [
+            { kind: 'flags/patch', patch: { welcomeSeen: true } },
+            { kind: 'batch', commands: [{ kind: 'db/reset' }] },
+          ],
+        },
+      },
+      contentScriptSender,
+    );
+    expect(batchDenied.ok).toBe(false);
+    if (!batchDenied.ok) {
+      expect(batchDenied.error).toMatch(/extension pages/i);
+    }
+    expect(mocks.dispatchCommand).not.toHaveBeenCalled();
+
+    const allowed = await sendRuntimeMessage(
+      { type: 'db:command', command: { kind: 'db/reset' } },
+      extensionSender,
+    );
+    expect(allowed.ok).toBe(true);
+    expect(mocks.dispatchCommand).toHaveBeenCalledWith({ kind: 'db/reset' });
+  });
+
+  it('allows db/resetWorkspace from content scripts', async () => {
+    const result = await sendRuntimeMessage(
+      { type: 'db:command', command: { kind: 'db/resetWorkspace' } },
+      contentScriptSender,
+    );
+    expect(result.ok).toBe(true);
+    expect(mocks.dispatchCommand).toHaveBeenCalledWith({ kind: 'db/resetWorkspace' });
+  });
+
+  it('routes db:backups:list, restore, delete, and clear from trusted senders', async () => {
     const sampleBackups = [
       {
         key: 'anexo:backup:1700000000000',
@@ -449,5 +504,16 @@ describe('background sender privilege enforcement', () => {
     );
     expect(restoreResult.ok).toBe(true);
     expect(mocks.restoreBackup).toHaveBeenCalledWith('anexo:backup:1700000000000');
+
+    const deleteResult = await sendRuntimeMessage(
+      { type: 'db:backups:delete', key: 'anexo:backup:1700000000000' },
+      contentScriptSender,
+    );
+    expect(deleteResult).toEqual({ ok: true, data: true });
+    expect(mocks.deleteBackup).toHaveBeenCalledWith('anexo:backup:1700000000000');
+
+    const clearResult = await sendRuntimeMessage({ type: 'db:backups:clear' }, extensionSender);
+    expect(clearResult).toEqual({ ok: true, data: true });
+    expect(mocks.clearBackups).toHaveBeenCalledTimes(1);
   });
 });

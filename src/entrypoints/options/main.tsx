@@ -7,6 +7,8 @@ import { isLocalProvider, permissionPattern } from '@/ai/config';
 import type { BackupSummary } from '@/data/db-service';
 import { downloadText, exportFileName, parseDbFile, serializeDb } from '@/data/import-export';
 import {
+  clearDbBackups,
+  deleteDbBackup,
   dispatchDbCommand,
   fetchBackups,
   fetchDbSnapshot,
@@ -105,6 +107,8 @@ function Options() {
   );
   const [backups, setBackups] = useState<BackupSummary[]>([]);
   const [restoringKey, setRestoringKey] = useState<string | null>(null);
+  const [deletingBackupKey, setDeletingBackupKey] = useState<string | null>(null);
+  const [clearingBackups, setClearingBackups] = useState(false);
   const [grantedOrigins, setGrantedOrigins] = useState<string[]>([]);
   const [revokingOrigin, setRevokingOrigin] = useState<string | null>(null);
   const [revokingAll, setRevokingAll] = useState(false);
@@ -369,6 +373,32 @@ function Options() {
       setError(restoreError instanceof Error ? restoreError.message : String(restoreError));
     } finally {
       setRestoringKey(null);
+    }
+  };
+
+  const onDeleteBackup = async (key: string) => {
+    setDeletingBackupKey(key);
+    try {
+      setError(null);
+      await deleteDbBackup(key);
+      await refreshBackups();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : String(deleteError));
+    } finally {
+      setDeletingBackupKey(null);
+    }
+  };
+
+  const onClearBackups = async () => {
+    setClearingBackups(true);
+    try {
+      setError(null);
+      await clearDbBackups();
+      await refreshBackups();
+    } catch (clearError) {
+      setError(clearError instanceof Error ? clearError.message : String(clearError));
+    } finally {
+      setClearingBackups(false);
     }
   };
 
@@ -707,7 +737,20 @@ function Options() {
                 </button>
               )}
             </div>
-            <BackupList backups={backups} restoringKey={restoringKey} onRestore={onRestoreBackup} />
+            {confirmReset ? (
+              <p className="ax-options__hint" role="alert" style={{ marginTop: 8 }}>
+                {t('options.resetConfirm')}
+              </p>
+            ) : null}
+            <BackupList
+              backups={backups}
+              restoringKey={restoringKey}
+              deletingKey={deletingBackupKey}
+              clearingBackups={clearingBackups}
+              onRestore={onRestoreBackup}
+              onDelete={onDeleteBackup}
+              onClearAll={onClearBackups}
+            />
           </section>
 
           <section id="ax-options-about" className="ax-card ax-options__card">

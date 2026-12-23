@@ -212,6 +212,9 @@ describe('batch command', () => {
       /Unsupported command inside batch/,
     );
     expect(() =>
+      applyCommand(db, { kind: 'batch', commands: [{ kind: 'db/resetWorkspace' }] }),
+    ).toThrow(/Unsupported command inside batch/);
+    expect(() =>
       applyCommand(db, { kind: 'batch', commands: [{ kind: 'db/merge', db: createDefaultDb() }] }),
     ).toThrow(/Unsupported command inside batch/);
   });
@@ -240,6 +243,30 @@ describe('db/replace, db/merge, and db/reset commands', () => {
     expect(next.folders.localOnly).toBeUndefined();
     expect(next.folders.imported).toBeDefined();
     expect(next.settings.theme).toBe('dark');
+    expect(next.settings.ai).toEqual(current.settings.ai);
+    expect(next.settings.ai).not.toBe(current.settings.ai);
+  });
+
+  it('clears workspace data and non-AI settings on db/resetWorkspace while preserving settings.ai', () => {
+    const current = createDefaultDb(1000);
+    current.folders.localOnly = folder('localOnly');
+    current.conversationFolders['conv-1'] = 'localOnly';
+    current.settings.theme = 'dark';
+    current.settings.features.sidebar = false;
+    current.flags.welcomeSeen = true;
+    current.settings.ai.enabled = true;
+    current.settings.ai.baseUrl = 'https://local.example/v1';
+    current.settings.ai.model = 'gpt-5';
+    current.settings.ai.keyHint = '4242';
+    current.settings.ai.consentAt = 1_700_000_000_000;
+
+    const next = applyCommand(current, { kind: 'db/resetWorkspace' });
+
+    expect(next.folders).toEqual({});
+    expect(next.conversationFolders).toEqual({});
+    expect(next.settings.theme).toBe('system');
+    expect(next.settings.features.sidebar).toBe(true);
+    expect(next.flags.welcomeSeen).toBe(false);
     expect(next.settings.ai).toEqual(current.settings.ai);
     expect(next.settings.ai).not.toBe(current.settings.ai);
   });

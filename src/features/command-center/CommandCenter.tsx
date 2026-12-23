@@ -15,7 +15,13 @@ import { checkBackend } from '@/chatgpt/conversations';
 import { getConversationId, probeCapabilities, type Capabilities } from '@/chatgpt/selectors';
 import type { BackupSummary } from '@/data/db-service';
 import { downloadText, exportFileName, parseDbFile, serializeDb } from '@/data/import-export';
-import { dispatchDbCommand, fetchBackups, restoreDbBackup } from '@/data/repository';
+import {
+  clearDbBackups,
+  deleteDbBackup,
+  dispatchDbCommand,
+  fetchBackups,
+  restoreDbBackup,
+} from '@/data/repository';
 import type { AnexoDb, DeepPartial, Settings } from '@/data/schema';
 import { BackupList } from '@/features/data/BackupList';
 import { ImportPreviewDialog, type ImportDecision } from '@/features/data/ImportPreviewDialog';
@@ -95,6 +101,8 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
   );
   const [backups, setBackups] = useState<BackupSummary[]>([]);
   const [restoringKey, setRestoringKey] = useState<string | null>(null);
+  const [deletingBackupKey, setDeletingBackupKey] = useState<string | null>(null);
+  const [clearingBackups, setClearingBackups] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
@@ -186,6 +194,34 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
       setError(restoreError instanceof Error ? restoreError.message : String(restoreError));
     } finally {
       setRestoringKey(null);
+    }
+  };
+
+  const onDeleteBackup = async (key: string) => {
+    setDeletingBackupKey(key);
+    try {
+      setError(null);
+      await deleteDbBackup(key);
+      setBackups(await fetchBackups().catch(() => backups));
+      setBytes(await getLocalBytesInUse().catch(() => bytes));
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : String(deleteError));
+    } finally {
+      setDeletingBackupKey(null);
+    }
+  };
+
+  const onClearBackups = async () => {
+    setClearingBackups(true);
+    try {
+      setError(null);
+      await clearDbBackups();
+      setBackups(await fetchBackups().catch(() => backups));
+      setBytes(await getLocalBytesInUse().catch(() => bytes));
+    } catch (clearError) {
+      setError(clearError instanceof Error ? clearError.message : String(clearError));
+    } finally {
+      setClearingBackups(false);
     }
   };
 
@@ -489,17 +525,26 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                           onClick={() => void onReset()}
                         >
                           <Trash2 size={14} />
-                          {t('settings.resetData')}
+                          {t('settings.resetWorkspace')}
                         </button>
                       )}
                     </div>
+                    {confirmReset ? (
+                      <p className="ax-settings-copy" role="note">
+                        {t('settings.resetWorkspaceConfirm')}
+                      </p>
+                    ) : null}
                     <p className="ax-settings-storage">
                       {t('settings.storage')}: <strong>{formatBytes(bytes)}</strong>
                     </p>
                     <BackupList
                       backups={backups}
                       restoringKey={restoringKey}
+                      deletingKey={deletingBackupKey}
+                      clearingBackups={clearingBackups}
                       onRestore={onRestoreBackup}
+                      onDelete={onDeleteBackup}
+                      onClearAll={onClearBackups}
                     />
                   </section>
                 </div>

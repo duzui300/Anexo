@@ -237,10 +237,14 @@ export const en = {
   'settings.promptOptimizer': 'Prompt optimizer',
   'settings.promptOptimizerDesc': 'Enable the BYOK prompt optimizer.',
   'settings.data': 'Data',
-  'settings.dataDesc': 'Anexo stores everything locally. Export a backup before clearing data.',
+  'settings.dataDesc':
+    'Anexo stores everything locally. Clearing workspace data here resets folders, bookmarks, notes, prompts, and non-AI settings while keeping your AI provider settings and API keys. For a full reset, use the Options page.',
   'settings.exportData': 'Export data',
   'settings.importData': 'Import data',
   'settings.resetData': 'Clear all data',
+  'settings.resetWorkspace': 'Clear workspace data',
+  'settings.resetWorkspaceConfirm':
+    'Clears workspace data and non-AI settings only (an automatic backup is saved first). AI settings and API keys stay intact — use Options for a full reset.',
   'settings.storage': 'Storage',
   'settings.ai': 'AI provider',
   'settings.aiDesc': 'Bring your own OpenAI-compatible endpoint. Configure it in the options page.',
@@ -383,7 +387,9 @@ export const en = {
   'options.test': 'Test connection',
   'options.dataTitle': 'Data',
   'options.dataDesc':
-    'Everything is stored locally with chrome.storage. Export a backup before clearing data.',
+    'Everything is stored locally with chrome.storage. Clearing all data also removes automatic backups, AI settings, stored API keys, and optional host permissions, and cannot be undone without a manual JSON export.',
+  'options.resetConfirm':
+    'This permanently removes all workspace data, AI settings, API keys, host permissions, and automatic backups, and cannot be undone without a manual JSON export.',
   'options.aboutTitle': 'About',
   'options.aboutDesc': 'Anexo is MIT-licensed and not affiliated with OpenAI.',
   'options.version': 'Version',
@@ -502,10 +508,14 @@ export const en = {
   'dataTransfer.importing': 'Importing…',
   'dataTransfer.backupsTitle': 'Automatic backups',
   'dataTransfer.backupsDesc':
-    'Anexo keeps up to 3 automatic snapshots before imports, restores, and resets.',
+    'Anexo keeps up to 3 automatic snapshots before imports, restores, and workspace resets. AI settings are stripped from backups.',
   'dataTransfer.backupsEmpty': 'No automatic backups yet.',
   'dataTransfer.backupRestore': 'Restore',
   'dataTransfer.backupRestoring': 'Restoring…',
+  'dataTransfer.backupDelete': 'Delete',
+  'dataTransfer.backupDeleting': 'Deleting…',
+  'dataTransfer.backupsClearAll': 'Clear all backups',
+  'dataTransfer.backupsClearing': 'Clearing…',
   'dataTransfer.backupInvalid': 'Unreadable backup',
   'dataTransfer.backupCounts':
     '{folders} folders · {bookmarks} bookmarks · {notes} notes · {prompts} prompts',
