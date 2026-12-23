@@ -111,6 +111,27 @@ describe('getSidebarMount', () => {
     expect(standalone?.parent).toBe(document.querySelector('nav'));
   });
 
+  it('falls back to a scrollable region inside #ds-sidebar when no labeled nav exists', () => {
+    document.body.innerHTML = `
+      <aside id="ds-sidebar">
+        <div id="non-scrollable" style="overflow-y: hidden"></div>
+        <div id="too-small" style="overflow-y: auto"></div>
+        <section id="scroll-list" style="overflow-y: scroll"></section>
+      </aside>
+    `;
+    const nonScrollable = document.getElementById('non-scrollable')!;
+    const tooSmall = document.getElementById('too-small')!;
+    const scrollList = document.getElementById('scroll-list')!;
+    vi.spyOn(nonScrollable, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 260, 400));
+    vi.spyOn(tooSmall, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 120, 100));
+    vi.spyOn(scrollList, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 240, 320));
+
+    const mount = getSidebarMount();
+    expect(mount?.dock).toBe('history');
+    expect(mount?.parent).toBe(scrollList);
+    expect(mount?.after).toBeNull();
+  });
+
   it('returns null when no sidebar exists', () => {
     document.body.innerHTML = '<main></main>';
     expect(getSidebarMount()).toBeNull();
@@ -266,6 +287,32 @@ describe('consolidated DOM query adapters', () => {
     ).toBe('a2');
   });
 
+  it('findMessageHost resolves [data-turn] and [data-turn-key] in TURN_SELECTOR fallback and falls back to turn', () => {
+    document.body.innerHTML = `
+      <div data-testid="conversation-turn-1">
+        <span id="turn-attr-outside">outer</span>
+        <div data-turn="assistant">inner</div>
+      </div>
+      <div data-testid="conversation-turn-2">
+        <span id="turn-key-outside">outer</span>
+        <div data-turn-key="u3">inner</div>
+      </div>
+      <div data-testid="conversation-turn-3">
+        <span id="turn-only-outside">outer</span>
+      </div>
+    `;
+
+    expect(
+      findMessageHost(document.getElementById('turn-attr-outside')!)?.getAttribute('data-turn'),
+    ).toBe('assistant');
+    expect(
+      findMessageHost(document.getElementById('turn-key-outside')!)?.getAttribute('data-turn-key'),
+    ).toBe('u3');
+    expect(
+      findMessageHost(document.getElementById('turn-only-outside')!)?.getAttribute('data-testid'),
+    ).toBe('conversation-turn-3');
+  });
+
   it('findHeaderShareButton prefers testid and falls back to English/Chinese labels', () => {
     document.body.innerHTML = `
       <header>
@@ -321,45 +368,64 @@ describe('consolidated DOM query adapters', () => {
       </section>
       <section data-turn-key="u2">
         <div data-message-id="m2"><div data-message-content>Legacy content</div></div>
+        <div data-dil-message-id="a2">DIL assistant answer</div>
       </section>
     `;
 
     expect(getTurnElements()).toHaveLength(1);
     expect(findMessageElementById('a1')?.textContent).toBe('Assistant answer');
+    expect(findMessageElementById('a2')?.textContent).toBe('DIL assistant answer');
     expect(findMessageElementById('u1')?.getAttribute('data-user-message-bubble')).toBe('true');
     expect(findMessageElementById('m2')?.hasAttribute('data-message-content')).toBe(true);
     expect(findMessageElementById('u2')?.getAttribute('data-turn-key')).toBe('u2');
     expect(hasMessageIdAttributes()).toBe(true);
 
     const candidates = getJumpTextCandidates();
-    expect(candidates).toHaveLength(2);
+    expect(candidates).toHaveLength(3);
     expect(candidates[0]?.isUser).toBe(true);
     expect(candidates[1]?.isUser).toBe(false);
+    expect(candidates[2]?.isUser).toBe(false);
 
     expect(findClosestTurnKey(findMessageElementById('a1')!)?.getAttribute('data-turn-key')).toBe(
       'u1',
     );
-    expect(getThreadDomSignal()).toBe('2:1:1');
+    expect(getThreadDomSignal()).toBe('2:1:2');
   });
 
   it('findThreadScrollContainer finds direct scroller or scrollable ancestor of main', () => {
     document.body.innerHTML = `
+      <div id="direct-hidden" class="thread-scroll-container" style="overflow-y: hidden"></div>
       <div id="direct-small" class="thread-scroll-container" style="overflow-y: auto"></div>
       <div id="direct-large" data-app-action-timeline-scroll style="overflow-y: scroll"></div>
     `;
+    const hidden = document.getElementById('direct-hidden')!;
     const small = document.getElementById('direct-small')!;
     const large = document.getElementById('direct-large')!;
+    Object.defineProperty(hidden, 'clientHeight', { value: 900 });
     Object.defineProperty(small, 'clientHeight', { value: 300 });
     Object.defineProperty(large, 'clientHeight', { value: 600 });
     expect(findThreadScrollContainer()).toBe(large);
 
     document.body.innerHTML = `
       <div id="outer-scroll" style="overflow-y: auto">
-        <main><div data-thread-find-target="conversation"></div></main>
+        <div id="non-scroll-wrapper" style="overflow-y: hidden">
+          <main><div data-thread-find-target="conversation"></div></main>
+        </div>
       </div>
     `;
     const outer = document.getElementById('outer-scroll')!;
+    const nonScrollWrapper = document.getElementById('non-scroll-wrapper')!;
+    Object.defineProperty(nonScrollWrapper, 'clientHeight', { value: 500 });
     Object.defineProperty(outer, 'clientHeight', { value: 500 });
     expect(findThreadScrollContainer()).toBe(outer);
+
+    document.body.innerHTML = `
+      <div id="too-short" style="overflow-y: auto">
+        <main></main>
+      </div>
+    `;
+    const tooShort = document.getElementById('too-short')!;
+    Object.defineProperty(tooShort, 'clientHeight', { value: 240 });
+    expect(findThreadScrollContainer()).toBeNull();
   });
 });
