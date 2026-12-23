@@ -1,9 +1,71 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { registerAiPort, testAiConnection } from '@/ai/background';
-import { dispatchCommand, getDb, initDb } from '@/data/db-service';
+import type { DbCommand } from '@/data/commands';
+import { dispatchCommand, getDb, initDb, listBackups, restoreBackup } from '@/data/db-service';
+import type { Settings } from '@/data/schema';
+import {
+  clearTabHandoffs,
+  clearTabPendingFolder,
+  getTabPendingFolder,
+  setTabPendingFolder,
+  setTabPendingJump,
+  takeTabPendingFolder,
+  takeTabPendingJump,
+} from '@/platform/handoffs';
 import { log } from '@/platform/logger';
-import { registerRequestHandler } from '@/platform/messaging';
+import { isExtensionPageSender, registerRequestHandler } from '@/platform/messaging';
+import type { SenderInfo } from '@/types/messages';
+
+function requireSenderTabId(sender: SenderInfo): number {
+  const tabId = sender.tab?.id;
+  if (typeof tabId !== 'number' || !Number.isInteger(tabId) || tabId < 0) {
+    throw new Error('Handoff requests require an active tab sender');
+  }
+  return tabId;
+}
+
+function touchesAiSettings(command: DbCommand): boolean {
+  if (command.kind === 'settings/patch') {
+    return command.patch != null && command.patch.ai !== undefined;
+  }
+  if (command.kind === 'batch') {
+    return command.commands.some(touchesAiSettings);
+  }
+  return false;
+}
+
+function containsDbReplace(command: DbCommand): boolean {
+  if (command.kind === 'db/replace') {
+    return true;
+  }
+  if (command.kind === 'batch') {
+    return command.commands.some(containsDbReplace);
+  }
+  return false;
+}
+
+function preserveAiSettings(command: DbCommand, aiSettings: Settings['ai']): DbCommand {
+  if (command.kind === 'db/replace') {
+    return {
+      kind: 'db/replace',
+      db: {
+        ...command.db,
+        settings: {
+          ...command.db.settings,
+          ai: structuredClone(aiSettings),
+        },
+      },
+    };
+  }
+  if (command.kind === 'batch') {
+    return {
+      kind: 'batch',
+      commands: command.commands.map((item) => preserveAiSettings(item, aiSettings)),
+    };
+  }
+  return command;
+}
 
 export default defineBackground(() => {
   void initDb().catch((error) => log.error('Failed to initialize Anexo data', error));
@@ -21,20 +83,53 @@ export default defineBackground(() => {
     }
   });
 
-  registerRequestHandler(async (message) => {
+  registerRequestHandler(async (message, sender) => {
     switch (message.type) {
       case 'db:snapshot':
         return getDb();
-      case 'db:command':
+      case 'db:backups:list':
+        return listBackups();
+      case 'db:backups:restore':
+        return restoreBackup(message.key);
+      case 'db:command': {
+        if (!isExtensionPageSender(sender)) {
+          if (touchesAiSettings(message.command)) {
+            throw new Error('AI settings can only be modified from extension pages');
+          }
+          if (containsDbReplace(message.command)) {
+            const current = await getDb();
+            return dispatchCommand(preserveAiSettings(message.command, current.settings.ai));
+          }
+        }
         return dispatchCommand(message.command);
+      }
       case 'ai:test':
+        if (!isExtensionPageSender(sender)) {
+          throw new Error('AI connection tests are only allowed from extension pages');
+        }
         return testAiConnection();
       case 'ui:openOptions':
         await browser.runtime.openOptionsPage();
         return true;
       case 'ui:openCommandCenter':
         return true;
+      case 'handoff:setPendingJump':
+        return setTabPendingJump(requireSenderTabId(sender), message.payload);
+      case 'handoff:takePendingJump':
+        return takeTabPendingJump(requireSenderTabId(sender), message.conversationId);
+      case 'handoff:setPendingFolder':
+        return setTabPendingFolder(requireSenderTabId(sender), message.payload);
+      case 'handoff:getPendingFolder':
+        return getTabPendingFolder(requireSenderTabId(sender));
+      case 'handoff:takePendingFolder':
+        return takeTabPendingFolder(requireSenderTabId(sender), message.conversationId);
+      case 'handoff:clearPendingFolder':
+        return clearTabPendingFolder(requireSenderTabId(sender));
     }
+  });
+
+  browser.tabs?.onRemoved?.addListener((tabId) => {
+    void clearTabHandoffs(tabId);
   });
 
   browser.commands.onCommand.addListener(async (command) => {

@@ -3,7 +3,8 @@ import { ChatGptApiError } from '../../src/chatgpt/client';
 import {
   checkBackend,
   deleteConversation,
-  listConversations,
+  listConversationPage,
+  listProjects,
   normalizeConversationDetail,
   normalizeConversationSummary,
   toTimestamp,
@@ -194,13 +195,87 @@ describe('normalizeConversationDetail', () => {
     });
     expect(detail?.messages.map((message) => message.text)).toEqual(['root', 'child']);
   });
+
+  it('retains tool messages with structured non-string parts and preserves tool metadata', () => {
+    const detail = normalizeConversationDetail({
+      id: 'conv-tools',
+      title: 'Research',
+      current_node: 'n4',
+      mapping: {
+        n1: {
+          parent: null,
+          children: ['n2'],
+          message: {
+            id: 'u1',
+            author: { role: 'user' },
+            content: { content_type: 'text', parts: ['Compare Q4 pricing tiers'] },
+          },
+        },
+        n2: {
+          parent: 'n1',
+          children: ['n3'],
+          message: {
+            id: 'a-call',
+            author: { role: 'assistant' },
+            recipient: 'web.search',
+            content: { content_type: 'code', text: 'search("Q4 competitor pricing")' },
+          },
+        },
+        n3: {
+          parent: 'n2',
+          children: ['n4'],
+          message: {
+            id: 't1',
+            author: { role: 'tool', name: 'web.search' },
+            content: {
+              content_type: 'tether_browsing_display',
+              parts: [{ title: 'Q4 Benchmarks', url: 'https://example.com/q4' }],
+            },
+          },
+        },
+        n4: {
+          parent: 'n3',
+          children: [],
+          message: {
+            id: 'a1',
+            author: { role: 'assistant' },
+            recipient: 'all',
+            content: { content_type: 'text', parts: ['Here is the tier comparison.'] },
+          },
+        },
+      },
+    });
+
+    expect(detail?.messages).toHaveLength(4);
+    expect(detail?.messages[1]).toMatchObject({
+      id: 'a-call',
+      role: 'assistant',
+      recipient: 'web.search',
+      contentType: 'code',
+      text: 'search("Q4 competitor pricing")',
+    });
+    expect(detail?.messages[2]).toMatchObject({
+      id: 't1',
+      role: 'tool',
+      toolName: 'web.search',
+      contentType: 'tether_browsing_display',
+      text: 'Q4 Benchmarks (https://example.com/q4)',
+    });
+    expect(detail?.messages[3]).toMatchObject({
+      id: 'a1',
+      role: 'assistant',
+      recipient: 'all',
+      text: 'Here is the tier comparison.',
+    });
+  });
 });
 
 describe('backend calls', () => {
   it('lists conversations with the expected query', async () => {
+    vi.stubGlobal('location', { origin: 'https://chatgpt.com' });
     const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
-      const url = String(input);
-      if (url === '/api/auth/session') {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/auth/session') {
         return jsonResponse({
           accessToken: 'session-token',
           expires: new Date(Date.now() + 3_600_000).toISOString(),
@@ -210,7 +285,7 @@ describe('backend calls', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const items = await listConversations({ limit: 5, offset: 10 });
+    const { items } = await listConversationPage({ limit: 5, offset: 10 });
     expect(items[0]?.id).toBe('c1');
 
     const conversationCall = fetchMock.mock.calls.find(([input]) =>
@@ -227,6 +302,7 @@ describe('backend calls', () => {
   });
 
   it('deletes through the id endpoint and tolerates an already-deleted chat', async () => {
+    vi.stubGlobal('location', { origin: 'https://chatgpt.com' });
     const calls: { path: string; method: string | undefined }[] = [];
     let status = 204;
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -250,6 +326,7 @@ describe('backend calls', () => {
   });
 
   it('maps an unauthorized response to ChatGptApiError', async () => {
+    vi.stubGlobal('location', { origin: 'https://chatgpt.com' });
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => jsonResponse({ detail: 'unauthorized' }, 401)),
@@ -258,6 +335,7 @@ describe('backend calls', () => {
   });
 
   it('parses the ChatGPT plan', async () => {
+    vi.stubGlobal('location', { origin: 'https://chatgpt.com' });
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -269,5 +347,37 @@ describe('backend calls', () => {
       ),
     );
     await expect(checkBackend()).resolves.toEqual({ ok: true, plan: 'plus' });
+  });
+
+  it('lists and normalizes native ChatGPT projects from gizmos sidebar', async () => {
+    vi.stubGlobal('location', { origin: 'https://chatgpt.com' });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/auth/session') {
+        return jsonResponse({
+          accessToken: 'session-token',
+          expires: new Date(Date.now() + 3_600_000).toISOString(),
+        });
+      }
+      return jsonResponse({
+        items: [
+          { id: 'g-1', name: 'Q4 Launch' },
+          { gizmo: { id: 'g-2' }, display: { name: 'Docs Audit' } },
+          { id: 'g-missing-name' },
+        ],
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const projects = await listProjects();
+    expect(projects).toEqual([
+      { id: 'g-1', name: 'Q4 Launch' },
+      { id: 'g-2', name: 'Docs Audit' },
+    ]);
+
+    const sidebarCall = fetchMock.mock.calls.find(([input]) =>
+      String(input).includes('/backend-api/gizmos/snorlax/sidebar'),
+    );
+    expect(sidebarCall).toBeTruthy();
   });
 });

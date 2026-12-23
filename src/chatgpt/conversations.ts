@@ -67,6 +67,61 @@ export function normalizeConversationSummary(raw: unknown): ConversationSummary 
   };
 }
 
+function summarizeStructuredPart(part: Record<string, unknown>): string {
+  const direct =
+    asString(part.text) ??
+    asString(part.query) ??
+    asString(part.search_query) ??
+    asString(part.output) ??
+    asString(part.result) ??
+    asString(part.summary) ??
+    asString(part.code) ??
+    asString(part.caption);
+  if (direct) return direct.trim();
+
+  const title = asString(part.title) ?? asString(part.name);
+  const url = asString(part.url);
+  if (title && url) return `${title} (${url})`;
+  if (title) return title.trim();
+  if (url) return url.trim();
+
+  const nestedType = asString(part.content_type) ?? asString(part.type);
+  const asset = asString(part.asset_pointer);
+  if (nestedType && asset) return `[${nestedType}]`;
+  if (nestedType) return `[${nestedType}]`;
+
+  try {
+    const serialized = JSON.stringify(part);
+    if (serialized && serialized !== '{}') {
+      return serialized.length > 240 ? `${serialized.slice(0, 237)}...` : serialized;
+    }
+  } catch {
+    // Ignore non-serializable payloads.
+  }
+  return '';
+}
+
+function extractMessageText(content: Record<string, unknown>): string {
+  const parts = asArray(content.parts)
+    .map((part) => {
+      if (typeof part === 'string') return part;
+      if (part !== null && typeof part === 'object') {
+        return summarizeStructuredPart(asRecord(part));
+      }
+      return '';
+    })
+    .filter((part) => part.trim().length > 0);
+  if (parts.length > 0) return parts.join('\n').trim();
+
+  const fallback =
+    asString(content.text) ??
+    asString(content.result) ??
+    asString(content.summary) ??
+    asString(content.title) ??
+    asString(content.url);
+  return fallback ? fallback.trim() : '';
+}
+
 function normalizeMessage(raw: unknown): ConversationMessage | null {
   const value = asRecord(raw);
   const id = asString(value.id) ?? asString(value.message_id);
@@ -74,18 +129,24 @@ function normalizeMessage(raw: unknown): ConversationMessage | null {
 
   const author = asRecord(value.author);
   const content = asRecord(value.content);
-  const parts = asArray(content.parts)
-    .map((part) => (typeof part === 'string' ? part : ''))
-    .filter((part) => part.trim().length > 0);
-  const text = parts.join('\n').trim();
+  const text = extractMessageText(content);
   if (!text) return null;
 
-  return {
+  const toolName = asString(author.name);
+  const contentType = asString(content.content_type);
+  const recipient = asString(value.recipient);
+
+  const message: ConversationMessage = {
     id,
     role: asRole(author.role),
     text,
     createTime: toTimestamp(value.create_time),
   };
+  if (toolName) message.toolName = toolName;
+  if (contentType) message.contentType = contentType;
+  if (recipient) message.recipient = recipient;
+
+  return message;
 }
 
 export function normalizeConversationDetail(raw: unknown): ConversationDetail | null {
@@ -185,12 +246,6 @@ export async function listConversationPage(
   };
 }
 
-export async function listConversations(
-  options: ConversationListOptions = {},
-): Promise<ConversationSummary[]> {
-  return (await listConversationPage(options)).items;
-}
-
 export async function searchConversationPage(
   query: string,
   cursor?: string | null,
@@ -209,13 +264,6 @@ export async function searchConversationPage(
     limit: items.length,
     cursor: asString(data.cursor),
   };
-}
-
-export async function searchConversations(
-  query: string,
-  cursor?: string | null,
-): Promise<ConversationSummary[]> {
-  return (await searchConversationPage(query, cursor)).items;
 }
 
 export async function getConversation(id: string): Promise<ConversationDetail | null> {

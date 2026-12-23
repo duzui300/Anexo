@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { browser } from 'wxt/browser';
+import { invalidateChatGptAccessToken } from '@/chatgpt/auth';
 import { getConversationId } from '@/chatgpt/selectors';
 import { fetchDbSnapshot, watchDb } from '@/data/repository';
 import { conversationQueryClient } from '@/features/conversations/query-client';
@@ -12,8 +13,10 @@ import { useUiStore } from '@/stores/ui-store';
 import { OverlayApp } from './overlay/App';
 import { RailApp } from './rail/App';
 import { SidebarApp } from './sidebar/App';
+import { hydratePendingFolderAssignment } from './sidebar/pending-folder';
 import { applyTheme, createSurface } from './surface-host';
 import { observeTheme, resolveTheme } from './theme';
+import { TurnDecorations } from './turn-decorations';
 
 let booted = false;
 
@@ -70,6 +73,7 @@ export async function boot(ctx?: BootContext): Promise<void> {
     overlay.reactRoot.render(
       <QueryClientProvider client={conversationQueryClient}>
         <OverlayApp />
+        <TurnDecorations />
       </QueryClientProvider>,
     );
 
@@ -85,7 +89,7 @@ export async function boot(ctx?: BootContext): Promise<void> {
     });
 
     try {
-      const db = await fetchDbSnapshot();
+      const [db] = await Promise.all([fetchDbSnapshot(), hydratePendingFolderAssignment()]);
       if (db.revision >= useDbStore.getState().db.revision) {
         setLocale(db.settings.locale);
         useDbStore.getState().setDb(db);
@@ -132,6 +136,7 @@ export async function boot(ctx?: BootContext): Promise<void> {
 
     let cleaned = false;
     const onPageHide = (event: PageTransitionEvent) => {
+      invalidateChatGptAccessToken();
       if (event.persisted) return;
       cleanup();
     };
@@ -139,6 +144,8 @@ export async function boot(ctx?: BootContext): Promise<void> {
       if (cleaned) return;
       cleaned = true;
       booted = false;
+      invalidateChatGptAccessToken();
+      conversationQueryClient.clear();
       window.removeEventListener('pagehide', onPageHide);
       unsubscribeDb();
       unsubscribeStore();

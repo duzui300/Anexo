@@ -11,6 +11,10 @@
 
 No user data or secrets in `chrome.storage.sync`.
 
+Pending jump and pending folder handoffs live in `chrome.storage.session` under per-tab keys
+written by the background worker with `TRUSTED_CONTEXTS` access. They expire after 2 minutes
+(jump) or 10 minutes (folder) and are cleared on navigation and extension teardown.
+
 ## Database document
 
 ```ts
@@ -54,12 +58,14 @@ There are no tier, plan, quota, or usage-counter fields anywhere.
 - Content updates optimistically and reconciles against the new snapshot.
 - Text edits commit on blur/save; navigation flushes pending edits.
 
-## Migrations and recovery
+## Migrations, import/export, and recovery
 
 - Pure migration map keyed by `schemaVersion`.
 - Strict validation for our own DB; tolerant parsing for external ChatGPT responses.
 - Unreadable payloads are preserved in `anexo:backup:<timestamp>` (max 3) before defaults are used.
-- Import requires an Anexo export marker or a database-shaped document with a numeric schema version. It replaces the whole document, and the previous document is copied to a backup key first. Merge import is not implemented.
+- **AI settings isolation**: `serializeDb` strips `settings.ai` to `DEFAULT_SETTINGS.ai` before exporting, `parseDbFile` resets imported `settings.ai` to defaults, and `db/replace`, `db/merge`, and automatic backup restores all preserve the local `settings.ai` configuration and never export, import, or overwrite stored BYOK API keys. Full `db/reset` clears both `settings.ai` and stored API keys (propagating deletion errors if either secret store fails).
+- **Merge-first import (`db/merge`)**: Import requires an Anexo export marker or a database-shaped document with a numeric schema version. Both Command Center and Options open a preview dialog defaulting to `db/merge` (with conflict strategies `keep-local`, `prefer-incoming`, and `newest`, folder cycle/orphan cleanup, valid `conversationFolders` filtering, and opt-in non-AI settings merging) while keeping `db/replace` as an explicit opt-in with a destructive warning. `db/merge` is rejected inside `batch` commands.
+- **Automatic backup restoration**: Before applying `db/merge`, `db/replace`, `db/reset`, or restoring a snapshot, the background service worker copies the current document to `anexo:backup:<timestamp>` (capped at `MAX_BACKUPS = 3`). Both Command Center and Options can list and restore snapshots via `db:backups:list` and `db:backups:restore`; restores are reversible, preserve local `settings.ai`, and pass `DbSchema.parse` before persisting.
 
 ## Caches
 

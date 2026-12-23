@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   TURN_TIME_SELECTOR,
@@ -121,6 +122,57 @@ describe('applyTurnTimestamps', () => {
     expect(nodes.map((node) => node.getAttribute('data-ax-for'))).toEqual(['m1', 'm2']);
     const firstTurn = document.querySelector('[data-testid="conversation-turn-1"]')!;
     expect(firstTurn.querySelectorAll(TURN_TIME_SELECTOR)).toHaveLength(1);
+  });
+
+  it('skips intermediate tool-call assistant and tool messages when falling back to turn order', () => {
+    document.body.innerHTML = `
+      <article data-testid="conversation-turn-1">
+        <div data-message-author-role="user">What is the weather?</div>
+      </article>
+      <article data-testid="conversation-turn-2">
+        <div data-message-author-role="assistant">It is sunny and 22C.</div>
+      </article>
+    `;
+
+    const messages: ConversationMessage[] = [
+      {
+        id: '',
+        role: 'user',
+        text: 'What is the weather?',
+        createTime: Date.UTC(2026, 7, 2, 14, 1),
+      },
+      {
+        id: '',
+        role: 'assistant',
+        recipient: 'web.search',
+        text: '{"query":"weather"}',
+        createTime: Date.UTC(2026, 7, 2, 14, 2),
+      },
+      {
+        id: '',
+        role: 'tool',
+        toolName: 'web.search',
+        text: 'Sunny 22C',
+        createTime: Date.UTC(2026, 7, 2, 14, 3),
+      },
+      {
+        id: '',
+        role: 'assistant',
+        recipient: 'all',
+        text: 'It is sunny and 22C.',
+        createTime: Date.UTC(2026, 7, 2, 14, 4),
+      },
+    ];
+
+    const applied = applyTurnTimestamps(document, messages, formatter);
+
+    expect(applied).toBe(2);
+    const nodes = times();
+    expect(nodes).toHaveLength(2);
+    expect(nodes[0]?.closest('article')?.getAttribute('data-testid')).toBe('conversation-turn-1');
+    expect(nodes[0]?.getAttribute('data-ax-label')).toBe('14:01');
+    expect(nodes[1]?.closest('article')?.getAttribute('data-testid')).toBe('conversation-turn-2');
+    expect(nodes[1]?.getAttribute('data-ax-label')).toBe('14:04');
   });
 
   it('clears every timestamp on demand', () => {

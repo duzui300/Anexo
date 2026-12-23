@@ -6,7 +6,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { CheckSquare, Download, Plus, Square, Star, MoreHorizontal } from 'lucide-react';
-import { ChatGptApiError } from '@/chatgpt/client';
+import { addOutsidePointerDownListener } from '@/app/surface-host';
 import { getConversation } from '@/chatgpt/conversations';
 import { getConversationId } from '@/chatgpt/selectors';
 import type { Folder } from '@/data/schema';
@@ -17,13 +17,18 @@ import {
   conversationFileName,
   conversationToHtml,
   conversationToMarkdown,
+  printConversationAsPdf,
 } from '@/domain/export-conversation';
-import { buildConversationZip } from '@/domain/export-bulk';
+import { buildConversationZip, printBulkConversationsAsPdf } from '@/domain/export-bulk';
 import { groupByTimeBucket, type TimeBucket } from '@/domain/time-buckets';
-import type { ConversationDetail, ConversationSummary } from '@/types/chatgpt';
+import type { ConversationDetail, ConversationSummary, ProjectSummary } from '@/types/chatgpt';
 import { t, type MessageKey } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
+import { formatConversationError } from '@/features/conversations/format-conversation-error';
 import { useConversationDelete, useConversationPatch } from '@/features/conversations/hooks';
+import { useBulkConversationActions } from '@/features/conversations/use-bulk-conversation-actions';
+import { computeFloatingMenuPlacement } from '@/ui/floating-menu-placement';
+import { useInfiniteScrollSentinel } from '@/ui/use-infinite-scroll-sentinel';
 import type { FolderSelection } from './FolderSection';
 import { clearPendingFolderForNewChat, rememberFolderForNewChat } from './pending-folder';
 
@@ -74,22 +79,6 @@ function ChatRenameInput({
   );
 }
 
-function errorMessage(error: unknown): string {
-  if (error instanceof ChatGptApiError) {
-    if (error.status === 401) return t('sidebar.signIn');
-    if (error.status === 429) return t('sidebar.rateLimited');
-  }
-  return t('sidebar.loadFailed');
-}
-
-function deleteErrorMessage(error: unknown): string {
-  if (error instanceof ChatGptApiError) {
-    if (error.status === 401) return t('sidebar.signIn');
-    if (error.status === 429) return t('sidebar.rateLimited');
-  }
-  return t('sidebar.deleteFailed');
-}
-
 interface ConversationSectionProps {
   items: ConversationSummary[];
   total: number | null;
@@ -104,6 +93,7 @@ interface ConversationSectionProps {
   knownConversationIds: string[];
   folders: Record<string, Folder>;
   assignments: Record<string, string>;
+  projectsById?: ReadonlyMap<string, ProjectSummary>;
   bulkEnabled: boolean;
   exportEnabled: boolean;
 }
@@ -122,6 +112,7 @@ export function ConversationSection({
   knownConversationIds,
   folders,
   assignments,
+  projectsById,
   bulkEnabled,
   exportEnabled,
 }: ConversationSectionProps) {
@@ -139,39 +130,46 @@ export function ConversationSection({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [bulkDeleting, setBulkDeleting] = useState(false);
-  const [bulkDeleteNotice, setBulkDeleteNotice] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
-  const [selecting, setSelecting] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [bulkMoveTarget, setBulkMoveTarget] = useState('unfiled');
-  const [bulkConfirm, setBulkConfirm] = useState(false);
   const [bulkExporting, setBulkExporting] = useState(false);
   const [bulkExportNotice, setBulkExportNotice] = useState<string | null>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const loadMoreRef = useRef(onLoadMore);
-  loadMoreRef.current = onLoadMore;
+  const sentinelRef = useInfiniteScrollSentinel({ enabled: hasNextPage, onLoadMore });
+  const {
+    selecting,
+    selectedIds,
+    bulkMoveTarget,
+    setBulkMoveTarget,
+    bulkConfirm,
+    bulkProgress,
+    bulkAction,
+    bulkBusy,
+    toggleSelectMode,
+    toggleSelected,
+    bulkStar,
+    bulkArchive,
+    bulkDelete,
+    bulkMove,
+    retryBulkFailed,
+    resumeBulk,
+    stopBulk,
+  } = useBulkConversationActions({
+    enabled: bulkEnabled,
+    initialMoveTarget: 'unfiled',
+    autoEnterSelection: false,
+    exitOnComplete: false,
+    awaitMove: false,
+    resetMoveTargetAfterMove: false,
+    patchConversation: (input) => patch.mutateAsync(input),
+    deleteConversation: (id) => deleteChat.mutateAsync(id),
+  });
 
   const folderOptions = useMemo(
     () => flattenFolderTree(buildFolderTree(folders), new Set()),
     [folders],
   );
   const groups = useMemo(() => groupByTimeBucket(items, (item) => item.updateTime), [items]);
-
-  useEffect(() => {
-    const node = sentinelRef.current;
-    if (!node || !hasNextPage) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) loadMoreRef.current();
-      },
-      { rootMargin: '240px' },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [hasNextPage]);
 
   useEffect(() => {
     if (!copiedId) return;
@@ -182,18 +180,18 @@ export function ConversationSection({
   useEffect(() => {
     if (!menuId) return;
     const close = () => setMenuId(null);
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0) return;
-      const inside = event
-        .composedPath()
-        .some(
+    const root = menuButtonRef.current?.getRootNode();
+    const removePointerDown = addOutsidePointerDownListener(
+      [root instanceof ShadowRoot ? root : null],
+      (path) =>
+        path.some(
           (node) =>
             node instanceof Element &&
             (node.classList.contains('ax-conv-menu') ||
               node.classList.contains('ax-conv-row__menu-btn')),
-        );
-      if (!inside) close();
-    };
+        ),
+      close,
+    );
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       // The organizer also listens for Escape on the document. Consume the
@@ -205,13 +203,12 @@ export function ConversationSection({
     scroller?.addEventListener('scroll', close, { passive: true });
     window.addEventListener('scroll', close, { passive: true });
     window.addEventListener('resize', close);
-    document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown, true);
     return () => {
       scroller?.removeEventListener('scroll', close);
       window.removeEventListener('scroll', close);
       window.removeEventListener('resize', close);
-      document.removeEventListener('pointerdown', onPointerDown, true);
+      removePointerDown();
       document.removeEventListener('keydown', onKeyDown, true);
     };
   }, [menuId]);
@@ -221,18 +218,13 @@ export function ConversationSection({
       setMenuId(null);
       return;
     }
-    const rect = button.getBoundingClientRect();
-    const margin = 8;
-    const width = 240;
-    const below = window.innerHeight - rect.bottom - margin * 2;
-    const above = rect.top - margin * 2;
-    const up = below < 300 && above > below;
-    setMenuPlacement({
-      top: up ? rect.top - 6 : rect.bottom + 6,
-      left: Math.max(margin, Math.min(rect.right - width, window.innerWidth - width - margin)),
-      up,
-      maxHeight: Math.max(200, Math.min(460, up ? above : below)),
-    });
+    setMenuPlacement(
+      computeFloatingMenuPlacement(
+        button.getBoundingClientRect(),
+        { width: window.innerWidth, height: window.innerHeight },
+        { width: 240, flipThreshold: 300, maxHeightCap: 460, align: 'end' },
+      ),
+    );
     menuButtonRef.current = button;
     setMenuId(conversationId);
     setConfirmDeleteId(null);
@@ -282,56 +274,21 @@ export function ConversationSection({
     }
   };
 
-  const toggleSelectMode = () => {
-    setSelecting((current) => !current);
-    setSelectedIds(new Set());
-    setBulkConfirm(false);
-  };
-
-  const toggleSelected = (id: string, checked: boolean) => {
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-    setBulkConfirm(false);
-  };
-
-  const bulkStar = (starred: boolean) => {
-    for (const id of selectedIds) patch.mutate({ id, patch: { isStarred: starred } });
-    setSelectedIds(new Set());
-  };
-
-  const bulkArchive = () => {
-    for (const id of selectedIds) patch.mutate({ id, patch: { isArchived: true } });
-    setSelectedIds(new Set());
-    setBulkConfirm(false);
-  };
-
-  const bulkDelete = async () => {
-    if (!bulkConfirm) {
-      setBulkConfirm(true);
-      setBulkDeleteNotice(null);
-      return;
-    }
-    if (selectedIds.size === 0 || bulkDeleting) return;
-
-    setBulkDeleting(true);
-    setBulkDeleteNotice(null);
-    const failed: string[] = [];
-    for (const id of selectedIds) {
-      try {
-        await deleteChat.mutateAsync(id);
-      } catch {
-        failed.push(id);
-      }
-    }
-    setBulkDeleting(false);
-    setBulkConfirm(false);
-    setSelectedIds(new Set(failed));
-    if (failed.length > 0) {
-      setBulkDeleteNotice(t('sidebar.bulkDeleteFailed', { count: String(failed.length) }));
+  const exportPdf = async (id: string) => {
+    if (exportingId) return;
+    setExportingId(id);
+    setMenuId(null);
+    setExportNotice(null);
+    try {
+      const detail = await getConversation(id);
+      if (!detail) throw new Error(t('sidebar.exportFailed'));
+      const ok = await printConversationAsPdf(detail);
+      if (!ok) throw new Error(t('sidebar.exportFailed'));
+    } catch {
+      setExportNotice(t('sidebar.exportFailed'));
+      window.setTimeout(() => setExportNotice(null), 3000);
+    } finally {
+      setExportingId(null);
     }
   };
 
@@ -344,18 +301,10 @@ export function ConversationSection({
       setConfirmDeleteId(null);
       setMenuId(null);
     } catch (error) {
-      setDeleteError(deleteErrorMessage(error));
+      setDeleteError(formatConversationError(error, 'sidebar.deleteFailed'));
     } finally {
       setDeletingId(null);
     }
-  };
-
-  const bulkMove = () => {
-    const target = bulkMoveTarget === 'unfiled' ? null : bulkMoveTarget;
-    for (const id of selectedIds) {
-      void dispatchAndCommit({ kind: 'conversation/move', conversationId: id, folderId: target });
-    }
-    setSelectedIds(new Set());
   };
 
   const bulkExport = async () => {
@@ -369,13 +318,33 @@ export function ConversationSection({
         setBulkExportNotice(t('sidebar.bulkExportNone'));
         return;
       }
-      const result = buildConversationZip(details);
+      const result = buildConversationZip(details, new Date(), { includePrintableHtml: true });
       downloadBlob(
         `anexo-conversations-${new Date().toISOString().slice(0, 10)}.zip`,
         result.bytes,
         'application/zip',
       );
       setBulkExportNotice(t('sidebar.bulkExportDone', { count: String(details.length) }));
+    } catch {
+      setBulkExportNotice(t('sidebar.exportFailed'));
+    } finally {
+      setBulkExporting(false);
+    }
+  };
+
+  const bulkPrintPdf = async () => {
+    if (selectedIds.size === 0 || bulkExporting) return;
+    setBulkExporting(true);
+    setBulkExportNotice(null);
+    try {
+      const fetched = await Promise.all([...selectedIds].map((id) => getConversation(id)));
+      const details = fetched.filter((detail): detail is ConversationDetail => detail !== null);
+      if (details.length === 0) {
+        setBulkExportNotice(t('sidebar.bulkExportNone'));
+        return;
+      }
+      const ok = await printBulkConversationsAsPdf(details);
+      if (!ok) throw new Error(t('sidebar.exportFailed'));
     } catch {
       setBulkExportNotice(t('sidebar.exportFailed'));
     } finally {
@@ -411,12 +380,25 @@ export function ConversationSection({
             href="/"
             title={t('sidebar.newChat')}
             aria-label={t('sidebar.newChat')}
-            onClick={() => {
-              if (selected === 'all' || selected === 'unfiled') {
-                clearPendingFolderForNewChat();
+            onClick={(event) => {
+              if (
+                event.defaultPrevented ||
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              ) {
                 return;
               }
-              rememberFolderForNewChat(selected, knownConversationIds, getConversationId());
+              event.preventDefault();
+              const handoff =
+                selected === 'all' || selected === 'unfiled'
+                  ? clearPendingFolderForNewChat()
+                  : rememberFolderForNewChat(selected, knownConversationIds, getConversationId());
+              void handoff.finally(() => {
+                window.location.assign('/');
+              });
             }}
           >
             <Plus size={14} />
@@ -441,7 +423,7 @@ export function ConversationSection({
 
       {error && items.length === 0 ? (
         <div className="ax-stack">
-          <div className="ax-empty">{errorMessage(error)}</div>
+          <div className="ax-empty">{formatConversationError(error)}</div>
           <button type="button" className="ax-btn" onClick={onRetry}>
             {t('sidebar.retry')}
           </button>
@@ -458,6 +440,9 @@ export function ConversationSection({
           {group.items.map((conversation) => {
             const assignedId = assignments[conversation.id] ?? null;
             const assigned = assignedId ? folders[assignedId] : null;
+            const project = conversation.gizmoId
+              ? (projectsById?.get(conversation.gizmoId) ?? null)
+              : null;
             const open = menuId === conversation.id;
             const renaming = renamingId === conversation.id;
             const confirmingDelete = confirmDeleteId === conversation.id;
@@ -470,6 +455,7 @@ export function ConversationSection({
                       <input
                         type="checkbox"
                         checked={selectedIds.has(conversation.id)}
+                        disabled={bulkBusy}
                         onClick={(event) => event.stopPropagation()}
                         onChange={(event) => toggleSelected(conversation.id, event.target.checked)}
                         aria-label={conversation.title}
@@ -485,6 +471,11 @@ export function ConversationSection({
                       />
                     ) : null}
                     {renaming ? null : <span className="ax-row-label">{conversation.title}</span>}
+                    {!renaming && project ? (
+                      <span className="ax-project-badge" title={project.name}>
+                        {project.name}
+                      </span>
+                    ) : null}
                     {conversation.isStarred ? (
                       <Star className="ax-conv-row__star" size={13} fill="currentColor" />
                     ) : null}
@@ -599,6 +590,16 @@ export function ConversationSection({
                             ? t('sidebar.exporting')
                             : t('sidebar.exportHtml')}
                         </button>
+                        <button
+                          type="button"
+                          disabled={exportingId === conversation.id}
+                          onClick={() => void exportPdf(conversation.id)}
+                        >
+                          <Download size={12} style={{ verticalAlign: 'middle' }} />
+                          {exportingId === conversation.id
+                            ? t('sidebar.exporting')
+                            : t('sidebar.exportPdf')}
+                        </button>
                       </>
                     ) : null}
                     <button
@@ -672,19 +673,29 @@ export function ConversationSection({
           </div>
           <div className="ax-bulk-bar__actions">
             {exportEnabled ? (
-              <button
-                type="button"
-                className="ax-btn ax-btn--primary"
-                disabled={selectedIds.size === 0 || bulkExporting}
-                onClick={() => void bulkExport()}
-              >
-                {bulkExporting ? t('sidebar.bulkExporting') : t('sidebar.bulkExport')}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="ax-btn ax-btn--primary"
+                  disabled={selectedIds.size === 0 || bulkExporting || bulkBusy}
+                  onClick={() => void bulkExport()}
+                >
+                  {bulkExporting ? t('sidebar.bulkExporting') : t('sidebar.bulkExport')}
+                </button>
+                <button
+                  type="button"
+                  className="ax-btn"
+                  disabled={selectedIds.size === 0 || bulkExporting || bulkBusy}
+                  onClick={() => void bulkPrintPdf()}
+                >
+                  {bulkExporting ? t('sidebar.bulkExporting') : t('sidebar.exportPdf')}
+                </button>
+              </>
             ) : null}
             <button
               type="button"
               className="ax-btn"
-              disabled={selectedIds.size === 0}
+              disabled={selectedIds.size === 0 || bulkBusy}
               onClick={() => bulkStar(true)}
             >
               {t('sidebar.bulkStar')}
@@ -692,7 +703,7 @@ export function ConversationSection({
             <button
               type="button"
               className="ax-btn"
-              disabled={selectedIds.size === 0}
+              disabled={selectedIds.size === 0 || bulkBusy}
               onClick={() => bulkStar(false)}
             >
               {t('sidebar.bulkUnstar')}
@@ -700,7 +711,7 @@ export function ConversationSection({
             <button
               type="button"
               className="ax-btn"
-              disabled={selectedIds.size === 0}
+              disabled={selectedIds.size === 0 || bulkBusy}
               onClick={bulkArchive}
             >
               {t('sidebar.bulkArchive')}
@@ -709,6 +720,7 @@ export function ConversationSection({
               className="ax-select"
               style={{ maxWidth: 140 }}
               value={bulkMoveTarget}
+              disabled={bulkBusy}
               onChange={(event) => setBulkMoveTarget(event.target.value)}
               aria-label={t('sidebar.moveTo')}
             >
@@ -723,18 +735,18 @@ export function ConversationSection({
             <button
               type="button"
               className="ax-btn"
-              disabled={selectedIds.size === 0}
-              onClick={bulkMove}
+              disabled={selectedIds.size === 0 || bulkBusy}
+              onClick={() => void bulkMove()}
             >
               {t('sidebar.bulkMove')}
             </button>
             <button
               type="button"
               className={`ax-btn${bulkConfirm ? ' ax-btn--danger' : ''}`}
-              disabled={selectedIds.size === 0 || bulkDeleting}
-              onClick={() => void bulkDelete()}
+              disabled={selectedIds.size === 0 || bulkBusy}
+              onClick={bulkDelete}
             >
-              {bulkDeleting
+              {bulkBusy && bulkAction === 'delete'
                 ? t('sidebar.bulkDeleting')
                 : bulkConfirm
                   ? t('common.confirm')
@@ -742,7 +754,53 @@ export function ConversationSection({
             </button>
           </div>
           {bulkExportNotice ? <div className="ax-bulk-bar__notice">{bulkExportNotice}</div> : null}
-          {bulkDeleteNotice ? <div className="ax-bulk-bar__notice">{bulkDeleteNotice}</div> : null}
+          {bulkProgress ? (
+            <div className="ax-bulk-bar__notice" role="status" aria-live="polite">
+              <div>
+                {bulkProgress.status === 'running'
+                  ? t('sidebar.bulkRunning', {
+                      completed: bulkProgress.completed,
+                      total: bulkProgress.total,
+                    })
+                  : bulkProgress.status === 'paused' && bulkProgress.pausedReason === 'rate_limit'
+                    ? t('sidebar.bulkPausedRateLimit', {
+                        completed: bulkProgress.completed,
+                        total: bulkProgress.total,
+                      })
+                    : bulkProgress.status === 'stopped'
+                      ? t('sidebar.bulkStopped', {
+                          completed: bulkProgress.completed,
+                          total: bulkProgress.total,
+                        })
+                      : bulkAction === 'delete'
+                        ? t('sidebar.bulkDeleteFailed', {
+                            count: bulkProgress.failedIds.length,
+                          })
+                        : t('sidebar.bulkFailed', {
+                            count: bulkProgress.failedIds.length,
+                          })}
+              </div>
+              {bulkBusy || bulkProgress.failedIds.length > 0 ? (
+                <div className="ax-bulk-bar__actions" style={{ marginTop: 4 }}>
+                  {bulkProgress.status === 'paused' ? (
+                    <button type="button" className="ax-btn ax-btn--primary" onClick={resumeBulk}>
+                      {t('sidebar.bulkResume')}
+                    </button>
+                  ) : null}
+                  {bulkBusy ? (
+                    <button type="button" className="ax-btn" onClick={stopBulk}>
+                      {t('common.stop')}
+                    </button>
+                  ) : null}
+                  {!bulkBusy && bulkProgress.failedIds.length > 0 ? (
+                    <button type="button" className="ax-btn" onClick={retryBulkFailed}>
+                      {t('sidebar.bulkRetryFailed', { count: bulkProgress.failedIds.length })}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 

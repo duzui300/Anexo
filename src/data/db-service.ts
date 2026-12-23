@@ -1,9 +1,13 @@
 import { browser } from 'wxt/browser';
 import { log } from '@/platform/logger';
+import {
+  reconcileOptionalHostPermissions,
+  revokeAllOptionalHostPermissions,
+} from '@/platform/permissions';
 import { clearApiKey } from '@/platform/secrets';
 import { applyCommand, type DbCommand } from './commands';
 import { createDefaultDb } from './defaults';
-import { BACKUP_PREFIX, DB_KEY, MAX_BACKUPS } from './keys';
+import { BACKUP_PREFIX, DB_KEY, LEGACY_SESSION_AI_HISTORY_KEY, MAX_BACKUPS } from './keys';
 import { DbTooNewError, normalizeDb } from './migrations';
 import { DbSchema, type AnexoDb } from './schema';
 
@@ -54,12 +58,21 @@ async function pruneBackups(): Promise<void> {
   if (excess.length > 0) await browser.storage.local.remove(excess);
 }
 
+async function removeLegacySessionAiHistory(): Promise<void> {
+  try {
+    await browser.storage.local.remove(LEGACY_SESSION_AI_HISTORY_KEY);
+  } catch (error) {
+    log.error('Failed to remove legacy Session AI history', error);
+  }
+}
+
 export async function initDb(): Promise<AnexoDb> {
   return enqueue(async () => {
     const { db, existed } = await readStored();
     if (!existed) {
       await browser.storage.local.set({ [DB_KEY]: db });
     }
+    await removeLegacySessionAiHistory();
     cached = db;
     return db;
   });
@@ -70,10 +83,24 @@ export async function getDb(): Promise<AnexoDb> {
   return initDb();
 }
 
+export interface BackupSummary {
+  key: string;
+  timestamp: number;
+  folders: number;
+  bookmarks: number;
+  notes: number;
+  prompts: number;
+  valid: boolean;
+}
+
 export async function dispatchCommand(command: DbCommand): Promise<AnexoDb> {
   return enqueue(async () => {
     const current = cached ?? (await readStored()).db;
-    if (command.kind === 'db/replace' || command.kind === 'db/reset') {
+    if (
+      command.kind === 'db/merge' ||
+      command.kind === 'db/replace' ||
+      command.kind === 'db/reset'
+    ) {
       await backupRaw(current);
     }
     const next = applyCommand(current, command);
@@ -83,10 +110,92 @@ export async function dispatchCommand(command: DbCommand): Promise<AnexoDb> {
     await browser.storage.local.set({ [DB_KEY]: validated });
     cached = validated;
     if (command.kind === 'db/reset') {
-      await clearApiKey().catch((error) => {
-        log.error('Failed to clear API key during db/reset', error);
-      });
+      await removeLegacySessionAiHistory();
+      await clearApiKey();
+      await revokeAllOptionalHostPermissions();
+    } else if (command.kind === 'settings/patch' || command.kind === 'db/replace') {
+      await reconcileOptionalHostPermissions(validated.settings.ai);
     }
+    return validated;
+  });
+}
+
+export async function listBackups(): Promise<BackupSummary[]> {
+  return enqueue(async () => {
+    const all = await browser.storage.local.get(null);
+    const summaries: BackupSummary[] = [];
+
+    for (const [key, raw] of Object.entries(all)) {
+      if (!key.startsWith(BACKUP_PREFIX)) continue;
+      const rawTimestamp = Number(key.slice(BACKUP_PREFIX.length));
+      const timestamp = Number.isFinite(rawTimestamp) && rawTimestamp >= 0 ? rawTimestamp : 0;
+
+      try {
+        const parsed = normalizeDb(raw);
+        if (!parsed) {
+          summaries.push({
+            key,
+            timestamp,
+            folders: 0,
+            bookmarks: 0,
+            notes: 0,
+            prompts: 0,
+            valid: false,
+          });
+          continue;
+        }
+        summaries.push({
+          key,
+          timestamp,
+          folders: Object.keys(parsed.folders).length,
+          bookmarks: Object.keys(parsed.bookmarks).length,
+          notes: Object.keys(parsed.notes).length,
+          prompts: Object.keys(parsed.prompts).length,
+          valid: true,
+        });
+      } catch {
+        summaries.push({
+          key,
+          timestamp,
+          folders: 0,
+          bookmarks: 0,
+          notes: 0,
+          prompts: 0,
+          valid: false,
+        });
+      }
+    }
+
+    return summaries.sort((a, b) => b.timestamp - a.timestamp || b.key.localeCompare(a.key));
+  });
+}
+
+export async function restoreBackup(key: string): Promise<AnexoDb> {
+  return enqueue(async () => {
+    if (!key.startsWith(BACKUP_PREFIX)) {
+      throw new Error('Invalid backup key');
+    }
+
+    const stored = await browser.storage.local.get(key);
+    const raw = stored[key];
+    if (raw === undefined) {
+      throw new Error('Backup not found');
+    }
+
+    const restored = normalizeDb(raw);
+    if (!restored) {
+      throw new Error('Backup contains no Anexo data');
+    }
+
+    const current = cached ?? (await readStored()).db;
+    await backupRaw(current);
+
+    restored.settings.ai = structuredClone(current.settings.ai);
+    restored.revision = current.revision + 1;
+    restored.updatedAt = Date.now();
+    const validated = DbSchema.parse(restored);
+    await browser.storage.local.set({ [DB_KEY]: validated });
+    cached = validated;
     return validated;
   });
 }

@@ -1,46 +1,73 @@
-const STORAGE_KEY = 'anexo:pendingFolderAssignment';
-const MAX_AGE_MS = 10 * 60_000;
+import {
+  PENDING_FOLDER_MAX_AGE_MS,
+  PendingFolderInputSchema,
+  StoredPendingFolderSchema,
+  type StoredPendingFolder,
+} from '@/platform/handoffs';
+import { request } from '@/platform/messaging';
 
-interface PendingFolderAssignment {
-  folderId: string;
-  knownIds: string[];
-  fromId: string | null;
-  at: number;
+let cachedPendingFolder: StoredPendingFolder | null = null;
+
+function isFresh(at: number, now: number): boolean {
+  const age = now - at;
+  return age <= PENDING_FOLDER_MAX_AGE_MS && age >= -60_000;
 }
 
-function storage(): Storage | null {
+export async function hydratePendingFolderAssignment(now = Date.now()): Promise<void> {
   try {
-    return window.sessionStorage;
+    const raw = await request<unknown>({ type: 'handoff:getPendingFolder' });
+    if (raw === null || raw === undefined) {
+      cachedPendingFolder = null;
+      return;
+    }
+    const parsed = StoredPendingFolderSchema.safeParse(raw);
+    if (!parsed.success || !isFresh(parsed.data.at, now)) {
+      cachedPendingFolder = null;
+      void request<boolean>({ type: 'handoff:clearPendingFolder' }).catch(() => {});
+      return;
+    }
+    cachedPendingFolder = parsed.data;
   } catch {
-    return null;
+    cachedPendingFolder = null;
   }
 }
 
-export function rememberFolderForNewChat(
+export async function rememberFolderForNewChat(
   folderId: string,
   knownIds: Iterable<string>,
   fromId: string | null,
-): void {
-  const target = storage();
-  if (!target) return;
-  const value: PendingFolderAssignment = {
+): Promise<void> {
+  const normalizedKnownIds = Array.from(new Set(knownIds))
+    .filter((id) => typeof id === 'string' && id.length > 0 && id.length <= 128)
+    .slice(0, 2_000);
+  const parsed = PendingFolderInputSchema.safeParse({
     folderId,
-    knownIds: Array.from(new Set(knownIds)).slice(0, 2_000),
+    knownIds: normalizedKnownIds,
     fromId,
+  });
+  if (!parsed.success) return;
+
+  cachedPendingFolder = {
+    ...parsed.data,
     at: Date.now(),
   };
+
   try {
-    target.setItem(STORAGE_KEY, JSON.stringify(value));
+    await request<boolean>({
+      type: 'handoff:setPendingFolder',
+      payload: parsed.data,
+    });
   } catch {
-    // Storage can be unavailable in restricted tabs; the chat still opens.
+    // Background messaging can be unavailable in restricted contexts; the chat still opens.
   }
 }
 
-export function clearPendingFolderForNewChat(): void {
+export async function clearPendingFolderForNewChat(): Promise<void> {
+  cachedPendingFolder = null;
   try {
-    storage()?.removeItem(STORAGE_KEY);
+    await request<boolean>({ type: 'handoff:clearPendingFolder' });
   } catch {
-    // Ignore storage failures.
+    // Ignore background messaging failures.
   }
 }
 
@@ -53,49 +80,26 @@ export function takePendingFolderAssignment(
   conversationId: string,
   now = Date.now(),
 ): string | null {
-  const target = storage();
-  if (!target) return null;
+  if (!cachedPendingFolder) return null;
 
-  let raw: string | null;
-  try {
-    raw = target.getItem(STORAGE_KEY);
-  } catch {
+  const parsed = StoredPendingFolderSchema.safeParse(cachedPendingFolder);
+  if (!parsed.success || !isFresh(parsed.data.at, now)) {
+    cachedPendingFolder = null;
+    void request<boolean>({ type: 'handoff:clearPendingFolder' }).catch(() => {});
     return null;
   }
-  if (!raw) return null;
 
-  try {
-    const value = JSON.parse(raw) as Partial<PendingFolderAssignment> | null;
-    if (
-      !value ||
-      typeof value.folderId !== 'string' ||
-      !Array.isArray(value.knownIds) ||
-      (value.fromId !== null && typeof value.fromId !== 'string') ||
-      typeof value.at !== 'number'
-    ) {
-      target.removeItem(STORAGE_KEY);
-      return null;
-    }
+  // Folder creation or a settings update can fire this effect while the user is
+  // still on the conversation they started from. Keep the pending marker.
+  if (conversationId === parsed.data.fromId) return null;
+  if (parsed.data.knownIds.includes(conversationId)) return null;
 
-    const age = now - value.at;
-    if (age > MAX_AGE_MS || age < -60_000) {
-      target.removeItem(STORAGE_KEY);
-      return null;
-    }
+  cachedPendingFolder = null;
+  void request<boolean>({ type: 'handoff:clearPendingFolder' }).catch(() => {});
+  return parsed.data.folderId;
+}
 
-    // Folder creation or a settings update can fire this effect while the user is
-    // still on the conversation they started from. Keep the pending marker.
-    if (conversationId === value.fromId) return null;
-    if (value.knownIds.includes(conversationId)) return null;
-
-    target.removeItem(STORAGE_KEY);
-    return value.folderId;
-  } catch {
-    try {
-      target.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignore storage failures.
-    }
-    return null;
-  }
+/** Test-only: reset the module-local pending folder cache. */
+export function resetPendingFolderCache(): void {
+  cachedPendingFolder = null;
 }

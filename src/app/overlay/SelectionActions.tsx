@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Copy, Sparkles, StickyNote } from 'lucide-react';
-import { getMessageId, getMessageRole, getTurnIndex } from '@/chatgpt/selectors';
+import { findMessageHost, getMessageId, getMessageRole, getTurnIndex } from '@/chatgpt/selectors';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { MessageRole } from '@/data/schema';
+import { groupConversationTurns } from '@/domain/tool-steps';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { t } from '@/i18n';
 import { updateSettings } from '@/stores/actions';
@@ -26,20 +27,6 @@ function roleFrom(value: string | null): MessageRole {
   return value === 'user' || value === 'assistant' || value === 'system' || value === 'tool'
     ? value
     : 'unknown';
-}
-
-function messageHost(element: Element): HTMLElement | null {
-  const direct = element.closest<HTMLElement>(
-    '[data-message-author-role], [data-message-id], [data-message-uuid], [data-turn]',
-  );
-  if (direct) return direct;
-
-  const turn = element.closest<HTMLElement>('[data-testid^="conversation-turn-"]');
-  return (
-    turn?.querySelector<HTMLElement>(
-      '[data-message-author-role], [data-message-id], [data-message-uuid]',
-    ) ?? turn
-  );
 }
 
 /**
@@ -95,7 +82,7 @@ export function SelectionActions() {
         return;
       }
 
-      const host = messageHost(element);
+      const host = findMessageHost(element);
       if (!host) {
         setSnapshot(null);
         return;
@@ -108,11 +95,9 @@ export function SelectionActions() {
       }
 
       const messageId = getMessageId(host);
-      const messages = (detailRef.current?.messages ?? []).filter(
-        (message) => message.role === 'user' || message.role === 'assistant',
-      );
-      const found = messageId ? messages.findIndex((message) => message.id === messageId) : -1;
-      const messageIndex = found >= 0 ? found : (getTurnIndex(element) ?? 0);
+      const turns = groupConversationTurns(detailRef.current?.messages ?? []);
+      const found = messageId ? turns.find((turn) => turn.message.id === messageId) : undefined;
+      const messageIndex = found ? found.index : (getTurnIndex(element) ?? 0);
       const maxLeft = Math.max(90, window.innerWidth - 90);
 
       setSnapshot({

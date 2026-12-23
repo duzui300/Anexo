@@ -1,4 +1,11 @@
+import { groupConversationTurns } from '@/domain/tool-steps';
 import type { ConversationMessage } from '@/types/chatgpt';
+import {
+  escapeCssAttribute,
+  findTurnContainer,
+  getConversationTurns,
+  indexMessageElementsById,
+} from './selectors';
 
 export const TURN_TIME_SELECTOR = '[data-ax-turn-time]';
 
@@ -9,8 +16,6 @@ export interface TurnTimeLabel {
 }
 
 export type TurnTimeFormatter = (createTime: number) => TurnTimeLabel;
-
-const TURN_SELECTOR = '[data-testid^="conversation-turn-"]';
 
 const TIME_STYLE = `
   :host {
@@ -27,11 +32,6 @@ const TIME_STYLE = `
   :host([data-ax-role='assistant']) { text-align: left; }
   time { cursor: default; }
 `;
-
-function escapeAttribute(value: string): string {
-  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(value);
-  return value.replace(/["\\\]]/g, '\\$&');
-}
 
 function sameLocalDay(a: number, b: number): boolean {
   const left = new Date(a);
@@ -64,17 +64,6 @@ export function formatTurnTime(
   }).format(date);
 
   return { text, title, dateTime: date.toISOString() };
-}
-
-function indexMessages(root: ParentNode): Map<string, HTMLElement> {
-  const byId = new Map<string, HTMLElement>();
-  for (const element of root.querySelectorAll<HTMLElement>(
-    '[data-message-id], [data-message-uuid]',
-  )) {
-    const id = element.getAttribute('data-message-id') || element.getAttribute('data-message-uuid');
-    if (id && !byId.has(id)) byId.set(id, element);
-  }
-  return byId;
 }
 
 function createTimeNode(doc: Document): HTMLElement {
@@ -123,11 +112,12 @@ export function applyTurnTimestamps(
 ): number {
   const container = (root as Node).ownerDocument ?? (root as Document);
   const wanted = new Set<string>();
-  const byId = indexMessages(root);
-  const fallbackTurns = root.querySelectorAll<HTMLElement>(TURN_SELECTOR);
+  const byId = indexMessageElementsById(root);
+  const fallbackTurns = getConversationTurns(root);
+  const turns = groupConversationTurns(messages);
   let applied = 0;
 
-  messages.forEach((message, index) => {
+  turns.forEach(({ message, index }) => {
     if (message.createTime === null) return;
     // Prefer the stable message id, then the rendered turn order.
     let element: HTMLElement | null;
@@ -139,12 +129,12 @@ export function applyTurnTimestamps(
     }
     if (!element) return;
 
-    const turn = element.closest<HTMLElement>(TURN_SELECTOR) ?? element.parentElement ?? element;
+    const turn = findTurnContainer(element);
     const key = message.id || `index:${index}`;
     wanted.add(key);
 
     let node = turn.querySelector<HTMLElement>(
-      `${TURN_TIME_SELECTOR}[data-ax-for="${escapeAttribute(key)}"]`,
+      `${TURN_TIME_SELECTOR}[data-ax-for="${escapeCssAttribute(key)}"]`,
     );
     if (!node) {
       node = createTimeNode(container);

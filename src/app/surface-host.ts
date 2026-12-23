@@ -18,6 +18,64 @@ export interface Surface {
 
 const SHARED_CSS = `${tokensCss}\n${baseCss}\n${surfaceCss}`;
 let sharedStylesheet: CSSStyleSheet | null | undefined;
+const surfaceShadowRoots = new WeakMap<Element, ShadowRoot>();
+
+function shadowRootMode(): ShadowRootMode {
+  return typeof __ANEXO_E2E__ !== 'undefined' && __ANEXO_E2E__ === true ? 'open' : 'closed';
+}
+
+export function getSurfaceShadowRoot(host: Element | null | undefined): ShadowRoot | null {
+  if (!host) return null;
+  return surfaceShadowRoots.get(host) ?? null;
+}
+
+/**
+ * Listen for primary-button pointerdown events outside a UI element across
+ * closed Shadow DOM boundaries.
+ *
+ * For a closed ShadowRoot, a capture listener on `document` only sees the
+ * shadow host in `event.composedPath()`, not internal nodes. Attaching capture
+ * listeners to both `document` and each watched `ShadowRoot` — and deferring
+ * document-level dismissal whenever the path includes a watched host — keeps
+ * click-outside handling identical across closed shadow, open shadow, and plain
+ * light-DOM trees.
+ */
+export function addOutsidePointerDownListener(
+  roots: readonly (ShadowRoot | null | undefined)[],
+  isInside: (path: EventTarget[]) => boolean,
+  onOutside: () => void,
+): () => void {
+  const shadowRoots = Array.from(
+    new Set(roots.filter((root): root is ShadowRoot => root instanceof ShadowRoot)),
+  );
+  const hosts = new Set<EventTarget>(shadowRoots.map((root) => root.host));
+
+  const onDocumentPointerDown = (event: PointerEvent) => {
+    if (event.button !== 0) return;
+    const path = event.composedPath();
+    if (path.some((node) => hosts.has(node))) return;
+    if (!isInside(path)) onOutside();
+  };
+
+  const onShadowPointerDown = (event: Event) => {
+    const pointer = event as PointerEvent;
+    if (pointer.button !== 0) return;
+    const path = pointer.composedPath();
+    if (!isInside(path)) onOutside();
+  };
+
+  document.addEventListener('pointerdown', onDocumentPointerDown, true);
+  for (const shadow of shadowRoots) {
+    shadow.addEventListener('pointerdown', onShadowPointerDown, true);
+  }
+
+  return () => {
+    document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+    for (const shadow of shadowRoots) {
+      shadow.removeEventListener('pointerdown', onShadowPointerDown, true);
+    }
+  };
+}
 
 /** Parse the Anexo styles once and adopt them in every injected shadow root. */
 function sharedSheet(): CSSStyleSheet | null {
@@ -81,7 +139,8 @@ export function createSurface(name: SurfaceName): Surface {
   host.dataset.anexoSurface = name;
   applyHostPlacement(host, name);
 
-  const shadow = host.attachShadow({ mode: 'open' });
+  const shadow = host.attachShadow({ mode: shadowRootMode() });
+  surfaceShadowRoots.set(host, shadow);
   const sheet = sharedSheet();
   if (sheet) {
     shadow.adoptedStyleSheets = [sheet];
@@ -105,6 +164,7 @@ export function createSurface(name: SurfaceName): Surface {
     root,
     reactRoot,
     destroy: () => {
+      surfaceShadowRoots.delete(host);
       reactRoot.unmount();
       host.remove();
     },

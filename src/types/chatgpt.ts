@@ -15,6 +15,9 @@ export interface ConversationMessage {
   role: MessageRole;
   text: string;
   createTime: number | null;
+  toolName?: string | null;
+  contentType?: string | null;
+  recipient?: string | null;
 }
 
 export interface ConversationDetail {

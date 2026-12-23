@@ -1,3 +1,12 @@
+import {
+  findClosestTurnKey,
+  findMessageElementById,
+  findThreadScrollContainer,
+  getJumpTextCandidates,
+  getThreadDomSignal,
+  hasMessageIdAttributes,
+} from '@/chatgpt/selectors';
+
 export interface JumpTarget {
   messageId?: string | null;
   index: number;
@@ -35,76 +44,6 @@ function plainNeedle(text: string): string | null {
   return plain.length >= 16 ? plain.slice(0, 100) : null;
 }
 
-function escapeAttribute(value: string): string {
-  return typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-    ? CSS.escape(value)
-    : value.replace(/["\\]/g, '\\$&');
-}
-
-function outermost(elements: HTMLElement[]): HTMLElement[] {
-  const present = new Set(elements);
-  return elements.filter((element) => {
-    let parent = element.parentElement;
-    while (parent) {
-      if (present.has(parent as HTMLElement)) return false;
-      parent = parent.parentElement;
-    }
-    return true;
-  });
-}
-
-function turnElements(): HTMLElement[] {
-  const primary = Array.from(
-    document.querySelectorAll<HTMLElement>('[data-content-search-turn-key]'),
-  );
-  const candidates =
-    primary.length > 0
-      ? primary
-      : Array.from(document.querySelectorAll<HTMLElement>('[data-turn-key]'));
-  return outermost(candidates);
-}
-
-/**
- * ChatGPT wraps every prompt and its response in a turn. The turn key is the user
- * message id, and the search index attributes carry both message ids. Prefer the
- * rendered content node, then the user bubble, and only then the whole turn.
- */
-function findById(messageId: string): HTMLElement | null {
-  const id = escapeAttribute(messageId);
-  const content = document.querySelector<HTMLElement>(
-    `[data-chatgpt-selection-message-id="${id}"], [data-dil-message-id="${id}"]`,
-  );
-  if (content) return content;
-
-  const host = document.querySelector<HTMLElement>(
-    `[data-message-id="${id}"], [data-message-uuid="${id}"]`,
-  );
-  if (host) {
-    return (
-      host.querySelector<HTMLElement>(
-        '[data-user-message-bubble="true"], [data-message-content]',
-      ) ?? host
-    );
-  }
-
-  const searchNode = document.querySelector<HTMLElement>(
-    `[data-chatgpt-search-message-ids~="${id}"]`,
-  );
-  if (searchNode) {
-    return searchNode.querySelector<HTMLElement>('[data-user-message-bubble="true"]') ?? searchNode;
-  }
-
-  return document.querySelector<HTMLElement>(`[data-turn-key="${id}"]`);
-}
-
-function idAttributesInDom(): boolean {
-  return Boolean(
-    document.querySelector(
-      '[data-turn-key], [data-chatgpt-search-message-ids], [data-chatgpt-selection-message-id], [data-message-id], [data-message-uuid]',
-    ),
-  );
-}
-
 interface TextCandidate {
   element: HTMLElement;
   text: string;
@@ -117,26 +56,10 @@ interface JumpHit {
 }
 
 function textCandidates(): TextCandidate[] {
-  const userNodes = Array.from(
-    document.querySelectorAll<HTMLElement>('[data-chatgpt-search-message-ids]'),
-  ).filter((element) => element.querySelector('[data-user-message-bubble="true"]'));
-  const assistantNodes = Array.from(
-    document.querySelectorAll<HTMLElement>(
-      '[data-chatgpt-selection-message-id], [data-dil-message-id]',
-    ),
-  );
-
-  let elements: HTMLElement[] =
-    assistantNodes.length > 0 ? [...userNodes, ...assistantNodes] : turnElements();
-  if (elements.length === 0) elements = turnElements();
-
-  const unique = outermost(elements);
-  unique.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-
-  return unique.map((element) => ({
+  return getJumpTextCandidates().map(({ element, isUser }) => ({
     element,
     text: searchable(element.innerText || element.textContent || ''),
-    user: Boolean(element.querySelector('[data-user-message-bubble="true"]')),
+    user: isUser,
   }));
 }
 
@@ -215,11 +138,11 @@ function findByText(target: JumpTarget, uniqueOnly = false): JumpHit | null {
 
 function findTarget(target: JumpTarget): JumpHit | null {
   if (target.messageId) {
-    const byId = findById(target.messageId);
+    const byId = findMessageElementById(target.messageId);
     if (byId) return { element: byId };
     // ChatGPT renders some consecutive assistant messages as one node and keeps
     // only one id on it. A unique text match still lands on the right response.
-    if (idAttributesInDom()) return findByText(target, true);
+    if (hasMessageIdAttributes()) return findByText(target, true);
   }
   return findByText(target);
 }
@@ -279,7 +202,7 @@ const activeFlashes = new WeakMap<HTMLElement, FlashState>();
 function flashElement(element: HTMLElement): void {
   let target = element;
   if (target.getBoundingClientRect().height === 0) {
-    const turn = target.closest<HTMLElement>('[data-turn-key]');
+    const turn = findClosestTurnKey(target);
     if (turn && turn.getBoundingClientRect().height > 0) target = turn;
   }
   const existing = activeFlashes.get(target);
@@ -313,7 +236,7 @@ function flash(hit: JumpHit): void {
   const range = text ? findRange(element, text) : null;
   const rangeRect = range?.getBoundingClientRect();
   if (range && rangeRect && rangeRect.height > 0) {
-    const scroller = threadScroller();
+    const scroller = findThreadScrollContainer();
     const start = range.startContainer.parentElement;
     const block =
       start?.closest<HTMLElement>('p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, table') ??
@@ -335,46 +258,6 @@ function flash(hit: JumpHit): void {
   flashElement(element);
 }
 
-function threadScroller(): HTMLElement | null {
-  const direct = Array.from(
-    document.querySelectorAll<HTMLElement>(
-      '.thread-scroll-container, [data-app-action-timeline-scroll]',
-    ),
-  )
-    .filter((element) => {
-      const style = getComputedStyle(element);
-      return (
-        (style.overflowY === 'auto' || style.overflowY === 'scroll') && element.clientHeight > 200
-      );
-    })
-    .sort((a, b) => b.clientHeight - a.clientHeight);
-  if (direct[0]) return direct[0];
-
-  const anchor =
-    document.querySelector<HTMLElement>('[data-thread-find-target="conversation"]') ??
-    document.querySelector<HTMLElement>('main');
-  let current = anchor?.parentElement ?? null;
-  while (current) {
-    const style = getComputedStyle(current);
-    if (
-      (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
-      current.clientHeight > 240
-    ) {
-      return current;
-    }
-    current = current.parentElement;
-  }
-  return null;
-}
-
-function domSignal(): string {
-  return [
-    document.querySelectorAll('[data-turn-key]').length,
-    document.querySelectorAll('[data-chatgpt-search-message-ids]').length,
-    document.querySelectorAll('[data-chatgpt-selection-message-id]').length,
-  ].join(':');
-}
-
 async function waitForGrowth(
   scroller: HTMLElement,
   height: number,
@@ -384,7 +267,7 @@ async function waitForGrowth(
   const end = performance.now() + timeout;
   while (performance.now() < end) {
     await sleep(150);
-    if (scroller.scrollHeight !== height || domSignal() !== signal) return true;
+    if (scroller.scrollHeight !== height || getThreadDomSignal() !== signal) return true;
   }
   return false;
 }
@@ -418,7 +301,7 @@ async function findAfterLoading(
   for (let attempt = 0; attempt < 8; attempt += 1) {
     if (stale()) return null;
     const height = scroller.scrollHeight;
-    const signal = domSignal();
+    const signal = getThreadDomSignal();
     scroller.scrollTop = edge === 'top' ? 0 : maxTop();
     const grew = await waitForGrowth(scroller, height, signal, 1_400);
     if (stale()) return null;
@@ -457,7 +340,7 @@ export async function jumpToMessage(target: JumpTarget): Promise<boolean> {
     return true;
   }
 
-  const scroller = threadScroller();
+  const scroller = findThreadScrollContainer();
   if (!scroller) return false;
 
   const loaded = await findAfterLoading(target, scroller, seq);

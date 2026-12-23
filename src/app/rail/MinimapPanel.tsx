@@ -1,9 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bookmark, BookmarkCheck, Code2, StickyNote } from 'lucide-react';
+import {
+  Bookmark,
+  BookmarkCheck,
+  ChevronDown,
+  ChevronUp,
+  Code2,
+  Globe,
+  StickyNote,
+  Terminal,
+  Wrench,
+} from 'lucide-react';
 import type { ConversationMessage } from '@/types/chatgpt';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { newId } from '@/domain/id';
+import { groupConversationTurns, type ToolStep } from '@/domain/tool-steps';
 import { t } from '@/i18n';
 import { dispatchAndCommit, updateSettings } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
@@ -24,6 +35,21 @@ function roleOf(message: ConversationMessage): 'user' | 'assistant' {
   return message.role === 'user' ? 'user' : 'assistant';
 }
 
+function ToolStepIcon({ step }: { step: ToolStep }) {
+  const normalized = step.toolName.toLowerCase();
+  if (
+    normalized.includes('web') ||
+    normalized.includes('browser') ||
+    normalized.includes('search')
+  ) {
+    return <Globe size={11} className="ax-tool-step__icon" />;
+  }
+  if (normalized.includes('python') || normalized.includes('code')) {
+    return <Terminal size={11} className="ax-tool-step__icon" />;
+  }
+  return <Wrench size={11} className="ax-tool-step__icon" />;
+}
+
 export function MinimapPanel() {
   const conversationId = useCurrentConversationId();
   const detail = useConversationDetail(conversationId);
@@ -31,27 +57,25 @@ export function MinimapPanel() {
   const db = useDbStore((state) => state.db);
   const openNoteTarget = useUiStore((state) => state.openNoteTarget);
   const [query, setQuery] = useState('');
+  const [toolsOnly, setToolsOnly] = useState(false);
+  const [expandedTurns, setExpandedTurns] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setQuery('');
+    setToolsOnly(false);
+    setExpandedTurns(new Set());
     setError(null);
   }, [conversationId]);
 
-  const messages = useMemo(
-    () =>
-      (detail.data?.messages ?? []).filter(
-        (message) => message.role === 'user' || message.role === 'assistant',
-      ),
-    [detail.data],
-  );
+  const turns = useMemo(() => groupConversationTurns(detail.data?.messages ?? []), [detail.data]);
   const previews = useMemo(
     () =>
-      messages.map((message) => ({
+      turns.map(({ message }) => ({
         short: preview(message.text),
         title: preview(message.text, 300),
       })),
-    [messages],
+    [turns],
   );
   const title = detail.data?.title ?? null;
 
@@ -66,15 +90,28 @@ export function MinimapPanel() {
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return messages
-      .map((message, index) => ({ message, index }))
-      .filter(({ message, index }) => {
-        if (settings.ui.minimapDepth === 'prompts' && message.role !== 'user') return false;
-        if (settings.ui.minimapCodeOnly && !/```|\bcode\b/i.test(message.text)) return false;
-        if (!needle) return true;
-        return `${index + 1} ${message.text}`.toLowerCase().includes(needle);
-      });
-  }, [messages, query, settings.ui.minimapDepth, settings.ui.minimapCodeOnly]);
+    return turns.filter((turn) => {
+      if (settings.ui.minimapDepth === 'prompts' && turn.role !== 'user') return false;
+      if (settings.ui.minimapCodeOnly && !/```|\bcode\b/i.test(turn.message.text)) return false;
+      if (toolsOnly && turn.toolSteps.length === 0) return false;
+      if (!needle) return true;
+      const toolHaystack = turn.toolSteps
+        .map((step) => `${step.label} ${step.toolName} ${step.summary} ${step.text}`)
+        .join(' ');
+      return `${turn.index + 1} ${turn.message.text} ${toolHaystack}`
+        .toLowerCase()
+        .includes(needle);
+    });
+  }, [turns, query, settings.ui.minimapDepth, settings.ui.minimapCodeOnly, toolsOnly]);
+
+  const toggleExpanded = (key: string) => {
+    setExpandedTurns((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   const bookmarkKey = (message: ConversationMessage, index: number): string =>
     message.id || `index:${index}`;
@@ -164,6 +201,16 @@ export function MinimapPanel() {
           <Code2 size={12} />
           {t('rail.code')}
         </button>
+        <button
+          type="button"
+          className="ax-subtab"
+          data-active={toolsOnly}
+          aria-pressed={toolsOnly}
+          onClick={() => setToolsOnly((value) => !value)}
+        >
+          <Wrench size={12} />
+          {t('rail.tools')}
+        </button>
       </div>
 
       {detail.isLoading ? <div className="ax-empty">{t('rail.minimapLoading')}</div> : null}
@@ -179,52 +226,98 @@ export function MinimapPanel() {
       ) : null}
 
       <div className="ax-outline">
-        {filtered.map(({ message, index }) => {
+        {filtered.map(({ message, index, role, toolSteps }) => {
+          const rowKey = `${message.id || index}`;
           const bookmarked =
             bookmarksByKey.has(bookmarkKey(message, index)) || bookmarksByKey.has(`index:${index}`);
-          const role = roleOf(message);
+          const hasTools = toolSteps.length > 0;
+          const expanded = hasTools && expandedTurns.has(rowKey);
+          const toolCountLabel =
+            toolSteps.length === 1
+              ? t('rail.toolStepSingular', { count: toolSteps.length })
+              : t('rail.toolStepPlural', { count: toolSteps.length });
           return (
-            <div key={`${message.id || index}`} className="ax-outline-row" data-role={role}>
-              <button
-                type="button"
-                className="ax-outline-row__main"
-                title={previews[index]?.title ?? ''}
-                onClick={() =>
-                  void jumpToMessage({
-                    messageId: message.id,
-                    index,
-                    total: messages.length,
-                    preview: message.text,
-                    role,
-                  })
-                }
-              >
-                <span className="ax-outline-row__index">{index + 1}</span>
-                <span className="ax-outline-row__text">{previews[index]?.short ?? ''}</span>
-              </button>
-              {settings.features.bookmarks || settings.features.notes ? (
-                <div className="ax-outline-row__actions">
-                  {settings.features.bookmarks ? (
-                    <button
-                      type="button"
-                      className="ax-icon-btn"
-                      title={bookmarked ? t('rail.removeBookmark') : t('rail.addBookmark')}
-                      aria-label={bookmarked ? t('rail.removeBookmark') : t('rail.addBookmark')}
-                      onClick={() => void toggleBookmark(message, index)}
-                    >
-                      {bookmarked ? <BookmarkCheck size={13} /> : <Bookmark size={13} />}
-                    </button>
-                  ) : null}
-                  {settings.features.notes ? (
-                    <button
-                      type="button"
-                      className="ax-icon-btn"
-                      title={t('rail.addNote')}
-                      aria-label={t('rail.addNote')}
-                      onClick={() => addNote(message, index)}
-                    >
-                      <StickyNote size={13} />
-                    </button>
+            <div
+              key={rowKey}
+              className="ax-outline-row ax-outline-row--turn"
+              data-role={role}
+              data-expanded={expanded}
+            >
+              <div className="ax-outline-row__top">
+                <button
+                  type="button"
+                  className="ax-outline-row__main"
+                  title={previews[index]?.title ?? ''}
+                  onClick={() =>
+                    void jumpToMessage({
+                      messageId: message.id,
+                      index,
+                      total: turns.length,
+                      preview: message.text,
+                      role,
+                    })
+                  }
+                >
+                  <span className="ax-outline-row__index">{index + 1}</span>
+                  <span className="ax-outline-row__text">{previews[index]?.short ?? ''}</span>
+                </button>
+                {settings.features.bookmarks || settings.features.notes ? (
+                  <div className="ax-outline-row__actions">
+                    {settings.features.bookmarks ? (
+                      <button
+                        type="button"
+                        className="ax-icon-btn"
+                        title={bookmarked ? t('rail.removeBookmark') : t('rail.addBookmark')}
+                        aria-label={bookmarked ? t('rail.removeBookmark') : t('rail.addBookmark')}
+                        onClick={() => void toggleBookmark(message, index)}
+                      >
+                        {bookmarked ? <BookmarkCheck size={13} /> : <Bookmark size={13} />}
+                      </button>
+                    ) : null}
+                    {settings.features.notes ? (
+                      <button
+                        type="button"
+                        className="ax-icon-btn"
+                        title={t('rail.addNote')}
+                        aria-label={t('rail.addNote')}
+                        onClick={() => addNote(message, index)}
+                      >
+                        <StickyNote size={13} />
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              {hasTools ? (
+                <div className="ax-outline-row__tools">
+                  <button
+                    type="button"
+                    className="ax-tool-pill"
+                    data-expanded={expanded}
+                    aria-expanded={expanded}
+                    aria-label={`${expanded ? t('rail.collapseTools') : t('rail.expandTools')}: ${toolCountLabel}`}
+                    onClick={() => toggleExpanded(rowKey)}
+                  >
+                    {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                    <span>{toolCountLabel}</span>
+                  </button>
+                  {expanded ? (
+                    <ul className="ax-tool-steps" aria-label={toolCountLabel}>
+                      {toolSteps.map((step) => (
+                        <li
+                          key={step.id}
+                          className="ax-tool-step"
+                          title={`${step.label} · ${step.summary}`}
+                        >
+                          <ToolStepIcon step={step} />
+                          <span className="ax-tool-step__label">
+                            <strong>{step.label}</strong>
+                            {step.summary ? ` · ${step.summary}` : ''}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
                   ) : null}
                 </div>
               ) : null}

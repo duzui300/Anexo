@@ -9,16 +9,34 @@ import {
   deleteConversation,
   getConversation,
   listConversationPage,
+  listProjects,
   patchConversation,
   searchConversationPage,
   type ConversationPage,
   type ConversationPatch,
 } from '@/chatgpt/conversations';
 import { dispatchAndCommit } from '@/stores/actions';
-import type { ConversationDetail, ConversationSummary } from '@/types/chatgpt';
+import type { ConversationDetail, ConversationSummary, ProjectSummary } from '@/types/chatgpt';
 import { conversationKeys } from './query-keys';
 
 const PAGE_SIZE = 40;
+const PROJECTS_STALE_MS = 5 * 60_000;
+
+export function useProjects(enabled = true) {
+  return useQuery<ProjectSummary[]>({
+    queryKey: conversationKeys.projects,
+    queryFn: async () => {
+      try {
+        return await listProjects();
+      } catch {
+        return [];
+      }
+    },
+    enabled,
+    staleTime: PROJECTS_STALE_MS,
+    retry: false,
+  });
+}
 
 export function useConversationIndex(enabled: boolean) {
   return useInfiniteQuery({

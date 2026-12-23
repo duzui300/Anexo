@@ -1,21 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
+import { groupConversationTurns } from '@/domain/tool-steps';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { t } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore } from '@/stores/db-store';
 import { jumpToMessage } from './jump';
-
-const PENDING_JUMP = 'anexo:pendingJump';
-
-interface PendingJump {
-  conversationId: string;
-  messageId?: string | null;
-  messageIndex: number;
-  preview: string;
-  role?: string | null;
-}
+import { setPendingJump } from './pending-jump';
 
 function dateLabel(value: number): string {
   try {
@@ -43,10 +35,7 @@ export function BookmarksPanel() {
   }, [db.bookmarks, scope, conversationId]);
 
   const visibleCount = useMemo(
-    () =>
-      (detail.data?.messages ?? []).filter(
-        (message) => message.role === 'user' || message.role === 'assistant',
-      ).length,
+    () => groupConversationTurns(detail.data?.messages ?? []).length,
     [detail.data],
   );
 
@@ -63,16 +52,17 @@ export function BookmarksPanel() {
       });
       return;
     }
-    sessionStorage.setItem(
-      PENDING_JUMP,
-      JSON.stringify({
+    try {
+      await setPendingJump({
         conversationId: bookmark.conversationId,
         messageId: bookmark.messageId,
         messageIndex: bookmark.messageIndex,
         preview: bookmark.preview,
         role: bookmark.role,
-      } satisfies PendingJump),
-    );
+      });
+    } catch {
+      // Handoff failure should not prevent opening the target conversation.
+    }
     window.location.assign(`/c/${bookmark.conversationId}`);
   };
 

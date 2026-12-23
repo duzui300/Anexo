@@ -4,15 +4,29 @@ import type { RuntimeRequest, RuntimeResult, SenderInfo } from '@/types/messages
 const REQUEST_TYPES = new Set<RuntimeRequest['type']>([
   'db:snapshot',
   'db:command',
+  'db:backups:list',
+  'db:backups:restore',
   'ui:openCommandCenter',
   'ui:openOptions',
   'ai:test',
+  'handoff:setPendingJump',
+  'handoff:takePendingJump',
+  'handoff:setPendingFolder',
+  'handoff:getPendingFolder',
+  'handoff:takePendingFolder',
+  'handoff:clearPendingFolder',
 ]);
 
 export function isRuntimeRequest(value: unknown): value is RuntimeRequest {
   if (value === null || typeof value !== 'object') return false;
   const type = (value as { type?: unknown }).type;
   return typeof type === 'string' && REQUEST_TYPES.has(type as RuntimeRequest['type']);
+}
+
+export function isExtensionPageSender(sender: SenderInfo): boolean {
+  if (sender.id !== browser.runtime.id) return false;
+  const extensionOrigin = browser.runtime.getURL('');
+  return Boolean(extensionOrigin) && Boolean(sender.url) && sender.url!.startsWith(extensionOrigin);
 }
 
 export function isTrustedSender(sender: SenderInfo): boolean {

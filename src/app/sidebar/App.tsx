@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { LayoutGrid, Settings, X } from 'lucide-react';
 import { onLocationChange } from '@/chatgpt/navigation';
-import { getConversationId } from '@/chatgpt/selectors';
+import { findHeaderShareButton, getConversationId } from '@/chatgpt/selectors';
 import { t } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
+import { addOutsidePointerDownListener, getSurfaceShadowRoot } from '@/app/surface-host';
 import { AnexoMark } from '@/ui/AnexoMark';
 import { SidebarBody } from './SidebarBody';
 import { takePendingFolderAssignment } from './pending-folder';
@@ -25,24 +26,8 @@ interface DrawerAnchor {
   viewportHeight: number;
 }
 
-function findShareButton(): HTMLElement | null {
-  const header = document.querySelector<HTMLElement>('header');
-  if (!header) return null;
-
-  const tagged = header.querySelector<HTMLElement>('[data-testid="share-button"]');
-  if (tagged) return tagged;
-
-  return (
-    Array.from(header.querySelectorAll<HTMLElement>('button, a')).find((element) => {
-      const label =
-        `${element.getAttribute('aria-label') ?? ''} ${element.textContent ?? ''}`.trim();
-      return /^(share\b|分享)/i.test(label);
-    }) ?? null
-  );
-}
-
 function readAnchor(): DrawerAnchor {
-  const button = findShareButton();
+  const button = findHeaderShareButton();
   if (button) {
     const rect = button.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
@@ -136,13 +121,16 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
   useEffect(() => {
     if (!open) return;
 
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0) return;
-      const path = event.composedPath();
-      if (panelRef.current && path.includes(panelRef.current)) return;
-      if (launcherRef.current && path.includes(launcherRef.current)) return;
-      setOpen(false);
-    };
+    const root = panelRef.current?.getRootNode();
+    const removePointerDown = addOutsidePointerDownListener(
+      [root instanceof ShadowRoot ? root : getSurfaceShadowRoot(host)],
+      (path) =>
+        Boolean(
+          (panelRef.current && path.includes(panelRef.current)) ||
+          (launcherRef.current && path.includes(launcherRef.current)),
+        ),
+      () => setOpen(false),
+    );
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const ui = useUiStore.getState();
@@ -158,13 +146,12 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
       setOpen(false);
     };
 
-    document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true);
+      removePointerDown();
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open]);
+  }, [host, open]);
 
   if (!features.sidebar) return null;
 

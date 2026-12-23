@@ -1,3 +1,4 @@
+import { groupConversationTurns } from '@/domain/tool-steps';
 import type { ConversationMessage } from '@/types/chatgpt';
 import { getConversation } from './conversations';
 import {
@@ -59,12 +60,11 @@ export function getConversationContext(maxChars = 24_000): PageContextMessage[] 
   return clipMessages(messages, maxChars);
 }
 
-function apiMessagesToContext(messages: ConversationMessage[]): PageContextMessage[] {
-  return messages
-    .filter((message) => message.role === 'user' || message.role === 'assistant')
-    .map((message) => ({
-      role: message.role as 'user' | 'assistant',
-      content: message.text.slice(0, 8_000),
+export function apiMessagesToContext(messages: ConversationMessage[]): PageContextMessage[] {
+  return groupConversationTurns(messages)
+    .map((turn) => ({
+      role: turn.role,
+      content: turn.message.text.slice(0, 8_000),
     }))
     .filter((message) => message.content.trim().length > 0);
 }
@@ -102,22 +102,4 @@ export function contextToText(messages: PageContextMessage[]): string {
 
 export function getSelectedText(): string {
   return (window.getSelection()?.toString() ?? '').trim();
-}
-
-export function getLastAssistantText(): string {
-  const messages = getConversationContext();
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message?.role === 'assistant') return message.content;
-  }
-  return '';
-}
-
-export async function getLastAssistantTextForChat(): Promise<string> {
-  const messages = await getConversationContextForChat();
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message?.role === 'assistant') return message.content;
-  }
-  return '';
 }

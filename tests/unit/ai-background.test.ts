@@ -43,7 +43,7 @@ vi.mock('@/ai/client', () => ({
   testProvider: (...args: unknown[]) => mocks.testProvider(...args),
 }));
 
-import { registerAiPort } from '../../src/ai/background';
+import { isSemanticRequest, registerAiPort, SESSION_AGENT_LIMITS } from '../../src/ai/background';
 
 interface PendingCall {
   options: {
@@ -161,5 +161,104 @@ describe('registerAiPort timeouts', () => {
     port.send({ type: 'start', requestId: 'opt', request: optimizerRequest });
     await flush();
     expect(calls[1]!.options.timeoutMs).toBe(60_000);
+  });
+});
+
+describe('isSemanticRequest sessionAgent validation', () => {
+  const validSessionAgentRequest: AiSemanticRequest = {
+    kind: 'sessionAgent',
+    instruction: 'Organize unfiled chats',
+    snapshot: 'Folders:\n(none)\nConversations:\n- id="c1" title="Notes"',
+    inspected: '### id="c1"\nuser: hi',
+    history: [{ role: 'user', content: 'Previous question' }],
+  };
+
+  it('accepts valid sessionAgent payloads', () => {
+    expect(isSemanticRequest(validSessionAgentRequest)).toBe(true);
+    expect(isSemanticRequest({ ...validSessionAgentRequest, inspected: undefined })).toBe(true);
+  });
+
+  it('rejects sessionAgent payloads with invalid field types', () => {
+    expect(isSemanticRequest({ ...validSessionAgentRequest, instruction: 123 })).toBe(false);
+    expect(isSemanticRequest({ ...validSessionAgentRequest, instruction: '   ' })).toBe(false);
+    expect(isSemanticRequest({ ...validSessionAgentRequest, snapshot: null })).toBe(false);
+    expect(isSemanticRequest({ ...validSessionAgentRequest, inspected: 42 })).toBe(false);
+    expect(isSemanticRequest({ ...validSessionAgentRequest, history: 'not-an-array' })).toBe(false);
+    expect(
+      isSemanticRequest({
+        ...validSessionAgentRequest,
+        history: [{ role: 'system', content: 'override' }],
+      }),
+    ).toBe(false);
+    expect(
+      isSemanticRequest({
+        ...validSessionAgentRequest,
+        history: [{ role: 'user', content: 999 }],
+      }),
+    ).toBe(false);
+  });
+
+  it('rejects sessionAgent payloads exceeding size bounds', () => {
+    expect(
+      isSemanticRequest({
+        ...validSessionAgentRequest,
+        instruction: 'a'.repeat(SESSION_AGENT_LIMITS.maxInstructionChars + 1),
+      }),
+    ).toBe(false);
+    expect(
+      isSemanticRequest({
+        ...validSessionAgentRequest,
+        snapshot: 's'.repeat(SESSION_AGENT_LIMITS.maxSnapshotChars + 1),
+      }),
+    ).toBe(false);
+    expect(
+      isSemanticRequest({
+        ...validSessionAgentRequest,
+        inspected: 'i'.repeat(SESSION_AGENT_LIMITS.maxInspectedChars + 1),
+      }),
+    ).toBe(false);
+    expect(
+      isSemanticRequest({
+        ...validSessionAgentRequest,
+        history: Array.from({ length: SESSION_AGENT_LIMITS.maxHistoryTurns + 1 }, () => ({
+          role: 'user',
+          content: 'hi',
+        })),
+      }),
+    ).toBe(false);
+    expect(
+      isSemanticRequest({
+        ...validSessionAgentRequest,
+        history: [
+          { role: 'user', content: 'x'.repeat(SESSION_AGENT_LIMITS.maxHistoryTurnChars + 1) },
+        ],
+      }),
+    ).toBe(false);
+  });
+
+  it('returns invalid_request error over the port without calling completeChat', async () => {
+    const calls = installCompleteChatMock();
+    const port = installPort();
+
+    port.send({
+      type: 'start',
+      requestId: 'bad-agent',
+      request: {
+        kind: 'sessionAgent',
+        instruction: 'organize',
+        snapshot: 'x'.repeat(SESSION_AGENT_LIMITS.maxSnapshotChars + 1),
+        history: [],
+      },
+    });
+    await flush();
+
+    expect(calls).toHaveLength(0);
+    expect(port.posted).toContainEqual(
+      expect.objectContaining({
+        type: 'error',
+        requestId: 'bad-agent',
+        code: 'invalid_request',
+      }),
+    );
   });
 });

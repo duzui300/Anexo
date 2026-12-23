@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { getConversationContext } from '../../src/chatgpt/context';
+import { apiMessagesToContext, getConversationContext } from '../../src/chatgpt/context';
+import type { ConversationMessage } from '../../src/types/chatgpt';
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -35,5 +37,39 @@ describe('getConversationContext', () => {
     const context = getConversationContext(20);
 
     expect(context.map((message) => message.content)).toEqual(['new message']);
+  });
+});
+
+describe('apiMessagesToContext', () => {
+  it('excludes intermediate tool-call assistant messages and tool outputs from AI context', () => {
+    const messages: ConversationMessage[] = [
+      { id: 'u1', role: 'user', text: 'What is the weather?', createTime: 1000 },
+      {
+        id: 'call-1',
+        role: 'assistant',
+        recipient: 'web.search',
+        text: '{"query":"weather"}',
+        createTime: 2000,
+      },
+      {
+        id: 'tool-1',
+        role: 'tool',
+        toolName: 'web.search',
+        text: 'Sunny 22C',
+        createTime: 3000,
+      },
+      {
+        id: 'a1',
+        role: 'assistant',
+        recipient: 'all',
+        text: 'It is sunny and 22C.',
+        createTime: 4000,
+      },
+    ];
+
+    expect(apiMessagesToContext(messages)).toEqual([
+      { role: 'user', content: 'What is the weather?' },
+      { role: 'assistant', content: 'It is sunny and 22C.' },
+    ]);
   });
 });

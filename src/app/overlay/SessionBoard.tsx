@@ -1,258 +1,34 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
-import {
-  Bookmark,
-  CheckSquare,
-  ChevronDown,
-  Clock3,
-  Folder,
-  FolderInput,
-  Inbox,
-  Search,
-  Sparkles,
-  Square,
-  Star,
-  StickyNote,
-  X,
-} from 'lucide-react';
-import { ChatGptApiError } from '@/chatgpt/client';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { Bookmark, CheckSquare, Search, Sparkles, Square, StickyNote, X } from 'lucide-react';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
-import type { Folder as FolderRecord } from '@/data/schema';
-import { mergeConversationSummaries } from '@/domain/conversation-list';
-import { folderColor } from '@/domain/folder-colors';
 import { countAssignedConversations, folderDescendantIds } from '@/domain/folder-tree';
-import {
-  countByConversationId,
-  formatRelativeTimestamp,
-  listFolderPaths,
-} from '@/domain/session-board';
+import { countByConversationId, listFolderPaths } from '@/domain/session-board';
 import { groupByTimeBucket } from '@/domain/time-buckets';
+import { formatConversationError } from '@/features/conversations/format-conversation-error';
 import {
-  conversationItems,
   useConversationDelete,
-  useConversationIndex,
   useConversationPatch,
-  useConversationSearch,
+  useProjects,
 } from '@/features/conversations/hooks';
-import { useDebouncedValue } from '@/features/conversations/use-debounced-value';
-import { getLocale, t } from '@/i18n';
-import { dispatchAndCommit } from '@/stores/actions';
+import { useBulkConversationActions } from '@/features/conversations/use-bulk-conversation-actions';
+import { useConversationFeed } from '@/features/conversations/use-conversation-feed';
+import { t } from '@/i18n';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { AnexoMark } from '@/ui/AnexoMark';
+import { computeFloatingMenuPlacement } from '@/ui/floating-menu-placement';
 import { useDialogFocus } from '@/ui/use-dialog-focus';
-import type { ConversationSummary } from '@/types/chatgpt';
+import { useInfiniteScrollSentinel } from '@/ui/use-infinite-scroll-sentinel';
 import { TIME_KEYS } from '../sidebar/ConversationSection';
 import { SessionAiDrawer } from './SessionAiDrawer';
+import {
+  SessionBoardCard,
+  hasDraggedConversationIds,
+  readDraggedIds,
+  writeDraggedIds,
+  type MoveMenuState,
+} from './SessionBoardCard';
+import { SessionBoardRail, type BoardScope } from './SessionBoardRail';
 import { SessionMoveMenu } from './SessionMoveMenu';
-
-type BoardScope = 'all' | 'starred' | 'unfiled' | { folderId: string };
-
-interface MoveMenuState {
-  conversationId: string;
-  top: number;
-  left: number;
-  up: boolean;
-  maxHeight: number;
-}
-
-const DRAG_MIME = 'application/x-anexo-conversation-ids';
-
-function readDraggedIds(data: DataTransfer): string[] {
-  if (!data.types.includes(DRAG_MIME)) return [];
-  const serialized = data.getData(DRAG_MIME);
-  if (serialized) {
-    try {
-      const parsed: unknown = JSON.parse(serialized);
-      if (Array.isArray(parsed)) {
-        return parsed.filter((value): value is string => typeof value === 'string');
-      }
-    } catch {
-      // Fall back to the single id below.
-    }
-  }
-  const single = data.getData('text/plain');
-  return single ? [single] : [];
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof ChatGptApiError) {
-    if (error.status === 401) return t('sidebar.signIn');
-    if (error.status === 429) return t('sidebar.rateLimited');
-  }
-  return t('sidebar.loadFailed');
-}
-
-function BoardCard({
-  conversation,
-  folder,
-  folderPath,
-  noteCount,
-  bookmarkCount,
-  selected,
-  selecting,
-  selectionEnabled,
-  menuOpen,
-  dragging,
-  onToggleSelected,
-  onToggleStar,
-  onOpen,
-  onOpenMoveMenu,
-  onDragStart,
-  onDragEnd,
-}: {
-  conversation: ConversationSummary;
-  folder: FolderRecord | null;
-  folderPath: string | null;
-  noteCount: number;
-  bookmarkCount: number;
-  selected: boolean;
-  selecting: boolean;
-  selectionEnabled: boolean;
-  menuOpen: boolean;
-  dragging: boolean;
-  onToggleSelected: (checked: boolean) => void;
-  onToggleStar: () => void;
-  onOpen: () => void;
-  onOpenMoveMenu: (anchor: HTMLElement) => void;
-  onDragStart: (event: DragEvent<HTMLElement>) => void;
-  onDragEnd: () => void;
-}) {
-  const relative = formatRelativeTimestamp(conversation.updateTime, getLocale());
-  const absolute =
-    conversation.updateTime === null
-      ? null
-      : new Intl.DateTimeFormat(getLocale(), {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-        }).format(conversation.updateTime);
-  const chipLabel = folder ? (folderPath ?? folder.name) : t('sidebar.unfiled');
-  const accent = folder ? folderColor(folder.color) : 'var(--ax-border-strong)';
-
-  return (
-    <article
-      className="ax-board-card"
-      data-selected={selected}
-      data-selecting={selecting}
-      data-dragging={dragging}
-      style={{ '--ax-board-accent': accent } as CSSProperties}
-      draggable
-      onDragStart={onDragStart}
-      onDragEnd={onDragEnd}
-      onClick={(event) => {
-        if (
-          event.target instanceof Element &&
-          event.target.closest('a, button, input, label, select')
-        ) {
-          return;
-        }
-        if (selecting) {
-          onToggleSelected(!selected);
-          return;
-        }
-        onOpen();
-      }}
-    >
-      <div className="ax-board-card__top">
-        {selectionEnabled ? (
-          <label className="ax-board-card__check" onClick={(event) => event.stopPropagation()}>
-            <input
-              type="checkbox"
-              checked={selected}
-              aria-label={conversation.title}
-              onChange={(event) => onToggleSelected(event.target.checked)}
-            />
-          </label>
-        ) : null}
-        <button
-          type="button"
-          className="ax-board-card__folder"
-          data-board-move-trigger
-          aria-expanded={menuOpen}
-          aria-controls="ax-board-move-menu"
-          aria-label={`${t('sidebar.moveTo')}: ${chipLabel}`}
-          title={chipLabel}
-          onClick={(event) => {
-            event.stopPropagation();
-            onOpenMoveMenu(event.currentTarget);
-          }}
-        >
-          <span
-            className="ax-folder-dot ax-folder-dot--small"
-            style={{ background: folder ? folderColor(folder.color) : 'var(--ax-border-strong)' }}
-          />
-          <span className="ax-board-card__folder-path">{chipLabel}</span>
-          <ChevronDown className="ax-board-card__folder-chevron" size={10} />
-        </button>
-        <span className="ax-spacer" />
-        <button
-          type="button"
-          className="ax-board-card__move"
-          data-board-move-trigger
-          aria-expanded={menuOpen}
-          aria-controls="ax-board-move-menu"
-          aria-label={t('sidebar.moveTo')}
-          title={t('sidebar.moveTo')}
-          onClick={(event) => {
-            event.stopPropagation();
-            onOpenMoveMenu(event.currentTarget);
-          }}
-        >
-          <FolderInput size={14} />
-        </button>
-        <button
-          type="button"
-          className="ax-board-card__star"
-          data-starred={conversation.isStarred}
-          aria-pressed={conversation.isStarred}
-          aria-label={conversation.isStarred ? t('sidebar.unstar') : t('sidebar.star')}
-          title={conversation.isStarred ? t('sidebar.unstar') : t('sidebar.star')}
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggleStar();
-          }}
-        >
-          <Star size={14} fill={conversation.isStarred ? 'currentColor' : 'none'} />
-        </button>
-      </div>
-
-      <a
-        className="ax-board-card__title"
-        href={`/c/${conversation.id}`}
-        title={conversation.title}
-        onClick={(event) => {
-          event.preventDefault();
-          if (selecting) {
-            onToggleSelected(!selected);
-            return;
-          }
-          onOpen();
-        }}
-      >
-        {conversation.title}
-      </a>
-
-      <div className="ax-board-card__meta">
-        {relative ? (
-          <span title={absolute ?? undefined}>
-            <Clock3 size={12} />
-            {relative}
-          </span>
-        ) : null}
-        {noteCount > 0 ? (
-          <span title={t('rail.notes')}>
-            <StickyNote size={12} />
-            {noteCount}
-          </span>
-        ) : null}
-        {bookmarkCount > 0 ? (
-          <span title={t('rail.bookmarks')}>
-            <Bookmark size={12} />
-            {bookmarkCount}
-          </span>
-        ) : null}
-      </div>
-    </article>
-  );
-}
 
 export function SessionBoard({ onClose }: { onClose: () => void }) {
   const db = useDbStore((state) => state.db);
@@ -260,26 +36,17 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   const currentConversationId = useCurrentConversationId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
   const moveTriggerRef = useRef<HTMLElement | null>(null);
 
   const [query, setQuery] = useState('');
-  const debouncedQuery = useDebouncedValue(query.trim(), 220);
   const [scope, setScope] = useState<BoardScope>('all');
-  const [folderFilter, setFolderFilter] = useState('');
   const [notesOnly, setNotesOnly] = useState(false);
   const [bookmarksOnly, setBookmarksOnly] = useState(false);
-  const [selecting, setSelecting] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [bulkMoveTarget, setBulkMoveTarget] = useState('');
-  const [bulkConfirm, setBulkConfirm] = useState(false);
-  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [draggingIds, setDraggingIds] = useState<Set<string>>(new Set());
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [moveMenu, setMoveMenu] = useState<MoveMenuState | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
-  const selectionActive = settings.features.bulk && selecting;
 
   const closeMoveMenu = (restoreFocus: boolean) => {
     setMoveMenu(null);
@@ -295,26 +62,78 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     return true;
   });
 
-  const index = useConversationIndex(true);
-  const items = useMemo(() => conversationItems(index.data), [index.data]);
-  const total = index.data?.pages[0]?.total ?? null;
-  const serverSearch = useConversationSearch(debouncedQuery);
-  const searchItems = useMemo(() => conversationItems(serverSearch.data), [serverSearch.data]);
-  const immediateQuery = query.trim();
-  const pending = immediateQuery !== debouncedQuery;
-  const needle = (pending ? immediateQuery : debouncedQuery).toLowerCase();
-  const localMatches = useMemo(() => {
-    if (!needle) return items;
-    return items.filter((conversation) => conversation.title.toLowerCase().includes(needle));
-  }, [items, needle]);
-  const sourceItems = useMemo(() => {
-    if (!needle) return items;
-    // While the debounce settles, show local title matches immediately. Once it
-    // has settled, server results can match message content, so keep them
-    // without title-filtering.
-    if (pending) return localMatches;
-    return mergeConversationSummaries(searchItems, localMatches);
-  }, [items, localMatches, needle, pending, searchItems]);
+  const {
+    items,
+    sourceItems,
+    total,
+    immediateQuery,
+    loading,
+    isSearching,
+    error,
+    hasNextPage,
+    isFetchingNextPage,
+    loadMore,
+    retry,
+  } = useConversationFeed({ query, enabled: true, debounceMode: 'immediate' });
+  const sentinelRef = useInfiniteScrollSentinel({ enabled: hasNextPage, onLoadMore: loadMore });
+
+  const patch = useConversationPatch();
+  const deleteChat = useConversationDelete();
+  const projectsQuery = useProjects(true);
+  const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
+  const projectsById = useMemo(
+    () => new Map(projects.map((project) => [project.id, project])),
+    [projects],
+  );
+  const projectCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const conversation of items) {
+      if (!conversation.gizmoId) continue;
+      counts[conversation.gizmoId] = (counts[conversation.gizmoId] ?? 0) + 1;
+    }
+    return counts;
+  }, [items]);
+  const {
+    selecting,
+    selectedIds,
+    setSelectedIds,
+    bulkMoveTarget,
+    setBulkMoveTarget,
+    bulkConfirm,
+    setBulkConfirm,
+    bulkProgress,
+    bulkAction,
+    bulkBusy,
+    exitSelection,
+    toggleSelectMode,
+    toggleSelected,
+    bulkStar,
+    bulkArchive,
+    bulkDelete,
+    moveConversations,
+    bulkMove,
+    retryBulkFailed,
+    resumeBulk,
+    stopBulk,
+  } = useBulkConversationActions({
+    enabled: settings.features.bulk,
+    initialMoveTarget: '',
+    autoEnterSelection: true,
+    exitOnComplete: true,
+    awaitMove: true,
+    resetMoveTargetAfterMove: true,
+    onMoveComplete: ({ count, failed }) => {
+      setNotice(
+        failed > 0
+          ? { text: t('board.moveFailed'), error: true }
+          : { text: t('board.moved', { count }), error: false },
+      );
+      setDropTarget(null);
+    },
+    patchConversation: (input) => patch.mutateAsync(input),
+    deleteConversation: (id) => deleteChat.mutateAsync(id),
+  });
+  const selectionActive = settings.features.bulk && selecting;
 
   const folderRows = useMemo(() => listFolderPaths(db.folders), [db.folders]);
   const pathById = useMemo(
@@ -336,15 +155,6 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     [items, db.conversationFolders],
   );
 
-  const folderNeedle = folderFilter.trim().toLowerCase();
-  const visibleFolders = useMemo(
-    () =>
-      folderNeedle
-        ? folderRows.filter((row) => row.fullPath.toLowerCase().includes(folderNeedle))
-        : folderRows,
-    [folderRows, folderNeedle],
-  );
-
   useEffect(() => {
     if (!settings.features.notes) setNotesOnly(false);
   }, [settings.features.notes]);
@@ -360,14 +170,16 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     if (settings.features.bulk) return;
-    setSelecting(false);
-    setSelectedIds(new Set());
-    setBulkConfirm(false);
-  }, [settings.features.bulk]);
+    exitSelection();
+  }, [exitSelection, settings.features.bulk]);
 
   useEffect(() => {
-    if (typeof scope === 'object' && !db.folders[scope.folderId]) setScope('all');
-  }, [db.folders, scope]);
+    if (typeof scope !== 'object') return;
+    if ('folderId' in scope && !db.folders[scope.folderId]) setScope('all');
+    if ('projectId' in scope && projects.length > 0 && !projectsById.has(scope.projectId)) {
+      setScope('all');
+    }
+  }, [db.folders, projects.length, projectsById, scope]);
 
   useEffect(() => {
     if (!notice) return;
@@ -376,7 +188,10 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   }, [notice]);
 
   const selectedFolderIds = useMemo(
-    () => (typeof scope === 'object' ? folderDescendantIds(db.folders, scope.folderId) : null),
+    () =>
+      typeof scope === 'object' && 'folderId' in scope
+        ? folderDescendantIds(db.folders, scope.folderId)
+        : null,
     [db.folders, scope],
   );
 
@@ -386,7 +201,11 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
       if (scope === 'starred' && !conversation.isStarred) return false;
       if (scope === 'unfiled' && assigned !== null) return false;
       if (typeof scope === 'object') {
-        if (assigned === null || selectedFolderIds?.has(assigned) !== true) return false;
+        if ('folderId' in scope) {
+          if (assigned === null || selectedFolderIds?.has(assigned) !== true) return false;
+        } else if (conversation.gizmoId !== scope.projectId) {
+          return false;
+        }
       }
       if (notesOnly && !noteCounts.has(conversation.id)) return false;
       if (bookmarksOnly && !bookmarkCounts.has(conversation.id)) return false;
@@ -411,11 +230,9 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   // A scope or filter change makes a hidden selection dangerous, because the
   // bulk bar would act on chats the user can no longer see.
   useEffect(() => {
+    exitSelection();
     setMoveMenu(null);
-    setSelecting(false);
-    setSelectedIds(new Set());
-    setBulkConfirm(false);
-  }, [scope, notesOnly, bookmarksOnly, immediateQuery]);
+  }, [exitSelection, scope, notesOnly, bookmarksOnly, immediateQuery]);
 
   useEffect(() => {
     setSelectedIds((current) => {
@@ -424,82 +241,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
       const next = new Set([...current].filter((id) => visible.has(id)));
       return next.size === current.size ? current : next;
     });
-  }, [filtered]);
-
-  const loading = pending || (debouncedQuery ? serverSearch.isPending : index.isPending);
-  const error = debouncedQuery ? serverSearch.error : index.error;
-  const hasNextPage = debouncedQuery ? serverSearch.hasNextPage : index.hasNextPage;
-  const isFetchingNextPage = debouncedQuery
-    ? serverSearch.isFetchingNextPage
-    : index.isFetchingNextPage;
-
-  const loadMore = () => {
-    if (debouncedQuery) void serverSearch.fetchNextPage();
-    else void index.fetchNextPage();
-  };
-  const loadMoreRef = useRef(loadMore);
-  loadMoreRef.current = loadMore;
-
-  useEffect(() => {
-    const node = sentinelRef.current;
-    if (!node || !hasNextPage) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) loadMoreRef.current();
-      },
-      { rootMargin: '240px' },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [hasNextPage]);
-
-  const retry = () => {
-    if (debouncedQuery) void serverSearch.refetch();
-    else void index.refetch();
-  };
-
-  const patch = useConversationPatch();
-  const deleteChat = useConversationDelete();
-
-  const exitSelection = () => {
-    setSelecting(false);
-    setSelectedIds(new Set());
-    setBulkConfirm(false);
-  };
-
-  const toggleSelectMode = () => {
-    if (selecting) exitSelection();
-    else setSelecting(true);
-  };
-
-  const toggleSelected = (id: string, checked: boolean) => {
-    if (!settings.features.bulk) return;
-    setBulkConfirm(false);
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-    if (checked) setSelecting(true);
-  };
-
-  const moveConversations = async (ids: string[], folderId: string | null) => {
-    if (ids.length === 0) return;
-    const results = await Promise.allSettled(
-      ids.map((conversationId) =>
-        dispatchAndCommit({ kind: 'conversation/move', conversationId, folderId }),
-      ),
-    );
-    const failed = results.filter((result) => result.status === 'rejected').length;
-    setNotice(
-      failed > 0
-        ? { text: t('board.moveFailed'), error: true }
-        : { text: t('board.moved', { count: ids.length }), error: false },
-    );
-    exitSelection();
-    setDropTarget(null);
-  };
+  }, [filtered, setSelectedIds]);
 
   const openMoveMenu = (conversationId: string, anchor: HTMLElement) => {
     if (moveMenu?.conversationId === conversationId) {
@@ -508,18 +250,13 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     }
 
     moveTriggerRef.current = anchor;
-    const rect = anchor.getBoundingClientRect();
-    const margin = 8;
-    const width = 280;
-    const below = window.innerHeight - rect.bottom - margin * 2;
-    const above = rect.top - margin * 2;
-    const up = below < 260 && above > below;
     setMoveMenu({
       conversationId,
-      top: up ? rect.top - 6 : rect.bottom + 6,
-      left: Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin)),
-      up,
-      maxHeight: Math.max(200, Math.min(420, up ? above : below)),
+      ...computeFloatingMenuPlacement(
+        anchor.getBoundingClientRect(),
+        { width: window.innerWidth, height: window.innerHeight },
+        { width: 280, flipThreshold: 260, maxHeightCap: 420, align: 'start' },
+      ),
     });
   };
 
@@ -531,52 +268,6 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     void moveConversations([conversationId], folderId);
   };
 
-  const bulkStar = (isStarred: boolean) => {
-    if (selectedIds.size === 0) return;
-    for (const id of selectedIds) patch.mutate({ id, patch: { isStarred } });
-    exitSelection();
-  };
-
-  const bulkArchive = () => {
-    if (selectedIds.size === 0) return;
-    for (const id of selectedIds) patch.mutate({ id, patch: { isArchived: true } });
-    exitSelection();
-  };
-
-  const bulkMove = async () => {
-    if (selectedIds.size === 0 || !bulkMoveTarget) return;
-    const target = bulkMoveTarget === 'unfiled' ? null : bulkMoveTarget;
-    await moveConversations([...selectedIds], target);
-    setBulkMoveTarget('');
-  };
-
-  const bulkDelete = async () => {
-    if (selectedIds.size === 0 || bulkDeleting) return;
-    if (!bulkConfirm) {
-      setBulkConfirm(true);
-      return;
-    }
-
-    setBulkDeleting(true);
-    const failed: string[] = [];
-    for (const id of selectedIds) {
-      try {
-        await deleteChat.mutateAsync(id);
-      } catch {
-        failed.push(id);
-      }
-    }
-    setBulkDeleting(false);
-    setBulkConfirm(false);
-    if (failed.length > 0) {
-      setNotice({
-        text: t('sidebar.bulkDeleteFailed', { count: failed.length }),
-        error: true,
-      });
-    }
-    exitSelection();
-  };
-
   const openConversation = (id: string) => {
     onClose();
     if (id === currentConversationId) return;
@@ -585,9 +276,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
 
   const startDrag = (event: DragEvent<HTMLElement>, id: string) => {
     const ids = selectedIds.has(id) ? [...selectedIds] : [id];
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', id);
-    event.dataTransfer.setData(DRAG_MIME, JSON.stringify(ids));
+    writeDraggedIds(event.dataTransfer, id, ids);
     setDraggingIds(new Set(ids));
   };
 
@@ -597,7 +286,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   };
 
   const dragOverTarget = (event: DragEvent<HTMLElement>, target: string) => {
-    if (!event.dataTransfer.types.includes(DRAG_MIME)) return;
+    if (!hasDraggedConversationIds(event.dataTransfer)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
     setDropTarget(target);
@@ -623,9 +312,11 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
         ? t('board.starred')
         : scope === 'unfiled'
           ? t('sidebar.unfiled')
-          : (pathById.get(scope.folderId) ??
-            db.folders[scope.folderId]?.name ??
-            t('sidebar.unfiled'));
+          : 'folderId' in scope
+            ? (pathById.get(scope.folderId) ??
+              db.folders[scope.folderId]?.name ??
+              t('sidebar.unfiled'))
+            : (projectsById.get(scope.projectId)?.name ?? t('board.projects'));
 
   const hasActiveFilters = immediateQuery.length > 0 || notesOnly || bookmarksOnly;
   const clearFilters = () => {
@@ -666,7 +357,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
               onChange={(event) => setQuery(event.target.value)}
             />
           </div>
-          {serverSearch.isFetching && debouncedQuery ? (
+          {isSearching ? (
             <span className="ax-board__search-status">{t('board.searching')}</span>
           ) : null}
           <span className="ax-spacer" />
@@ -692,102 +383,21 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
         </header>
 
         <div className="ax-board__body">
-          <aside className="ax-board__rail">
-            <button
-              type="button"
-              className="ax-board-rail__row"
-              data-active={scope === 'all'}
-              onClick={() => setScope('all')}
-            >
-              <Inbox className="ax-board-rail__icon" size={15} />
-              <span className="ax-board-rail__label">{t('sidebar.allChats')}</span>
-              {total !== null && total > 0 ? <span className="ax-row-badge">{total}</span> : null}
-            </button>
-
-            <button
-              type="button"
-              className="ax-board-rail__row"
-              data-active={scope === 'starred'}
-              onClick={() => setScope('starred')}
-            >
-              <Star className="ax-board-rail__icon" size={15} />
-              <span className="ax-board-rail__label">{t('board.starred')}</span>
-              {starredCount > 0 ? <span className="ax-row-badge">{starredCount}</span> : null}
-            </button>
-
-            <button
-              type="button"
-              className="ax-board-rail__row"
-              data-active={scope === 'unfiled'}
-              data-drop-active={dropTarget === 'unfiled'}
-              onClick={() => setScope('unfiled')}
-              onDragOver={(event) => dragOverTarget(event, 'unfiled')}
-              onDragLeave={(event) => dragLeaveTarget(event, 'unfiled')}
-              onDrop={(event) => dropOnTarget(event, null)}
-            >
-              <Folder className="ax-board-rail__icon" size={15} />
-              <span className="ax-board-rail__label">{t('sidebar.unfiled')}</span>
-              {unfiledCount > 0 ? <span className="ax-row-badge">{unfiledCount}</span> : null}
-            </button>
-
-            <div className="ax-board-rail__label-title">{t('sidebar.folders')}</div>
-
-            {folderRows.length > 0 ? (
-              <input
-                className="ax-input ax-board-rail__filter"
-                value={folderFilter}
-                placeholder={t('board.folderFilter')}
-                aria-label={t('board.folderFilter')}
-                onChange={(event) => setFolderFilter(event.target.value)}
-              />
-            ) : null}
-
-            <div className="ax-board-rail__folders">
-              {visibleFolders.map(({ folder, parentPath, fullPath }) => {
-                const active = typeof scope === 'object' && scope.folderId === folder.id;
-                const count = folderCounts[folder.id] ?? 0;
-                return (
-                  <button
-                    key={folder.id}
-                    type="button"
-                    className="ax-board-rail__row ax-board-rail__folder"
-                    data-active={active}
-                    data-drop-active={dropTarget === folder.id}
-                    style={{ '--ax-folder-color': folderColor(folder.color) } as CSSProperties}
-                    title={fullPath}
-                    onClick={() => setScope({ folderId: folder.id })}
-                    onDragOver={(event) => dragOverTarget(event, folder.id)}
-                    onDragLeave={(event) => dragLeaveTarget(event, folder.id)}
-                    onDrop={(event) => dropOnTarget(event, folder.id)}
-                  >
-                    <span
-                      className="ax-folder-dot ax-folder-dot--small"
-                      style={{ background: folderColor(folder.color) }}
-                    />
-                    <span className="ax-board-rail__path">
-                      {parentPath ? (
-                        <span className="ax-board-rail__parent">{parentPath} / </span>
-                      ) : null}
-                      <span className="ax-board-rail__name">{folder.name}</span>
-                    </span>
-                    {count > 0 ? <span className="ax-row-badge">{count}</span> : null}
-                  </button>
-                );
-              })}
-
-              {folderRows.length > 0 && visibleFolders.length === 0 ? (
-                <div className="ax-board-rail__empty">{t('board.noFolders')}</div>
-              ) : null}
-
-              {folderRows.length === 0 ? (
-                <div className="ax-board-rail__empty">
-                  {t('sidebar.emptyFolders')}
-                  <br />
-                  {t('sidebar.emptyHint')}
-                </div>
-              ) : null}
-            </div>
-          </aside>
+          <SessionBoardRail
+            scope={scope}
+            total={total}
+            starredCount={starredCount}
+            unfiledCount={unfiledCount}
+            folderRows={folderRows}
+            folderCounts={folderCounts}
+            projects={projects}
+            projectCounts={projectCounts}
+            dropTarget={dropTarget}
+            onSelectScope={setScope}
+            onDragOverTarget={dragOverTarget}
+            onDragLeaveTarget={dragLeaveTarget}
+            onDropOnTarget={dropOnTarget}
+          />
 
           <main className="ax-board__main">
             <div className="ax-board-main__toolbar">
@@ -864,7 +474,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
 
             {error && filtered.length === 0 ? (
               <div className="ax-board-state">
-                <div className="ax-empty">{errorMessage(error)}</div>
+                <div className="ax-empty">{formatConversationError(error)}</div>
                 <button type="button" className="ax-btn" onClick={retry}>
                   {t('sidebar.retry')}
                 </button>
@@ -885,12 +495,16 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                   {group.items.map((conversation) => {
                     const assignedId = db.conversationFolders[conversation.id] ?? null;
                     const folder = assignedId ? (db.folders[assignedId] ?? null) : null;
+                    const projectName = conversation.gizmoId
+                      ? (projectsById.get(conversation.gizmoId)?.name ?? null)
+                      : null;
                     return (
-                      <BoardCard
+                      <SessionBoardCard
                         key={conversation.id}
                         conversation={conversation}
                         folder={folder}
                         folderPath={folder ? (pathById.get(folder.id) ?? null) : null}
+                        projectName={projectName}
                         noteCount={
                           settings.features.notes ? (noteCounts.get(conversation.id) ?? 0) : 0
                         }
@@ -951,6 +565,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                   <select
                     className="ax-select"
                     value={bulkMoveTarget}
+                    disabled={bulkBusy}
                     aria-label={t('sidebar.moveTo')}
                     onChange={(event) => {
                       setBulkMoveTarget(event.target.value);
@@ -970,7 +585,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     className="ax-btn"
-                    disabled={selectedIds.size === 0 || !bulkMoveTarget}
+                    disabled={selectedIds.size === 0 || !bulkMoveTarget || bulkBusy}
                     onClick={() => void bulkMove()}
                   >
                     {t('sidebar.bulkMove')}
@@ -978,7 +593,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     className="ax-btn"
-                    disabled={selectedIds.size === 0}
+                    disabled={selectedIds.size === 0 || bulkBusy}
                     onClick={() => bulkStar(true)}
                   >
                     {t('sidebar.bulkStar')}
@@ -986,7 +601,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     className="ax-btn"
-                    disabled={selectedIds.size === 0}
+                    disabled={selectedIds.size === 0 || bulkBusy}
                     onClick={() => bulkStar(false)}
                   >
                     {t('sidebar.bulkUnstar')}
@@ -994,7 +609,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     className="ax-btn"
-                    disabled={selectedIds.size === 0}
+                    disabled={selectedIds.size === 0 || bulkBusy}
                     onClick={bulkArchive}
                   >
                     {t('sidebar.bulkArchive')}
@@ -1002,16 +617,68 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     className={`ax-btn${bulkConfirm ? ' ax-btn--danger' : ''}`}
-                    disabled={selectedIds.size === 0 || bulkDeleting}
-                    onClick={() => void bulkDelete()}
+                    disabled={selectedIds.size === 0 || bulkBusy}
+                    onClick={bulkDelete}
                   >
-                    {bulkDeleting
+                    {bulkBusy && bulkAction === 'delete'
                       ? t('sidebar.bulkDeleting')
                       : bulkConfirm
                         ? t('common.confirm')
                         : t('sidebar.bulkDelete')}
                   </button>
                 </div>
+                {bulkProgress ? (
+                  <div className="ax-bulk-bar__notice" role="status" aria-live="polite">
+                    <div>
+                      {bulkProgress.status === 'running'
+                        ? t('sidebar.bulkRunning', {
+                            completed: bulkProgress.completed,
+                            total: bulkProgress.total,
+                          })
+                        : bulkProgress.status === 'paused' &&
+                            bulkProgress.pausedReason === 'rate_limit'
+                          ? t('sidebar.bulkPausedRateLimit', {
+                              completed: bulkProgress.completed,
+                              total: bulkProgress.total,
+                            })
+                          : bulkProgress.status === 'stopped'
+                            ? t('sidebar.bulkStopped', {
+                                completed: bulkProgress.completed,
+                                total: bulkProgress.total,
+                              })
+                            : bulkAction === 'delete'
+                              ? t('sidebar.bulkDeleteFailed', {
+                                  count: bulkProgress.failedIds.length,
+                                })
+                              : t('sidebar.bulkFailed', {
+                                  count: bulkProgress.failedIds.length,
+                                })}
+                    </div>
+                    {bulkBusy || bulkProgress.failedIds.length > 0 ? (
+                      <div className="ax-board-bulk__actions" style={{ marginTop: 4 }}>
+                        {bulkProgress.status === 'paused' ? (
+                          <button
+                            type="button"
+                            className="ax-btn ax-btn--primary"
+                            onClick={resumeBulk}
+                          >
+                            {t('sidebar.bulkResume')}
+                          </button>
+                        ) : null}
+                        {bulkBusy ? (
+                          <button type="button" className="ax-btn" onClick={stopBulk}>
+                            {t('common.stop')}
+                          </button>
+                        ) : null}
+                        {!bulkBusy && bulkProgress.failedIds.length > 0 ? (
+                          <button type="button" className="ax-btn" onClick={retryBulkFailed}>
+                            {t('sidebar.bulkRetryFailed', { count: bulkProgress.failedIds.length })}
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </main>

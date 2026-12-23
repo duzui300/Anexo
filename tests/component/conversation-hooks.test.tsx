@@ -1,9 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConversationPage } from '@/chatgpt/conversations';
-import { useConversationDelete, useConversationPatch } from '@/features/conversations/hooks';
+import { listProjects } from '@/chatgpt/conversations';
+import {
+  useConversationDelete,
+  useConversationPatch,
+  useProjects,
+} from '@/features/conversations/hooks';
 import { conversationKeys } from '@/features/conversations/query-keys';
 
 vi.mock('@/chatgpt/conversations', () => ({
@@ -11,6 +16,7 @@ vi.mock('@/chatgpt/conversations', () => ({
   patchConversation: vi.fn(async () => {}),
   getConversation: vi.fn(),
   listConversationPage: vi.fn(),
+  listProjects: vi.fn(async () => []),
   searchConversationPage: vi.fn(),
 }));
 
@@ -83,5 +89,34 @@ describe('conversation list total updates across loaded pages', () => {
     const index = queryClient.getQueryData<{ pages: ConversationPage[] }>(conversationKeys.index)!;
     expect(index.pages.map((item) => item.total)).toEqual([2, 2]);
     expect(index.pages[1]!.items).toEqual([]);
+  });
+});
+
+describe('useProjects', () => {
+  it('returns normalized ChatGPT projects from listProjects()', async () => {
+    vi.mocked(listProjects).mockResolvedValueOnce([
+      { id: 'g-1', name: 'Q4 Launch' },
+      { id: 'g-2', name: 'Docs Audit' },
+    ]);
+
+    const { result } = renderHook(() => useProjects(true), { wrapper });
+
+    await waitFor(() => {
+      expect(result.current.data).toEqual([
+        { id: 'g-1', name: 'Q4 Launch' },
+        { id: 'g-2', name: 'Docs Audit' },
+      ]);
+    });
+  });
+
+  it('degrades silently to an empty list when listProjects() fails', async () => {
+    vi.mocked(listProjects).mockRejectedValueOnce(new Error('500 failed'));
+
+    const { result } = renderHook(() => useProjects(true), { wrapper });
+
+    await waitFor(() => {
+      expect(result.current.data).toEqual([]);
+      expect(result.current.error).toBeNull();
+    });
   });
 });

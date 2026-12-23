@@ -1,6 +1,20 @@
 import { defineConfig } from 'wxt';
 
 const isE2E = process.env.E2E === '1';
+const isProdBuild = !isE2E && (process.argv.includes('build') || process.argv.includes('zip'));
+
+const PRODUCTION_ENTRYPOINTS = ['background', 'chatgpt', 'options', 'popup', 'welcome'];
+
+const extensionPagesCsp = [
+  "default-src 'self'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'none'",
+  "object-src 'none'",
+  "script-src 'self'",
+  "img-src 'self' data:",
+  "connect-src 'self' https: http://localhost:* http://127.0.0.1:*",
+].join('; ');
 
 // Playwright drives an unpacked build; pre-granting the local mock origin keeps
 // the optional-permission prompt (a native dialog) out of automated runs.
@@ -15,6 +29,7 @@ if (isE2E) hostPermissions.push('http://127.0.0.1/*');
  */
 export default defineConfig({
   srcDir: 'src',
+  filterEntrypoints: isProdBuild ? PRODUCTION_ENTRYPOINTS : undefined,
   modules: ['@wxt-dev/module-react'],
   manifestVersion: 3,
   manifest: {
@@ -53,7 +68,7 @@ export default defineConfig({
       default_title: 'Anexo',
     },
     content_security_policy: {
-      extension_pages: "script-src 'self'; object-src 'self'",
+      extension_pages: extensionPagesCsp,
     },
   },
   vite: () => ({

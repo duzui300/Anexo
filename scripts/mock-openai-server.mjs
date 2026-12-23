@@ -4,11 +4,14 @@ const PORT = Number(process.env.PORT ?? 11435);
 const HOST = process.env.HOST ?? '127.0.0.1';
 
 let lastRequest = null;
+const lastRequestByModel = new Map();
+const lastRequestByToken = new Map();
 
 const MODELS = [
   'mock-ok',
   'mock-optimizer',
   'mock-followups',
+  'mock-session-agent',
   'mock-401',
   'mock-429',
   'mock-slow',
@@ -57,6 +60,21 @@ function textFor(model) {
       return '<enhanced>Rewrite this as a clear, detailed prompt with explicit scope and output format.</enhanced>';
     case 'mock-followups':
       return '{"items":["Tell me more","Show me an example","Go deeper"]}';
+    case 'mock-session-agent':
+      return [
+        'I have organized your bookmark chat into a dedicated folder.',
+        '',
+        '<session_actions>',
+        JSON.stringify([
+          { type: 'create_folder', name: 'AI Organized', color: '#8b9d77' },
+          {
+            type: 'move_conversations',
+            conversationIds: ['conv-anexo-1'],
+            folderName: 'AI Organized',
+          },
+        ]),
+        '</session_actions>',
+      ].join('\n');
     default:
       return 'Hello from the Anexo mock provider.';
   }
@@ -97,7 +115,14 @@ const server = createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/v1/_last') {
-    json(res, 200, lastRequest ?? {});
+    const token = url.searchParams.get('token');
+    const model = url.searchParams.get('model');
+    const record = token
+      ? lastRequestByToken.get(token)
+      : model
+        ? lastRequestByModel.get(model)
+        : lastRequest;
+    json(res, 200, record ?? {});
     return;
   }
 
@@ -119,7 +144,10 @@ const server = createServer(async (req, res) => {
     }
 
     const model = String(payload?.model ?? 'mock-ok');
-    lastRequest = {
+    const authHeader = req.headers.authorization;
+    const token =
+      typeof authHeader === 'string' ? authHeader.replace(/^Bearer\s+/i, '').trim() : '';
+    const record = {
       model,
       stream: payload?.stream === true,
       reasoning_effort: payload?.reasoning_effort ?? null,
@@ -128,8 +156,11 @@ const server = createServer(async (req, res) => {
       temperature: payload?.temperature ?? null,
       messageCount: Array.isArray(payload?.messages) ? payload.messages.length : 0,
       firstRole: payload?.messages?.[0]?.role ?? null,
-      hasAuth: Boolean(req.headers.authorization),
+      hasAuth: Boolean(authHeader),
     };
+    lastRequest = record;
+    lastRequestByModel.set(model, record);
+    if (token) lastRequestByToken.set(token, record);
 
     if (model === 'mock-401') {
       json(res, 401, { error: { message: 'Invalid API key', type: 'authentication_error' } });

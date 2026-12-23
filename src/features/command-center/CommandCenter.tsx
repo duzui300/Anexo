@@ -13,9 +13,12 @@ import { browser } from 'wxt/browser';
 import { ChatGptApiError } from '@/chatgpt/client';
 import { checkBackend } from '@/chatgpt/conversations';
 import { getConversationId, probeCapabilities, type Capabilities } from '@/chatgpt/selectors';
+import type { BackupSummary } from '@/data/db-service';
 import { downloadText, exportFileName, parseDbFile, serializeDb } from '@/data/import-export';
-import { dispatchDbCommand } from '@/data/repository';
-import type { DeepPartial, Settings } from '@/data/schema';
+import { dispatchDbCommand, fetchBackups, restoreDbBackup } from '@/data/repository';
+import type { AnexoDb, DeepPartial, Settings } from '@/data/schema';
+import { BackupList } from '@/features/data/BackupList';
+import { ImportPreviewDialog, type ImportDecision } from '@/features/data/ImportPreviewDialog';
 import { setLocale, t, type MessageKey } from '@/i18n';
 import { request } from '@/platform/messaging';
 import { getLocalBytesInUse } from '@/platform/storage';
@@ -87,11 +90,22 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
   const [bytes, setBytes] = useState<number | null>(null);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [backendStatus, setBackendStatus] = useState<string | null>(null);
+  const [pendingImport, setPendingImport] = useState<{ fileName: string; db: AnexoDb } | null>(
+    null,
+  );
+  const [backups, setBackups] = useState<BackupSummary[]>([]);
+  const [restoringKey, setRestoringKey] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
 
-  useDialogFocus(dialogRef, onClose, closeRef);
+  useDialogFocus(dialogRef, onClose, closeRef, () => {
+    if (pendingImport) {
+      setPendingImport(null);
+      return true;
+    }
+    return false;
+  });
 
   useEffect(() => {
     if (section === 'about') setCapabilities(probeCapabilities());
@@ -102,6 +116,11 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
     void getLocalBytesInUse()
       .then((value) => {
         if (live) setBytes(value);
+      })
+      .catch(() => {});
+    void fetchBackups()
+      .then((list) => {
+        if (live) setBackups(list);
       })
       .catch(() => {});
     return () => {
@@ -128,12 +147,45 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
     try {
       setError(null);
       const imported = parseDbFile(await file.text());
-      const next = await dispatchDbCommand({ kind: 'db/replace', db: imported });
-      useDbStore.getState().setDb(next);
+      setPendingImport({ fileName: file.name, db: imported });
     } catch (importError) {
       setError(importError instanceof Error ? importError.message : String(importError));
     } finally {
       event.target.value = '';
+    }
+  };
+
+  const onConfirmImport = async (decision: ImportDecision) => {
+    if (!pendingImport) return;
+    try {
+      setError(null);
+      const next =
+        decision.mode === 'merge'
+          ? await dispatchDbCommand({
+              kind: 'db/merge',
+              db: pendingImport.db,
+              options: decision.options,
+            })
+          : await dispatchDbCommand({ kind: 'db/replace', db: pendingImport.db });
+      useDbStore.getState().setDb(next);
+      setPendingImport(null);
+      setBackups(await fetchBackups().catch(() => backups));
+    } catch (importError) {
+      setError(importError instanceof Error ? importError.message : String(importError));
+    }
+  };
+
+  const onRestoreBackup = async (key: string) => {
+    setRestoringKey(key);
+    try {
+      setError(null);
+      const next = await restoreDbBackup(key);
+      useDbStore.getState().setDb(next);
+      setBackups(await fetchBackups().catch(() => backups));
+    } catch (restoreError) {
+      setError(restoreError instanceof Error ? restoreError.message : String(restoreError));
+    } finally {
+      setRestoringKey(null);
     }
   };
 
@@ -444,6 +496,11 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                     <p className="ax-settings-storage">
                       {t('settings.storage')}: <strong>{formatBytes(bytes)}</strong>
                     </p>
+                    <BackupList
+                      backups={backups}
+                      restoringKey={restoringKey}
+                      onRestore={onRestoreBackup}
+                    />
                   </section>
                 </div>
               </div>
@@ -519,6 +576,16 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
           </div>
         </div>
       </div>
+
+      {pendingImport ? (
+        <ImportPreviewDialog
+          currentDb={db}
+          incomingDb={pendingImport.db}
+          fileName={pendingImport.fileName}
+          onConfirm={onConfirmImport}
+          onCancel={() => setPendingImport(null)}
+        />
+      ) : null}
     </div>
   );
 }

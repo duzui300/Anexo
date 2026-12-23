@@ -77,14 +77,17 @@ Quick access to the organizer, right rail, and timestamps, plus AI status and th
 
 - **Conversation organizer** — nested folders with a twelve-color palette chosen at creation,
   drag-to-nest and sibling reordering, search across all ChatGPT conversations with a local
-  fallback, star filters, time buckets, infinite scroll, bulk selection, and Markdown/HTML/ZIP
+  fallback, star filters, time buckets, infinite scroll, bulk selection, and Markdown/HTML/PDF/ZIP
   export.
 - **Session board & AI Organizer** — open a full-screen workspace for long histories from the
   organizer header or quick switch. Filter by flat folder full paths, starred chats, notes, or
-  bookmarks; scan time-grouped cards with folder color pills and accents; file chats via drag or
-  bulk selection; or open the collapsible **AI Organizer** drawer to have your BYOK model inspect
-  ambiguous chats, create/move folders atomically (with 1-click undo), and propose live ChatGPT
-  renames, stars, archives, or permanent deletes behind an explicit review card.
+  bookmarks; scan time-grouped cards with folder color pills, accents, and native ChatGPT project
+  badges; file chats via drag or bulk selection; or open the collapsible **AI Organizer** drawer to
+  have your BYOK model inspect ambiguous chats, create/move folders atomically (with 1-click undo),
+  and propose live ChatGPT renames, stars, archives, or permanent deletes behind an explicit review
+  card with inline action previews.
+- **Bulk queue runner** — bulk star, unstar, archive, move, and delete run through a queue with live
+  progress, stop, automatic pause on HTTP 429, resume, and retry of failed items only.
 - **Quick switch** — `Ctrl/Cmd+Shift+K` opens a keyboard palette for chats, folders, prompts,
   and commands. It searches the full ChatGPT history, not only the rows already on screen.
 - **Command Center** — workspace, conversation tools, appearance, privacy, AI provider, prompt
@@ -93,28 +96,35 @@ Quick access to the organizer, right rail, and timestamps, plus AI status and th
 - **Real ChatGPT actions** — deleting a conversation in Anexo deletes it from ChatGPT, then clears
   its local folder assignment, bookmarks, and notes. A new chat started from a folder is filed there
   as soon as ChatGPT assigns the real conversation id.
-- **Right rail** — minimap with search and jump-to-message, bookmarks, anchored notes, Side Chat
-  grounded in the current conversation, and follow-up suggestions (local heuristic or BYOK AI).
-  Each tool hides when its setting is off.
-- **Inline timestamps** — a muted time label on every rendered turn, with the full date in its
-  tooltip. The timestamps setting in the popup and Command Center turns them off.
+- **Right rail** — minimap with search, tool-step grouping, and jump-to-message, bookmarks, anchored
+  notes, Side Chat grounded in the current conversation, and follow-up suggestions (local heuristic
+  or BYOK AI). Each tool hides when its setting is off.
+- **Inline turn decorations** — a muted time label on every rendered turn with the full date in its
+  tooltip, bookmark badges on bookmarked turns, and note anchors highlighted in place through the
+  CSS Custom Highlight API. The timestamps setting in the popup and Command Center turns the labels
+  off.
 - **Selection actions** — selecting text in a reply offers Note, Save prompt, and Copy. Notes keep
   the selected passage as the anchor; prompts open in the library with the passage prefilled.
-- **Prompt library** — local prompts, a `//` composer trigger, JSON import/export, and
+- **Prompt library** — local prompts, a `//` composer trigger, template variables
+  (`{{name}}` or `{{name:default}}`), built-in local prompt packs, JSON import/export, and
   click-to-insert. New prompts can be polished by the configured AI provider before saving, and the
   composer's polish chip appears only while you are writing.
-- **Exports** — Markdown and self-contained HTML for any conversation, plus a bulk ZIP with both
-  formats for selected conversations.
+- **Exports** — Markdown, self-contained HTML, and print-ready PDF for any conversation (PDF opens
+  the browser print dialog, where you choose Save as PDF), plus a bulk ZIP with Markdown and HTML
+  files, a combined `print-all.html`, and a bulk PDF that prints all selected conversations with a
+  table of contents and page breaks.
 - **BYOK AI** — any OpenAI-compatible endpoint, with presets for OpenAI, Anthropic, OpenRouter,
   Groq, Ollama, and LM Studio. Reasoning effort, thinking budget, temperature, output limit,
   streaming, and connection testing are available. The API key stays in extension-only storage.
 - **ChatGPT history** — uses your existing ChatGPT session. The short-lived bearer token is kept in
   content-script memory and never written to storage or exposed to the page.
-- **Local-first data** — workspace data lives in `chrome.storage.local` on your device. Anexo has
-  no server, account system, analytics, or remote configuration.
+- **Local-first data** — workspace data lives in `chrome.storage.local` on your device. Imports
+  preview a merge-first plan before writing, automatic backups are listed and restorable, and AI
+  settings and API keys are excluded from exports and preserved across imports and restores. Anexo
+  has no server, account system, analytics, or remote configuration.
 
-Known gaps: PDF export, inline bookmark decorations on each turn, CSS Highlight API note anchoring,
-and native ChatGPT tool grouping. See [docs/parity.md](docs/parity.md).
+Known gaps: no inbox, account, billing, or telemetry surfaces; PDF export goes through the browser
+print dialog rather than generating a file directly. See [docs/parity.md](docs/parity.md).
 
 ## Keyboard shortcuts
 
@@ -139,7 +149,8 @@ background to the provider you configure. Content scripts never see API keys. Se
 
 Anexo requests only the `storage` permission, host access to ChatGPT, and optional host access to
 the AI provider you configure. It does not request `identity`, `cookies`, `tabs`, `webRequest`,
-`notifications`, or `unlimitedStorage`.
+`notifications`, or `unlimitedStorage`. Optional host permissions that are no longer needed are
+revoked, and the Options page lists the current host-permission state.
 
 ## Install
 
@@ -182,7 +193,8 @@ workflow, which builds the zip, writes `SHA256SUMS.txt`, and attaches both to th
 npm run typecheck
 npm run lint
 npm run test
-npm run check        # typecheck + lint + unit tests + build + forbidden-string scan
+npm run test:coverage # enforces the coverage thresholds
+npm run check        # format:check + typecheck + lint + coverage + build + forbidden-string scan
 npm run format:check
 ```
 
@@ -199,8 +211,9 @@ not block automation. Production builds request that host permission on demand f
 page. Use `npm run mock:openai` only when you want a standalone mock provider on port 11435 for
 manual testing.
 
-Unit tests live in `tests/unit`; the Playwright suite lives in `tests/e2e`. See
-[docs/testing.md](docs/testing.md).
+Unit tests live in `tests/unit`; component tests in `tests/component`; the Playwright suite is
+split into feature specs under `tests/e2e`. Vitest runs pure unit tests in Node and scopes jsdom to
+DOM-dependent tests. See [docs/testing.md](docs/testing.md).
 
 ## Documentation
 

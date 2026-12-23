@@ -9,8 +9,10 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { addOutsidePointerDownListener, getSurfaceShadowRoot } from '@/app/surface-host';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { UiSettings } from '@/data/schema';
+import { groupConversationTurns } from '@/domain/tool-steps';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { t, type MessageKey } from '@/i18n';
 import { updateSettings } from '@/stores/actions';
@@ -22,17 +24,8 @@ import { FollowupsPanel } from './FollowupsPanel';
 import { jumpToMessage } from './jump';
 import { MinimapPanel } from './MinimapPanel';
 import { NotesPanel } from './NotesPanel';
+import { takePendingJump } from './pending-jump';
 import { SideChatPanel } from './SideChatPanel';
-
-const PENDING_JUMP = 'anexo:pendingJump';
-
-interface PendingJump {
-  conversationId: string;
-  messageId?: string | null;
-  messageIndex: number;
-  preview: string;
-  role?: string | null;
-}
 
 type RailTab = UiSettings['railTab'];
 
@@ -61,25 +54,23 @@ export function RailApp({ host }: { host: HTMLElement }) {
 
   useEffect(() => {
     if (!detail.data || !conversationId) return;
-    const raw = sessionStorage.getItem(PENDING_JUMP);
-    if (!raw) return;
-    try {
-      const pending = JSON.parse(raw) as PendingJump;
-      if (pending.conversationId !== conversationId) return;
-      sessionStorage.removeItem(PENDING_JUMP);
-      const visibleCount = detail.data.messages.filter(
-        (message) => message.role === 'user' || message.role === 'assistant',
-      ).length;
-      void jumpToMessage({
-        messageId: pending.messageId ?? null,
-        index: pending.messageIndex,
-        total: visibleCount || pending.messageIndex + 1,
-        preview: pending.preview,
-        role: pending.role ?? null,
-      });
-    } catch {
-      sessionStorage.removeItem(PENDING_JUMP);
-    }
+    let active = true;
+    const visibleCount = groupConversationTurns(detail.data.messages).length;
+    void takePendingJump(conversationId)
+      .then((pending) => {
+        if (!active || !pending) return;
+        void jumpToMessage({
+          messageId: pending.messageId ?? null,
+          index: pending.messageIndex,
+          total: visibleCount || pending.messageIndex + 1,
+          preview: pending.preview,
+          role: pending.role ?? null,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [detail.data, conversationId]);
   const availableTabs = TABS.filter((tab) => {
     if (tab.id === 'minimap') return settings.features.minimap;
@@ -99,21 +90,18 @@ export function RailApp({ host }: { host: HTMLElement }) {
 
   useEffect(() => {
     if (!railOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0) return;
-      const path = event.composedPath();
-      if (
+    const overlayShadow = getSurfaceShadowRoot(document.getElementById('anexo-overlay-host'));
+    return addOutsidePointerDownListener(
+      [overlayShadow],
+      (path) =>
         path.includes(host) ||
         path.some(
           (node) => node instanceof Element && node.classList.contains('ax-selection-actions'),
-        )
-      ) {
-        return;
-      }
-      void updateSettings({ ui: { railOpen: false } }).catch(() => {});
-    };
-    document.addEventListener('pointerdown', onPointerDown, true);
-    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+        ),
+      () => {
+        void updateSettings({ ui: { railOpen: false } }).catch(() => {});
+      },
+    );
   }, [host, railOpen]);
 
   if (!settings.features.rightRail || !active) return null;

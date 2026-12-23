@@ -1,0 +1,520 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { jumpToMessage, type JumpTarget } from '@/app/rail/jump';
+import { appendTranscriptTurn, createTranscriptScroller } from '../helpers/test-harness';
+
+function createScroller(options?: {
+  overflowY?: string;
+  clientHeight?: number;
+  scrollHeight?: number;
+  scrollTop?: number;
+  className?: string;
+}): HTMLDivElement {
+  return createTranscriptScroller(options);
+}
+
+describe('jumpToMessage', () => {
+  const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+  const originalRangeGetBoundingClientRect = Range.prototype.getBoundingClientRect;
+  let scrollIntoViewMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    scrollIntoViewMock = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoViewMock as unknown as (
+      arg?: boolean | ScrollIntoViewOptions,
+    ) => void;
+    Range.prototype.getBoundingClientRect = vi.fn(
+      () =>
+        ({
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          width: 0,
+          height: 0,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect,
+    );
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+    HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    Range.prototype.getBoundingClientRect = originalRangeGetBoundingClientRect;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  describe('direct message lookup by attribute', () => {
+    it('finds a message by data-chatgpt-selection-message-id and flashes it', async () => {
+      vi.useFakeTimers();
+      document.body.innerHTML = `
+        <article data-turn-key="turn-1">
+          <div data-chatgpt-selection-message-id="msg-sel-1">Assistant answer</div>
+        </article>
+      `;
+      const targetEl = document.querySelector<HTMLElement>(
+        '[data-chatgpt-selection-message-id="msg-sel-1"]',
+      )!;
+      targetEl.style.outline = '1px dashed gray';
+
+      const result = await jumpToMessage({
+        messageId: 'msg-sel-1',
+        index: 1,
+        total: 2,
+      });
+
+      expect(result).toBe(true);
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(targetEl);
+      expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
+      expect(targetEl.style.outline).toBe('2px solid #8b9d77');
+      expect(targetEl.style.outlineOffset).toBe('4px');
+
+      vi.advanceTimersByTime(1_600);
+      expect(targetEl.style.outline).toBe('1px dashed gray');
+    });
+
+    it('finds a message by data-message-id and prefers inner bubble or content node', async () => {
+      document.body.innerHTML = `
+        <div data-message-id="msg-bubble">
+          <div data-user-message-bubble="true">User bubble text</div>
+        </div>
+        <div data-message-id="msg-content">
+          <div data-message-content="true">Assistant content text</div>
+        </div>
+        <div data-message-id="msg-host">Plain host text</div>
+      `;
+
+      const bubble = document.querySelector<HTMLElement>('[data-user-message-bubble="true"]')!;
+      const content = document.querySelector<HTMLElement>('[data-message-content="true"]')!;
+      const host = document.querySelector<HTMLElement>('[data-message-id="msg-host"]')!;
+
+      expect(await jumpToMessage({ messageId: 'msg-bubble', index: 0, total: 3 })).toBe(true);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(bubble);
+
+      expect(await jumpToMessage({ messageId: 'msg-content', index: 1, total: 3 })).toBe(true);
+      expect(scrollIntoViewMock.mock.instances[1]).toBe(content);
+
+      expect(await jumpToMessage({ messageId: 'msg-host', index: 2, total: 3 })).toBe(true);
+      expect(scrollIntoViewMock.mock.instances[2]).toBe(host);
+    });
+
+    it('finds a message by space-separated data-chatgpt-search-message-ids', async () => {
+      document.body.innerHTML = `
+        <div data-chatgpt-search-message-ids="user-1 asst-1">
+          <div data-user-message-bubble="true">Prompt in search container</div>
+        </div>
+        <div data-chatgpt-search-message-ids="user-2 asst-2">
+          <span>No bubble container</span>
+        </div>
+      `;
+
+      const bubble = document.querySelector<HTMLElement>('[data-user-message-bubble="true"]')!;
+      const secondContainer = document.querySelector<HTMLElement>(
+        '[data-chatgpt-search-message-ids="user-2 asst-2"]',
+      )!;
+
+      expect(await jumpToMessage({ messageId: 'asst-1', index: 0, total: 4 })).toBe(true);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(bubble);
+
+      expect(await jumpToMessage({ messageId: 'asst-2', index: 3, total: 4 })).toBe(true);
+      expect(scrollIntoViewMock.mock.instances[1]).toBe(secondContainer);
+    });
+
+    it('falls back to data-turn-key when more specific attributes are absent', async () => {
+      document.body.innerHTML = `
+        <article data-turn-key="turn-only-1">Turn body</article>
+      `;
+      const turn = document.querySelector<HTMLElement>('[data-turn-key="turn-only-1"]')!;
+
+      const result = await jumpToMessage({
+        messageId: 'turn-only-1',
+        index: 0,
+        total: 1,
+      });
+
+      expect(result).toBe(true);
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(turn);
+    });
+  });
+
+  describe('fallback text matching with markdown stripping', () => {
+    it('strips markdown syntax from previews to match rendered text', async () => {
+      document.body.innerHTML = `
+        <article data-turn-key="t1">
+          <div data-chatgpt-selection-message-id="m1">
+            <h3>Release Checklist</h3>
+            <p>Review the deployment guide and run npm test before shipping today</p>
+          </div>
+        </article>
+      `;
+      const assistantEl = document.querySelector<HTMLElement>(
+        '[data-chatgpt-selection-message-id="m1"]',
+      )!;
+
+      const target: JumpTarget = {
+        index: 0,
+        total: 1,
+        role: 'assistant',
+        preview:
+          '### **Release Checklist**\nReview the [deployment guide](https://example.com/deploy) and run `npm test` before *shipping* today',
+      };
+
+      expect(await jumpToMessage(target)).toBe(true);
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(assistantEl);
+    });
+
+    it('strips fenced code headers, images, and HTML tags when matching', async () => {
+      document.body.innerHTML = `
+        <article data-turn-key="t1">
+          <div data-chatgpt-selection-message-id="m1">
+            Architecture diagram const ready = true;
+          </div>
+        </article>
+      `;
+      const assistantEl = document.querySelector<HTMLElement>(
+        '[data-chatgpt-selection-message-id="m1"]',
+      )!;
+
+      const target: JumpTarget = {
+        index: 0,
+        total: 1,
+        preview:
+          '![Architecture diagram](https://example.com/a.png)\n```ts\nconst ready = true;\n```<br/>',
+      };
+
+      expect(await jumpToMessage(target)).toBe(true);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(assistantEl);
+    });
+
+    it('filters candidates by role and supports proportional matching for duplicate previews', async () => {
+      document.body.innerHTML = `
+        <div data-chatgpt-search-message-ids="u1">
+          <div data-user-message-bubble="true">Repeated message content here for matching</div>
+        </div>
+        <div data-chatgpt-selection-message-id="a1">
+          Repeated message content here for matching
+        </div>
+        <div data-chatgpt-selection-message-id="a2">
+          Repeated message content here for matching
+        </div>
+      `;
+      const userContainer = document.querySelector<HTMLElement>(
+        '[data-chatgpt-search-message-ids="u1"]',
+      )!;
+      const secondAssistant = document.querySelector<HTMLElement>(
+        '[data-chatgpt-selection-message-id="a2"]',
+      )!;
+
+      expect(
+        await jumpToMessage({
+          index: 0,
+          total: 3,
+          role: 'user',
+          preview: 'Repeated message content here for matching',
+        }),
+      ).toBe(true);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(userContainer);
+
+      expect(
+        await jumpToMessage({
+          index: 2,
+          total: 3,
+          role: 'assistant',
+          preview: 'Repeated message content here for matching',
+        }),
+      ).toBe(true);
+      expect(scrollIntoViewMock.mock.instances[1]).toBe(secondAssistant);
+    });
+
+    it('matches merged assistant message by unique text when messageId is absent from DOM', async () => {
+      document.body.innerHTML = `
+        <div data-chatgpt-selection-message-id="a-primary">
+          First part of the merged response. Unique second segment explaining the retry policy details
+        </div>
+        <div data-chatgpt-selection-message-id="a-other">
+          Completely unrelated answer about styling.
+        </div>
+      `;
+      const mergedEl = document.querySelector<HTMLElement>(
+        '[data-chatgpt-selection-message-id="a-primary"]',
+      )!;
+
+      expect(
+        await jumpToMessage({
+          messageId: 'a-merged-missing-id',
+          index: 1,
+          total: 2,
+          role: 'assistant',
+          preview: '**Unique second segment** explaining the `retry policy` details',
+        }),
+      ).toBe(true);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(mergedEl);
+    });
+
+    it('refuses ambiguous text fallback when messageId is missing and ID attributes exist in DOM', async () => {
+      document.body.innerHTML = `
+        <div data-chatgpt-selection-message-id="a1">Identical assistant reply with enough characters</div>
+        <div data-chatgpt-selection-message-id="a2">Identical assistant reply with enough characters</div>
+      `;
+
+      const result = await jumpToMessage({
+        messageId: 'non-existent-id',
+        index: 0,
+        total: 2,
+        role: 'assistant',
+        preview: 'Identical assistant reply with enough characters',
+      });
+
+      expect(result).toBe(false);
+      expect(scrollIntoViewMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('stale jump cancellation', () => {
+    it('cancels an in-flight jump when a newer jumpToMessage call starts', async () => {
+      vi.useFakeTimers();
+      const scroller = createScroller({ clientHeight: 600, scrollHeight: 3000 });
+      const newerTarget = document.createElement('div');
+      newerTarget.setAttribute('data-chatgpt-selection-message-id', 'msg-newer');
+      newerTarget.textContent = 'Newer target already mounted';
+      scroller.appendChild(newerTarget);
+
+      // First jump cannot find 'msg-older' directly, so it starts scrolling and awaiting sleep(350).
+      const olderJumpPromise = jumpToMessage({
+        messageId: 'msg-older',
+        index: 0,
+        total: 10,
+      });
+
+      // While the first jump is suspended, a newer jump starts and completes immediately.
+      const newerJumpResult = await jumpToMessage({
+        messageId: 'msg-newer',
+        index: 9,
+        total: 10,
+      });
+
+      // Even if the older message mounts before the first timer fires, the stale jump must abort.
+      const olderTarget = document.createElement('div');
+      olderTarget.setAttribute('data-chatgpt-selection-message-id', 'msg-older');
+      olderTarget.textContent = 'Older target mounted late';
+      scroller.appendChild(olderTarget);
+
+      await vi.advanceTimersByTimeAsync(350);
+      const olderJumpResult = await olderJumpPromise;
+
+      expect(newerJumpResult).toBe(true);
+      expect(olderJumpResult).toBe(false);
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(newerTarget);
+    });
+  });
+
+  describe('graceful false return', () => {
+    it('returns false when neither target nor scroller exists', async () => {
+      const result = await jumpToMessage({
+        messageId: 'missing-id',
+        index: 0,
+        total: 5,
+        preview: 'Some missing message preview text',
+      });
+
+      expect(result).toBe(false);
+      expect(scrollIntoViewMock).not.toHaveBeenCalled();
+    });
+
+    it('returns false when scroller container is not scrollable or too short', async () => {
+      createScroller({ overflowY: 'visible', clientHeight: 600, scrollHeight: 2400 });
+      createScroller({ overflowY: 'auto', clientHeight: 150, scrollHeight: 2400 });
+
+      const result = await jumpToMessage({
+        messageId: 'missing-id',
+        index: 0,
+        total: 5,
+      });
+
+      expect(result).toBe(false);
+      expect(scrollIntoViewMock).not.toHaveBeenCalled();
+    });
+
+    it('returns false and restores initial scrollTop when target never mounts', async () => {
+      vi.useFakeTimers();
+      const scroller = createScroller({
+        clientHeight: 600,
+        scrollHeight: 2400,
+        scrollTop: 500,
+      });
+
+      const jumpPromise = jumpToMessage({
+        messageId: 'never-mounted',
+        index: 0,
+        total: 5,
+      });
+
+      await vi.runAllTimersAsync();
+
+      expect(await jumpPromise).toBe(false);
+      expect(scroller.scrollTop).toBe(500);
+      expect(scrollIntoViewMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('flash fallback and progressive loading', () => {
+    it('flashes the closest data-turn-key ancestor when the target height is zero', async () => {
+      document.body.innerHTML = `
+        <article id="turn" data-turn-key="u1">
+          <div id="zero-node" data-chatgpt-selection-message-id="a1">Hidden wrapper</div>
+        </article>
+      `;
+      const turn = document.getElementById('turn')!;
+      const zeroNode = document.getElementById('zero-node')!;
+      Object.defineProperty(turn, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({ height: 120 }),
+      });
+      Object.defineProperty(zeroNode, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({ height: 0 }),
+      });
+
+      expect(await jumpToMessage({ messageId: 'a1', index: 0, total: 1 })).toBe(true);
+      expect(turn.style.outline).toBe('2px solid #8b9d77');
+      expect(zeroNode.style.outline).toBe('');
+    });
+
+    it('discovers the thread scroll container and loads virtualized messages progressively', async () => {
+      vi.useFakeTimers();
+      const scroller = createScroller({ clientHeight: 400, scrollHeight: 2000 });
+      const existingTurn = document.createElement('article');
+      existingTurn.setAttribute('data-turn-key', 'u1');
+      const existingMsg = document.createElement('div');
+      existingMsg.setAttribute('data-chatgpt-selection-message-id', 'a1');
+      existingMsg.textContent = 'Loaded turn';
+      existingTurn.appendChild(existingMsg);
+      scroller.appendChild(existingTurn);
+
+      const pending = jumpToMessage({ messageId: 'late-a2', index: 0, total: 10 });
+
+      await vi.advanceTimersByTimeAsync(350);
+      const lateTurn = document.createElement('article');
+      lateTurn.setAttribute('data-turn-key', 'u2');
+      const lateMsg = document.createElement('div');
+      lateMsg.setAttribute('data-chatgpt-selection-message-id', 'late-a2');
+      lateMsg.textContent = 'Lazily loaded reply';
+      lateTurn.appendChild(lateMsg);
+      scroller.appendChild(lateTurn);
+
+      await vi.advanceTimersByTimeAsync(300);
+      expect(await pending).toBe(true);
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(lateMsg);
+    });
+
+    it('matches long previews (>240 chars) via multi-slice needles and scrolls range inside scroller', async () => {
+      vi.useFakeTimers();
+      const scroller = createScroller({ clientHeight: 500, scrollHeight: 3000, scrollTop: 100 });
+      Object.defineProperty(scroller, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({
+          top: 50,
+          bottom: 550,
+          height: 500,
+          left: 0,
+          right: 600,
+          width: 600,
+          x: 0,
+          y: 50,
+          toJSON: () => ({}),
+        }),
+      });
+
+      const prefix = 'Introductory context for range match '.repeat(5);
+      const uniqueTail =
+        'Unique tail segment for long preview range scrolling verification '.repeat(5);
+      const { messageEl } = appendTranscriptTurn(scroller, {
+        turnKey: 'long-turn',
+        selectionMessageId: 'msg-long',
+        html: `<p>${prefix} ${uniqueTail}</p>`,
+      });
+      const paragraph = messageEl.querySelector('p')!;
+
+      Range.prototype.getBoundingClientRect = vi.fn(
+        () =>
+          ({
+            top: 420,
+            left: 0,
+            right: 400,
+            bottom: 460,
+            width: 400,
+            height: 40,
+            x: 0,
+            y: 420,
+            toJSON: () => ({}),
+          }) as DOMRect,
+      );
+
+      // Preview > 240 chars exercises multi-slice needlesFor() and findRange() scroller.scrollTo().
+      const result = await jumpToMessage({
+        index: 0,
+        total: 1,
+        role: 'assistant',
+        preview: `${prefix} ${uniqueTail}`,
+      });
+
+      expect(result).toBe(true);
+      expect(scroller.scrollTo).toHaveBeenCalledWith({
+        top: 330,
+        behavior: 'smooth',
+      });
+      expect(paragraph.style.outline).toBe('2px solid #8b9d77');
+
+      // Overlapping flash preserves the original outline after the second timer finishes
+      vi.advanceTimersByTime(800);
+      await jumpToMessage({ messageId: 'msg-long', index: 0, total: 1 });
+      vi.advanceTimersByTime(1_600);
+      expect(paragraph.style.outline).toBe('');
+      expect(messageEl.style.outline).toBe('');
+    });
+
+    it('scrolls the matched text block into view when range has height and no scroller exists', async () => {
+      appendTranscriptTurn(document.body, {
+        turnKey: 'block-turn',
+        selectionMessageId: 'msg-block',
+        html: '<p>Exact paragraph snippet that should be scrolled directly into view</p>',
+      });
+      const paragraph = document.querySelector<HTMLElement>('p')!;
+      Range.prototype.getBoundingClientRect = vi.fn(
+        () =>
+          ({
+            top: 200,
+            left: 0,
+            right: 300,
+            bottom: 224,
+            width: 300,
+            height: 24,
+            x: 0,
+            y: 200,
+            toJSON: () => ({}),
+          }) as DOMRect,
+      );
+
+      const result = await jumpToMessage({
+        index: 0,
+        total: 1,
+        role: 'assistant',
+        preview: 'Exact paragraph snippet that should be scrolled directly into view',
+      });
+
+      expect(result).toBe(true);
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(paragraph);
+      expect(paragraph.style.outline).toBe('2px solid #8b9d77');
+    });
+  });
+});
