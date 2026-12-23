@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, render } from '@testing-library/react';
 import { createElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TurnDecorations } from '@/app/turn-decorations';
 import {
   BOOKMARK_BADGE_SELECTOR,
@@ -68,6 +68,29 @@ function renderTurns(): void {
   `;
 }
 
+function renderModernTurns(): void {
+  document.body.innerHTML = `
+    <article data-turn-key="u1">
+      <div data-chatgpt-search-message-ids="u1 u1-alt">
+        <div data-user-message-bubble="true">
+          <p>Modern <strong>user</strong> prompt text</p>
+        </div>
+      </div>
+      <div data-chatgpt-selection-message-id="a1">
+        <p>Modern assistant answer with selection id</p>
+      </div>
+    </article>
+    <article data-turn-key="u2">
+      <div data-user-message-bubble="true">
+        <p>Second turn keyed by turn-key</p>
+      </div>
+      <div data-dil-message-id="a2">
+        <p>Assistant reply with <em>DIL</em> message id</p>
+      </div>
+    </article>
+  `;
+}
+
 function badges(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>(BOOKMARK_BADGE_SELECTOR));
 }
@@ -107,6 +130,11 @@ describe('applyBookmarkBadges', () => {
   beforeEach(() => {
     removeBookmarkBadges(document);
     renderTurns();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('adds one inline badge per bookmarked turn matched by messageId', () => {
@@ -172,6 +200,118 @@ describe('applyBookmarkBadges', () => {
 
     removeBookmarkBadges(document);
     expect(badges()).toHaveLength(0);
+  });
+
+  it('attaches a closed shadow root by default and keeps bookmark preview out of light DOM', () => {
+    const secret = 'Private bookmark preview text';
+    applyBookmarkBadges(document, [makeBookmark({ id: 'bm-1', messageId: 'm1', preview: secret })]);
+
+    const badge = badges()[0]!;
+    expect(badge.shadowRoot).toBeNull();
+    expect(badge.hasAttribute('title')).toBe(false);
+    expect(badge.textContent).toBe('');
+    expect(badge.getAttribute('aria-label')).toBe('Bookmarked');
+    expect(badge.getAttribute('data-ax-role')).toBe('user');
+    expect(badge.getAttribute('data-anexo-for')).toBe('m1');
+
+    // Repeated passes repaint internal shadow content without falling back to light-DOM textContent.
+    applyBookmarkBadges(document, [
+      makeBookmark({ id: 'bm-1', messageId: 'm1', preview: secret }),
+      makeBookmark({ id: 'bm-2', messageId: 'm1', preview: 'Second secret preview' }),
+    ]);
+
+    expect(badges()).toHaveLength(1);
+    expect(badge.shadowRoot).toBeNull();
+    expect(badge.hasAttribute('title')).toBe(false);
+    expect(badge.textContent).toBe('');
+    expect(badge.getAttribute('aria-label')).toBe('Bookmarked (2)');
+  });
+
+  it('attaches an open shadow root when __ANEXO_E2E__ is true and puts preview tooltip inside shadow DOM', () => {
+    vi.stubGlobal('__ANEXO_E2E__', true);
+    const secret = 'Private bookmark preview text';
+
+    applyBookmarkBadges(document, [makeBookmark({ id: 'bm-1', messageId: 'm1', preview: secret })]);
+
+    const badge = badges()[0]!;
+    expect(badge.shadowRoot).not.toBeNull();
+    expect(badge.shadowRoot?.mode).toBe('open');
+    expect(badge.hasAttribute('title')).toBe(false);
+    expect(badge.textContent).toBe('');
+    expect(badge.shadowRoot?.querySelector('.badge')?.getAttribute('title')).toBe(
+      `Bookmarked: ${secret}`,
+    );
+    expect(badge.shadowRoot?.querySelector('.label')?.textContent).toBe('Bookmarked');
+
+    applyBookmarkBadges(document, [
+      makeBookmark({ id: 'bm-1', messageId: 'm1', preview: secret }),
+      makeBookmark({ id: 'bm-2', messageId: 'm1', preview: 'Another preview' }),
+    ]);
+
+    expect(badge.shadowRoot?.querySelector('.label')?.textContent).toBe('Bookmarked (2)');
+    expect(badge.shadowRoot?.querySelector('.badge')?.getAttribute('title')).toBe(
+      `Bookmarked (2): ${secret}`,
+    );
+    expect(badge.hasAttribute('title')).toBe(false);
+    expect(badge.textContent).toBe('');
+  });
+
+  it('falls back to light-DOM label without leaking preview when attachShadow throws', () => {
+    vi.spyOn(HTMLElement.prototype, 'attachShadow').mockImplementation(() => {
+      throw new Error('Shadow DOM unavailable');
+    });
+
+    applyBookmarkBadges(document, [
+      makeBookmark({ id: 'bm-1', messageId: 'm1', preview: 'Sensitive preview' }),
+    ]);
+
+    const badge = badges()[0]!;
+    expect(badge.shadowRoot).toBeNull();
+    expect(badge.hasAttribute('title')).toBe(false);
+    expect(badge.textContent).toBe('Bookmarked');
+  });
+
+  it('renders badges on modern ChatGPT user and assistant turns via shared selectors', () => {
+    renderModernTurns();
+
+    const count = applyBookmarkBadges(document, [
+      makeBookmark({ id: 'bm-u1', messageId: 'u1', messageIndex: 0, role: 'user' }),
+      makeBookmark({ id: 'bm-u2', messageId: 'u2', messageIndex: 2, role: 'user' }),
+      makeBookmark({ id: 'bm-hidden', messageId: 'hidden-user', messageIndex: 0, role: 'user' }),
+    ]);
+
+    expect(count).toBe(2);
+    const nodes = badges();
+    expect(nodes).toHaveLength(2);
+    expect(nodes[0]?.closest('article')?.getAttribute('data-turn-key')).toBe('u1');
+    expect(nodes[0]?.getAttribute('data-anexo-for')).toBe('u1');
+    expect(nodes[1]?.closest('article')?.getAttribute('data-turn-key')).toBe('u2');
+    expect(nodes[1]?.getAttribute('data-anexo-for')).toBe('u2');
+  });
+
+  it('resolves modern assistant selection and DIL message ids and falls back by index when messageId is null', () => {
+    renderModernTurns();
+
+    applyBookmarkBadges(document, [
+      makeBookmark({ id: 'bm-a1', messageId: 'a1', messageIndex: 1, role: 'assistant' }),
+      makeBookmark({ id: 'bm-a2', messageId: 'a2', messageIndex: 3, role: 'assistant' }),
+    ]);
+
+    let nodes = badges();
+    expect(nodes).toHaveLength(2);
+    expect(nodes[0]?.closest('article')?.getAttribute('data-turn-key')).toBe('u1');
+    expect(nodes[0]?.getAttribute('data-anexo-for')).toBe('a1');
+    expect(nodes[1]?.closest('article')?.getAttribute('data-turn-key')).toBe('u2');
+    expect(nodes[1]?.getAttribute('data-anexo-for')).toBe('a2');
+
+    applyBookmarkBadges(document, [
+      makeBookmark({ id: 'bm-idx', messageId: null, messageIndex: 0, role: 'user' }),
+    ]);
+
+    nodes = badges();
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]?.closest('article')?.getAttribute('data-turn-key')).toBe('u1');
+    expect(nodes[0]?.getAttribute('data-anexo-for')).toBe('index:0');
   });
 });
 
@@ -252,6 +392,48 @@ describe('applyNoteHighlights', () => {
     expect(applyNoteHighlights(document, [makeNote()])).toBe(0);
     expect(document.querySelectorAll(NOTE_HIGHLIGHT_STYLE_SELECTOR)).toHaveLength(0);
     expect(() => clearNoteHighlights()).not.toThrow();
+  });
+
+  it('registers ranges on modern user and assistant turns without mutating DOM text nodes', () => {
+    renderModernTurns();
+    const userBubble = document.querySelector('[data-user-message-bubble="true"]')!;
+    const assistantDil = document.querySelector('[data-dil-message-id="a2"]')!;
+    const initialUserHtml = userBubble.innerHTML;
+    const initialAssistantHtml = assistantDil.innerHTML;
+
+    const count = applyNoteHighlights(document, [
+      makeNote({
+        id: 'n-user',
+        messageId: 'u1',
+        messageIndex: 0,
+        role: 'user',
+        anchorText: 'Modern user prompt',
+      }),
+      makeNote({
+        id: 'n-assistant',
+        messageId: 'a2',
+        messageIndex: 3,
+        role: 'assistant',
+        anchorText: 'with DIL message',
+      }),
+      makeNote({
+        id: 'n-virtualized',
+        messageId: 'hidden-99',
+        messageIndex: 0,
+        role: 'user',
+        anchorText: 'Modern user prompt',
+      }),
+    ]);
+
+    expect(count).toBe(2);
+    const highlight = registry.get(NOTE_HIGHLIGHT_NAME);
+    expect(highlight?.ranges).toHaveLength(2);
+    expect(highlight?.ranges.map((range) => range.toString())).toEqual([
+      'Modern user prompt',
+      'with DIL message',
+    ]);
+    expect(userBubble.innerHTML).toBe(initialUserHtml);
+    expect(assistantDil.innerHTML).toBe(initialAssistantHtml);
   });
 });
 

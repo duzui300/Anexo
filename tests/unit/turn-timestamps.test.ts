@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   TURN_TIME_SELECTOR,
   applyTurnTimestamps,
@@ -53,10 +53,16 @@ describe('applyTurnTimestamps', () => {
     renderTurns();
   });
 
-  it('adds one timestamp per rendered turn with a known time', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('adds one timestamp per rendered turn with a known time inside a closed shadow root', () => {
+    const ts = Date.UTC(2026, 7, 2, 14, 5);
     applyTurnTimestamps(
       document,
-      [message('m1', Date.UTC(2026, 7, 2, 14, 5), 'user'), message('m2', null, 'assistant')],
+      [message('m1', ts, 'user'), message('m2', null, 'assistant')],
       formatter,
     );
 
@@ -64,7 +70,65 @@ describe('applyTurnTimestamps', () => {
     expect(nodes).toHaveLength(1);
     expect(nodes[0]?.closest('article')?.getAttribute('data-testid')).toBe('conversation-turn-1');
     expect(nodes[0]?.getAttribute('data-ax-role')).toBe('user');
-    expect(nodes[0]?.shadowRoot?.querySelector('time')?.textContent).toBe('14:05');
+    expect(nodes[0]?.getAttribute('data-ax-label')).toBe('14:05');
+    expect(nodes[0]?.getAttribute('datetime')).toBe(new Date(ts).toISOString());
+    expect(nodes[0]?.hasAttribute('title')).toBe(false);
+    expect(nodes[0]?.shadowRoot).toBeNull();
+    expect(nodes[0]?.textContent).toBe('');
+  });
+
+  it('attaches an open shadow root when __ANEXO_E2E__ is true and sets tooltip inside shadow DOM', () => {
+    vi.stubGlobal('__ANEXO_E2E__', true);
+    const ts = Date.UTC(2026, 7, 2, 14, 5);
+    const updatedTs = Date.UTC(2026, 7, 2, 14, 6);
+
+    applyTurnTimestamps(document, [message('m1', ts, 'user')], formatter);
+
+    const node = times()[0]!;
+    expect(node.shadowRoot?.mode).toBe('open');
+    expect(node.hasAttribute('title')).toBe(false);
+    expect(node.textContent).toBe('');
+    expect(node.shadowRoot?.querySelector('time')?.textContent).toBe('14:05');
+    expect(node.shadowRoot?.querySelector('time')?.getAttribute('title')).toBe(
+      new Date(ts).toISOString(),
+    );
+
+    applyTurnTimestamps(document, [message('m1', updatedTs, 'user')], formatter);
+
+    expect(node.shadowRoot?.querySelector('time')?.textContent).toBe('14:06');
+    expect(node.shadowRoot?.querySelector('time')?.getAttribute('title')).toBe(
+      new Date(updatedTs).toISOString(),
+    );
+    expect(node.textContent).toBe('');
+  });
+
+  it('repaints closed shadow timestamps on repeated passes without falling back to light-DOM textContent', () => {
+    const firstTs = Date.UTC(2026, 7, 2, 14, 5);
+    const secondTs = Date.UTC(2026, 7, 2, 14, 6);
+
+    applyTurnTimestamps(document, [message('m1', firstTs, 'user')], formatter);
+    applyTurnTimestamps(document, [message('m1', secondTs, 'user')], formatter);
+
+    const nodes = times();
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]?.shadowRoot).toBeNull();
+    expect(nodes[0]?.textContent).toBe('');
+    expect(nodes[0]?.getAttribute('data-ax-label')).toBe('14:06');
+    expect(nodes[0]?.getAttribute('datetime')).toBe(new Date(secondTs).toISOString());
+    expect(nodes[0]?.hasAttribute('title')).toBe(false);
+  });
+
+  it('falls back to light-DOM textContent without host title when attachShadow throws', () => {
+    vi.spyOn(HTMLElement.prototype, 'attachShadow').mockImplementation(() => {
+      throw new Error('Shadow DOM unavailable');
+    });
+
+    applyTurnTimestamps(document, [message('m1', Date.UTC(2026, 7, 2, 14, 5), 'user')], formatter);
+
+    const node = times()[0]!;
+    expect(node.shadowRoot).toBeNull();
+    expect(node.hasAttribute('title')).toBe(false);
+    expect(node.textContent).toBe('14:05');
   });
 
   it('is idempotent across repeated passes', () => {
