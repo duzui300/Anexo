@@ -652,3 +652,174 @@ describe('PromptLibrary AI optimization and error/notice actions', () => {
     expect(screen.queryByRole('button', { name: 'Open AI settings' })).toBeNull();
   });
 });
+
+describe('PromptLibrary error handling, import trigger, and insert timer cleanup', () => {
+  it('surfaces errors when installing or removing a starter pack fails', async () => {
+    const targetPack = PROMPT_PACKS[0]!;
+    mocks.dispatch.mockRejectedValueOnce(new Error('Install pack failed'));
+
+    render(<PromptLibrary />);
+
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Install' })[0]!);
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Install pack failed')).toBeInTheDocument();
+
+    // Mark pack installed so Remove button appears, then reject removal
+    const db = createDefaultDb(1000);
+    db.installedPacks[`pack_${targetPack.slug}`] = {
+      id: `pack_${targetPack.slug}`,
+      name: targetPack.name,
+      slug: targetPack.slug,
+      version: targetPack.version,
+      installedAt: 1000,
+    };
+    act(() => {
+      useDbStore.setState({ db, hydrated: true, error: null });
+    });
+
+    mocks.dispatch.mockRejectedValueOnce(new Error('Remove pack failed'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Remove pack failed')).toBeInTheDocument();
+  });
+
+  it('resets edit form and delete confirmation when removing a pack containing that prompt', async () => {
+    const targetPack = PROMPT_PACKS[0]!;
+    const source = packSource(targetPack.slug);
+    const db = createDefaultDb(1000);
+    db.installedPacks[`pack_${targetPack.slug}`] = {
+      id: `pack_${targetPack.slug}`,
+      name: targetPack.name,
+      slug: targetPack.slug,
+      version: targetPack.version,
+      installedAt: 1000,
+    };
+    db.prompts.pack_p1 = {
+      id: 'pack_p1',
+      label: 'Pack prompt',
+      content: 'Pack prompt content',
+      source,
+      sourceMessageId: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    mocks.dispatch.mockImplementationOnce(async (command: unknown) => {
+      const next = applyCommand(useDbStore.getState().db, command as DbCommand);
+      useDbStore.setState({ db: next });
+      return next;
+    });
+
+    render(<PromptLibrary />);
+
+    // Enter edit mode and open delete confirmation for pack_p1
+    fireEvent.click(screen.getByRole('button', { name: 'Edit prompt' }));
+    const promptRow = screen.getByText('Pack prompt').closest('.ax-prompt-row')!;
+    const rowButtons = Array.from(promptRow.querySelectorAll('button'));
+    fireEvent.click(rowButtons[rowButtons.length - 1]!);
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
+
+    // Removing the pack clears both edit form and confirmation state
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+    expect((screen.getByPlaceholderText('e.g. Code review') as HTMLInputElement).value).toBe('');
+  });
+
+  it('surfaces errors when deleting a prompt fails', async () => {
+    const db = createDefaultDb(1000);
+    db.prompts.p1 = {
+      id: 'p1',
+      label: 'Delete me',
+      content: 'Prompt content',
+      source: 'manual',
+      sourceMessageId: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    render(<PromptLibrary />);
+
+    const promptRow = screen.getByText('Delete me').closest('.ax-prompt-row')!;
+    const rowButtons = Array.from(promptRow.querySelectorAll('button'));
+    fireEvent.click(rowButtons[rowButtons.length - 1]!);
+
+    mocks.dispatch.mockRejectedValueOnce(new Error('Delete failed'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Delete failed')).toBeInTheDocument();
+  });
+
+  it('triggers the hidden file input when clicking the Import button', () => {
+    const { container } = render(<PromptLibrary />);
+    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const clickSpy = vi.spyOn(fileInput, 'click').mockImplementation(() => {});
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    clickSpy.mockRestore();
+  });
+
+  it('clears the insertedId timer on repeat inserts and on component unmount', () => {
+    vi.useFakeTimers();
+    try {
+      const clearTimeoutSpy = vi.spyOn(window, 'clearTimeout');
+      const db = createDefaultDb(1000);
+      db.prompts.p1 = {
+        id: 'p1',
+        label: 'Quick insert',
+        content: 'Insert this text.',
+        source: 'manual',
+        sourceMessageId: null,
+        createdAt: 1000,
+        updatedAt: 1000,
+      };
+      useDbStore.setState({ db, hydrated: true, error: null });
+
+      const { unmount } = render(<PromptLibrary />);
+
+      // First insert schedules timer and shows Inserted
+      fireEvent.click(screen.getByRole('button', { name: 'Insert' }));
+      expect(screen.getByRole('button', { name: 'Inserted' })).toBeInTheDocument();
+
+      // Repeat insert before 1,800 ms clears the prior timer
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Inserted' }));
+      expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
+
+      // Still Inserted 1,000 ms later because the timer was reset
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      expect(screen.getByRole('button', { name: 'Inserted' })).toBeInTheDocument();
+
+      // Resets to Insert after the full 1,800 ms elapses
+      act(() => {
+        vi.advanceTimersByTime(800);
+      });
+      expect(screen.getByRole('button', { name: 'Insert' })).toBeInTheDocument();
+
+      // Inserting again and unmounting clears the pending timer
+      fireEvent.click(screen.getByRole('button', { name: 'Insert' }));
+      expect(screen.getByRole('button', { name: 'Inserted' })).toBeInTheDocument();
+      const clearsBeforeUnmount = clearTimeoutSpy.mock.calls.length;
+      unmount();
+      expect(clearTimeoutSpy.mock.calls.length).toBe(clearsBeforeUnmount + 1);
+      clearTimeoutSpy.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
