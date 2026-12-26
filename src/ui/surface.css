@@ -1650,6 +1650,29 @@ textarea.ax-input {
   border-color: rgba(232, 160, 138, 0.3);
 }
 
+.ax-rail__notice {
+  position: fixed;
+  right: 64px;
+  bottom: 20px;
+  z-index: 1015;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(300px, calc(100vw - 84px));
+  box-shadow: var(--ax-shadow-md);
+  pointer-events: auto;
+}
+
+.ax-rail__notice-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ax-rail__notice-close {
+  flex-shrink: 0;
+  color: inherit;
+}
+
 /* Composer optimizer ------------------------------------------------------ */
 
 .ax-composer-tools {

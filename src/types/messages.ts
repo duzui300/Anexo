@@ -14,7 +14,9 @@ export type RuntimeRequest =
   | { type: 'ui:openOptions' }
   | { type: 'ai:test' }
   | { type: 'handoff:setPendingJump'; payload: PendingJumpInput }
+  | { type: 'handoff:getPendingJump'; conversationId: string }
   | { type: 'handoff:takePendingJump'; conversationId: string }
+  | { type: 'handoff:clearPendingJump' }
   | { type: 'handoff:setPendingFolder'; payload: PendingFolderInput }
   | { type: 'handoff:getPendingFolder' }
   | { type: 'handoff:takePendingFolder'; conversationId: string }

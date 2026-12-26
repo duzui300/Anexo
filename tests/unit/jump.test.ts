@@ -67,7 +67,7 @@ describe('jumpToMessage', () => {
         total: 2,
       });
 
-      expect(result).toBe(true);
+      expect(result).toBe('found');
       expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
       expect(scrollIntoViewMock.mock.instances[0]).toBe(targetEl);
       expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
@@ -93,13 +93,13 @@ describe('jumpToMessage', () => {
       const content = document.querySelector<HTMLElement>('[data-message-content="true"]')!;
       const host = document.querySelector<HTMLElement>('[data-message-id="msg-host"]')!;
 
-      expect(await jumpToMessage({ messageId: 'msg-bubble', index: 0, total: 3 })).toBe(true);
+      expect(await jumpToMessage({ messageId: 'msg-bubble', index: 0, total: 3 })).toBe('found');
       expect(scrollIntoViewMock.mock.instances[0]).toBe(bubble);
 
-      expect(await jumpToMessage({ messageId: 'msg-content', index: 1, total: 3 })).toBe(true);
+      expect(await jumpToMessage({ messageId: 'msg-content', index: 1, total: 3 })).toBe('found');
       expect(scrollIntoViewMock.mock.instances[1]).toBe(content);
 
-      expect(await jumpToMessage({ messageId: 'msg-host', index: 2, total: 3 })).toBe(true);
+      expect(await jumpToMessage({ messageId: 'msg-host', index: 2, total: 3 })).toBe('found');
       expect(scrollIntoViewMock.mock.instances[2]).toBe(host);
     });
 
@@ -118,10 +118,10 @@ describe('jumpToMessage', () => {
         '[data-chatgpt-search-message-ids="user-2 asst-2"]',
       )!;
 
-      expect(await jumpToMessage({ messageId: 'asst-1', index: 0, total: 4 })).toBe(true);
+      expect(await jumpToMessage({ messageId: 'asst-1', index: 0, total: 4 })).toBe('found');
       expect(scrollIntoViewMock.mock.instances[0]).toBe(bubble);
 
-      expect(await jumpToMessage({ messageId: 'asst-2', index: 3, total: 4 })).toBe(true);
+      expect(await jumpToMessage({ messageId: 'asst-2', index: 3, total: 4 })).toBe('found');
       expect(scrollIntoViewMock.mock.instances[1]).toBe(secondContainer);
     });
 
@@ -137,7 +137,7 @@ describe('jumpToMessage', () => {
         total: 1,
       });
 
-      expect(result).toBe(true);
+      expect(result).toBe('found');
       expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
       expect(scrollIntoViewMock.mock.instances[0]).toBe(turn);
     });
@@ -165,7 +165,7 @@ describe('jumpToMessage', () => {
           '### **Release Checklist**\nReview the [deployment guide](https://example.com/deploy) and run `npm test` before *shipping* today',
       };
 
-      expect(await jumpToMessage(target)).toBe(true);
+      expect(await jumpToMessage(target)).toBe('found');
       expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
       expect(scrollIntoViewMock.mock.instances[0]).toBe(assistantEl);
     });
@@ -189,7 +189,7 @@ describe('jumpToMessage', () => {
           '![Architecture diagram](https://example.com/a.png)\n```ts\nconst ready = true;\n```<br/>',
       };
 
-      expect(await jumpToMessage(target)).toBe(true);
+      expect(await jumpToMessage(target)).toBe('found');
       expect(scrollIntoViewMock.mock.instances[0]).toBe(assistantEl);
     });
 
@@ -219,7 +219,7 @@ describe('jumpToMessage', () => {
           role: 'user',
           preview: 'Repeated message content here for matching',
         }),
-      ).toBe(true);
+      ).toBe('found');
       expect(scrollIntoViewMock.mock.instances[0]).toBe(userContainer);
 
       expect(
@@ -229,7 +229,7 @@ describe('jumpToMessage', () => {
           role: 'assistant',
           preview: 'Repeated message content here for matching',
         }),
-      ).toBe(true);
+      ).toBe('found');
       expect(scrollIntoViewMock.mock.instances[1]).toBe(secondAssistant);
     });
 
@@ -254,7 +254,7 @@ describe('jumpToMessage', () => {
           role: 'assistant',
           preview: '**Unique second segment** explaining the `retry policy` details',
         }),
-      ).toBe(true);
+      ).toBe('found');
       expect(scrollIntoViewMock.mock.instances[0]).toBe(mergedEl);
     });
 
@@ -264,15 +264,18 @@ describe('jumpToMessage', () => {
         <div data-chatgpt-selection-message-id="a2">Identical assistant reply with enough characters</div>
       `;
 
-      const result = await jumpToMessage({
-        messageId: 'non-existent-id',
-        index: 0,
-        total: 2,
-        role: 'assistant',
-        preview: 'Identical assistant reply with enough characters',
-      });
+      const result = await jumpToMessage(
+        {
+          messageId: 'non-existent-id',
+          index: 0,
+          total: 2,
+          role: 'assistant',
+          preview: 'Identical assistant reply with enough characters',
+        },
+        { waitForDomMs: 0 },
+      );
 
-      expect(result).toBe(false);
+      expect(result).toBe('not_found');
       expect(scrollIntoViewMock).not.toHaveBeenCalled();
     });
   });
@@ -309,41 +312,94 @@ describe('jumpToMessage', () => {
       await vi.advanceTimersByTimeAsync(350);
       const olderJumpResult = await olderJumpPromise;
 
-      expect(newerJumpResult).toBe(true);
-      expect(olderJumpResult).toBe(false);
+      expect(newerJumpResult).toBe('found');
+      expect(olderJumpResult).toBe('superseded');
       expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
       expect(scrollIntoViewMock.mock.instances[0]).toBe(newerTarget);
     });
   });
 
-  describe('graceful false return', () => {
-    it('returns false when neither target nor scroller exists', async () => {
-      const result = await jumpToMessage({
+  describe('DOM readiness wait and graceful not_found return', () => {
+    it('waits for late thread scroll container and target hydration before resolving found', async () => {
+      vi.useFakeTimers();
+
+      const jumpPromise = jumpToMessage({
+        messageId: 'hydrated-msg',
+        index: 0,
+        total: 2,
+      });
+
+      // Hydrate the scroller and message after jumpToMessage starts waiting.
+      await vi.advanceTimersByTimeAsync(200);
+      const scroller = createScroller({ clientHeight: 600, scrollHeight: 2400 });
+      const { messageEl } = appendTranscriptTurn(scroller, {
+        turnKey: 'turn-hydrated',
+        selectionMessageId: 'hydrated-msg',
+        text: 'Hydrated message',
+      });
+
+      await vi.runAllTimersAsync();
+      expect(await jumpPromise).toBe('found');
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(messageEl);
+    });
+
+    it('returns superseded immediately when a newer jump or abort signal cancels a DOM readiness wait', async () => {
+      vi.useFakeTimers();
+      const controller = new AbortController();
+
+      const abortedPromise = jumpToMessage(
+        { messageId: 'missing-1', index: 0, total: 2 },
+        { signal: controller.signal },
+      );
+      controller.abort();
+      expect(await abortedPromise).toBe('superseded');
+
+      const waitingPromise = jumpToMessage({ messageId: 'missing-2', index: 0, total: 2 });
+      const scroller = createScroller({ clientHeight: 600, scrollHeight: 2400 });
+      const { messageEl } = appendTranscriptTurn(scroller, {
+        turnKey: 'turn-2',
+        selectionMessageId: 'target-2',
+        text: 'Second target',
+      });
+      const secondOutcome = await jumpToMessage({ messageId: 'target-2', index: 1, total: 2 });
+
+      expect(secondOutcome).toBe('found');
+      expect(await waitingPromise).toBe('superseded');
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(messageEl);
+    });
+
+    it('returns not_found after bounded wait when neither target nor scroller exists', async () => {
+      vi.useFakeTimers();
+      const jumpPromise = jumpToMessage({
         messageId: 'missing-id',
         index: 0,
         total: 5,
         preview: 'Some missing message preview text',
       });
 
-      expect(result).toBe(false);
+      await vi.runAllTimersAsync();
+      expect(await jumpPromise).toBe('not_found');
       expect(scrollIntoViewMock).not.toHaveBeenCalled();
     });
 
-    it('returns false when scroller container is not scrollable or too short', async () => {
+    it('returns not_found when scroller container is not scrollable or too short', async () => {
+      vi.useFakeTimers();
       createScroller({ overflowY: 'visible', clientHeight: 600, scrollHeight: 2400 });
       createScroller({ overflowY: 'auto', clientHeight: 150, scrollHeight: 2400 });
 
-      const result = await jumpToMessage({
+      const jumpPromise = jumpToMessage({
         messageId: 'missing-id',
         index: 0,
         total: 5,
       });
 
-      expect(result).toBe(false);
+      await vi.runAllTimersAsync();
+      expect(await jumpPromise).toBe('not_found');
       expect(scrollIntoViewMock).not.toHaveBeenCalled();
     });
 
-    it('returns false and restores initial scrollTop when target never mounts', async () => {
+    it('returns not_found and restores initial scrollTop when target never mounts', async () => {
       vi.useFakeTimers();
       const scroller = createScroller({
         clientHeight: 600,
@@ -359,7 +415,7 @@ describe('jumpToMessage', () => {
 
       await vi.runAllTimersAsync();
 
-      expect(await jumpPromise).toBe(false);
+      expect(await jumpPromise).toBe('not_found');
       expect(scroller.scrollTop).toBe(500);
       expect(scrollIntoViewMock).not.toHaveBeenCalled();
     });
@@ -383,7 +439,7 @@ describe('jumpToMessage', () => {
         value: () => ({ height: 0 }),
       });
 
-      expect(await jumpToMessage({ messageId: 'a1', index: 0, total: 1 })).toBe(true);
+      expect(await jumpToMessage({ messageId: 'a1', index: 0, total: 1 })).toBe('found');
       expect(turn.style.outline).toBe('2px solid #8b9d77');
       expect(zeroNode.style.outline).toBe('');
     });
@@ -411,7 +467,7 @@ describe('jumpToMessage', () => {
       scroller.appendChild(lateTurn);
 
       await vi.advanceTimersByTimeAsync(300);
-      expect(await pending).toBe(true);
+      expect(await pending).toBe('found');
       expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
       expect(scrollIntoViewMock.mock.instances[0]).toBe(lateMsg);
     });
@@ -467,7 +523,7 @@ describe('jumpToMessage', () => {
         preview: `${prefix} ${uniqueTail}`,
       });
 
-      expect(result).toBe(true);
+      expect(result).toBe('found');
       expect(scroller.scrollTo).toHaveBeenCalledWith({
         top: 330,
         behavior: 'smooth',
@@ -511,7 +567,7 @@ describe('jumpToMessage', () => {
         preview: 'Exact paragraph snippet that should be scrolled directly into view',
       });
 
-      expect(result).toBe(true);
+      expect(result).toBe('found');
       expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
       expect(scrollIntoViewMock.mock.instances[0]).toBe(paragraph);
       expect(paragraph.style.outline).toBe('2px solid #8b9d77');
@@ -546,7 +602,7 @@ describe('jumpToMessage', () => {
         preview: 'Use `applyNoteHighlights(doc)`.',
       });
 
-      expect(result).toBe(true);
+      expect(result).toBe('found');
       expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
       expect(scrollIntoViewMock.mock.instances[0]).toBe(targetParagraph);
       expect(targetParagraph.style.outline).toBe('2px solid #8b9d77');
@@ -564,15 +620,18 @@ describe('jumpToMessage', () => {
       `;
 
       const start = performance.now();
-      const result = await jumpToMessage({
-        index: 0,
-        total: 1,
-        role: 'assistant',
-        preview: `${uniquePrefix} ${malformedTail}`,
-      });
+      const result = await jumpToMessage(
+        {
+          index: 0,
+          total: 1,
+          role: 'assistant',
+          preview: `${uniquePrefix} ${malformedTail}`,
+        },
+        { waitForDomMs: 0 },
+      );
       const elapsedMs = performance.now() - start;
 
-      expect(result).toBe(false);
+      expect(result).toBe('not_found');
       expect(elapsedMs).toBeLessThan(250);
     });
   });

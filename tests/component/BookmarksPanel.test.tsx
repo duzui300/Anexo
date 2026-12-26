@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BookmarksPanel } from '@/app/rail/BookmarksPanel';
-import { makeBookmark, seedDbStore } from '../helpers/test-harness';
+import type { JumpOutcome } from '@/app/rail/jump';
+import { setLocale } from '@/i18n';
+import { makeBookmark, resetUiStore, seedDbStore } from '../helpers/test-harness';
 
 const mocks = vi.hoisted(() => ({
   currentConversationId: 'conv-1' as string | null,
@@ -11,7 +13,7 @@ const mocks = vi.hoisted(() => ({
     { id: 'm-sys', role: 'system', text: 'System notice', createTime: null },
   ],
   dispatchAndCommit: vi.fn(async (_cmd?: unknown) => {}),
-  jumpToMessage: vi.fn(async (_target?: unknown) => true),
+  jumpToMessage: vi.fn(async (_target?: unknown): Promise<JumpOutcome> => 'found'),
   setPendingJump: vi.fn(async (_payload?: unknown) => {}),
 }));
 
@@ -63,8 +65,10 @@ beforeEach(() => {
     { id: 'm-sys', role: 'system', text: 'System notice', createTime: null },
   ];
   mocks.dispatchAndCommit.mockReset().mockResolvedValue(undefined);
-  mocks.jumpToMessage.mockReset().mockResolvedValue(true);
+  mocks.jumpToMessage.mockReset().mockResolvedValue('found');
   mocks.setPendingJump.mockReset().mockResolvedValue(undefined);
+  setLocale('en');
+  resetUiStore();
   assignMock = vi.fn();
   Object.defineProperty(window, 'location', {
     configurable: true,
@@ -352,5 +356,43 @@ describe('BookmarksPanel', () => {
     mocks.dispatchAndCommit.mockRejectedValueOnce(new Error('Save failed'));
     fireEvent.click(screen.getByRole('button', { name: 'Bookmark message' }));
     expect(await screen.findByText('Save failed')).toBeInTheDocument();
+  });
+
+  it('shows localized error banner when a same-chat bookmark jump fails and clears it on success', async () => {
+    seedDbStore((db) => {
+      db.bookmarks.b1 = makeBookmark({
+        id: 'b1',
+        conversationId: 'conv-1',
+        messageId: 'm2',
+        messageIndex: 1,
+        preview: 'Missing reply bookmark',
+      });
+    });
+
+    render(<BookmarksPanel />);
+
+    mocks.jumpToMessage.mockResolvedValueOnce('not_found');
+    fireEvent.click(screen.getByText('Missing reply bookmark'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not locate that message in this conversation.',
+    );
+
+    setLocale('zh-CN');
+    mocks.jumpToMessage.mockResolvedValueOnce('not_found');
+    fireEvent.click(screen.getByText('Missing reply bookmark'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法在当前会话中定位到该消息。');
+
+    mocks.jumpToMessage.mockResolvedValueOnce('found');
+    fireEvent.click(screen.getByText('Missing reply bookmark'));
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    mocks.jumpToMessage.mockResolvedValueOnce('superseded');
+    fireEvent.click(screen.getByText('Missing reply bookmark'));
+    await waitFor(() => {
+      expect(mocks.jumpToMessage).toHaveBeenCalledTimes(4);
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

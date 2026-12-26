@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotesPanel } from '@/app/rail/NotesPanel';
+import type { JumpOutcome } from '@/app/rail/jump';
+import { setLocale } from '@/i18n';
 import { useUiStore } from '@/stores/ui-store';
 import { makeNote, resetUiStore, seedDbStore } from '../helpers/test-harness';
 
@@ -11,7 +13,7 @@ const mocks = vi.hoisted(() => ({
     { id: 'm2', role: 'assistant', text: 'Retries use exponential backoff.', createTime: null },
   ] as Array<{ id: string; role: string; text: string; createTime: number | null }>,
   dispatchAndCommit: vi.fn(async (_cmd?: unknown) => {}),
-  jumpToMessage: vi.fn(async (_target?: unknown) => true),
+  jumpToMessage: vi.fn(async (_target?: unknown): Promise<JumpOutcome> => 'found'),
   setPendingJump: vi.fn(async (_payload?: unknown) => {}),
 }));
 
@@ -62,8 +64,9 @@ beforeEach(() => {
     { id: 'm2', role: 'assistant', text: 'Retries use exponential backoff.', createTime: null },
   ];
   mocks.dispatchAndCommit.mockReset().mockResolvedValue(undefined);
-  mocks.jumpToMessage.mockReset().mockResolvedValue(true);
+  mocks.jumpToMessage.mockReset().mockResolvedValue('found');
   mocks.setPendingJump.mockReset().mockResolvedValue(undefined);
+  setLocale('en');
   assignMock = vi.fn();
   Object.defineProperty(window, 'location', {
     configurable: true,
@@ -324,5 +327,37 @@ describe('NotesPanel', () => {
     };
     expect(call.note.anchorText).toMatch(/^Heading\nword /);
     expect(call.note.anchorText?.length).toBe(2_000);
+  });
+
+  it('shows localized error banner when a same-chat note jump fails and clears it on success', async () => {
+    seedDbStore((db) => {
+      db.notes.n1 = makeNote({
+        id: 'n1',
+        conversationId: 'conv-1',
+        messageId: 'm2',
+        messageIndex: 1,
+        text: 'Unreachable note',
+        anchorText: 'Missing anchor',
+      });
+    });
+
+    render(<NotesPanel />);
+
+    mocks.jumpToMessage.mockResolvedValueOnce('not_found');
+    fireEvent.click(screen.getByText('Unreachable note'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not locate that message in this conversation.',
+    );
+
+    setLocale('zh-CN');
+    mocks.jumpToMessage.mockResolvedValueOnce('not_found');
+    fireEvent.click(screen.getByText('Unreachable note'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法在当前会话中定位到该消息。');
+
+    mocks.jumpToMessage.mockResolvedValueOnce('found');
+    fireEvent.click(screen.getByText('Unreachable note'));
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
   });
 });

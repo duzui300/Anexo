@@ -118,6 +118,8 @@ vi.mock('@/ai/background', () => ({
 import background from '@/entrypoints/background';
 import {
   clearAllTabHandoffs,
+  clearTabPendingJump,
+  getTabPendingJump,
   PENDING_FOLDER_MAX_AGE_MS,
   PENDING_JUMP_MAX_AGE_MS,
   takeTabPendingFolder,
@@ -243,6 +245,82 @@ describe('background tab-scoped handoffs', () => {
         role: 'user',
       });
     }
+  });
+
+  it('supports non-destructive getPendingJump peeking and explicit clearPendingJump', async () => {
+    const tab = makeTabSender(303);
+
+    await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingJump',
+        payload: {
+          conversationId: 'conv-peek',
+          messageId: 'msg-peek',
+          messageIndex: 2,
+          preview: 'Peekable message',
+          role: 'assistant',
+        },
+      },
+      tab,
+    );
+
+    // Mismatched conversation returns null without clearing the stored handoff.
+    const mismatch = await sendRuntimeMessage(
+      { type: 'handoff:getPendingJump', conversationId: 'conv-other' },
+      tab,
+    );
+    expect(mismatch).toEqual({ ok: true, data: null });
+    expect(sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}303`)).toBe(true);
+
+    // Matching peek returns the handoff twice without deleting it.
+    const firstPeek = await sendRuntimeMessage(
+      { type: 'handoff:getPendingJump', conversationId: 'conv-peek' },
+      tab,
+    );
+    const secondPeek = await sendRuntimeMessage(
+      { type: 'handoff:getPendingJump', conversationId: 'conv-peek' },
+      tab,
+    );
+    expect(firstPeek.ok).toBe(true);
+    expect(secondPeek).toEqual(firstPeek);
+    expect(sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}303`)).toBe(true);
+
+    // Explicit clear removes the handoff cleanly.
+    const cleared = await sendRuntimeMessage({ type: 'handoff:clearPendingJump' }, tab);
+    expect(cleared).toEqual({ ok: true, data: true });
+    expect(sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}303`)).toBe(false);
+
+    const afterClear = await sendRuntimeMessage(
+      { type: 'handoff:getPendingJump', conversationId: 'conv-peek' },
+      tab,
+    );
+    expect(afterClear).toEqual({ ok: true, data: null });
+
+    // Direct helper expiry and clear check.
+    const now = 1_700_000_000_000;
+    sessionStore.set(`${PENDING_JUMP_SESSION_PREFIX}304`, {
+      conversationId: 'conv-expired',
+      messageId: 'm-exp',
+      messageIndex: 0,
+      preview: 'expired',
+      role: 'user',
+      at: now,
+    });
+    expect(
+      await getTabPendingJump(304, 'conv-expired', now + PENDING_JUMP_MAX_AGE_MS + 1),
+    ).toBeNull();
+    expect(sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}304`)).toBe(false);
+
+    sessionStore.set(`${PENDING_JUMP_SESSION_PREFIX}305`, {
+      conversationId: 'conv-clear',
+      messageId: 'm-clr',
+      messageIndex: 0,
+      preview: 'clear me',
+      role: 'user',
+      at: now,
+    });
+    expect(await clearTabPendingJump(305)).toBe(true);
+    expect(sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}305`)).toBe(false);
   });
 
   it('isolates pending folder assignments across tabs and preserves fromId/knownIds semantics', async () => {

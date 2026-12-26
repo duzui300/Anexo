@@ -15,7 +15,9 @@ import {
 import {
   clearTabHandoffs,
   clearTabPendingFolder,
+  clearTabPendingJump,
   getTabPendingFolder,
+  getTabPendingJump,
   setTabPendingFolder,
   setTabPendingJump,
   takeTabPendingFolder,
@@ -151,8 +153,12 @@ export default defineBackground(() => {
         return true;
       case 'handoff:setPendingJump':
         return setTabPendingJump(requireSenderTabId(sender), message.payload);
+      case 'handoff:getPendingJump':
+        return getTabPendingJump(requireSenderTabId(sender), message.conversationId);
       case 'handoff:takePendingJump':
         return takeTabPendingJump(requireSenderTabId(sender), message.conversationId);
+      case 'handoff:clearPendingJump':
+        return clearTabPendingJump(requireSenderTabId(sender));
       case 'handoff:setPendingFolder':
         return setTabPendingFolder(requireSenderTabId(sender), message.payload);
       case 'handoff:getPendingFolder':

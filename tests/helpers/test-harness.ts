@@ -2,7 +2,12 @@ import { vi } from 'vitest';
 import { createDefaultDb } from '@/data/defaults';
 import type { AnexoDb, Bookmark, Folder, Note, Prompt } from '@/data/schema';
 import { useDbStore } from '@/stores/db-store';
-import { useUiStore, type CommandCenterSection, type NoteTarget } from '@/stores/ui-store';
+import {
+  useUiStore,
+  type CommandCenterSection,
+  type JumpFeedback,
+  type NoteTarget,
+} from '@/stores/ui-store';
 
 export interface BrowserMock {
   runtime: {
@@ -75,6 +80,7 @@ export interface UiStoreOverrides {
   noteTarget?: NoteTarget | null;
   promptDraft?: { label: string; content: string } | null;
   pendingPrompt?: Prompt | null;
+  jumpFeedback?: JumpFeedback | null;
 }
 
 export function resetUiStore(overrides?: UiStoreOverrides): void {
@@ -90,6 +96,7 @@ export function resetUiStore(overrides?: UiStoreOverrides): void {
     noteTarget: null,
     promptDraft: null,
     pendingPrompt: null,
+    jumpFeedback: null,
     ...overrides,
   });
 }

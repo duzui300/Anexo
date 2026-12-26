@@ -17,6 +17,15 @@ export interface PromptDraft {
   content: string;
 }
 
+export type JumpFeedbackSource = 'minimap' | 'bookmarks' | 'notes' | 'handoff';
+
+export interface JumpFeedback {
+  message: string;
+  conversationId: string | null;
+  source: JumpFeedbackSource;
+  nonce: number;
+}
+
 interface UiState {
   commandCenterOpen: boolean;
   commandCenterSection: CommandCenterSection;
@@ -29,6 +38,7 @@ interface UiState {
   noteTarget: NoteTarget | null;
   promptDraft: PromptDraft | null;
   pendingPrompt: Prompt | null;
+  jumpFeedback: JumpFeedback | null;
   openCommandCenter: (section?: CommandCenterSection) => void;
   closeCommandCenter: () => void;
   openBoard: () => void;
@@ -46,9 +56,12 @@ interface UiState {
   closePromptDraft: () => void;
   openPromptVariables: (prompt: Prompt) => void;
   closePromptVariables: () => void;
+  setJumpFeedback: (feedback: Omit<JumpFeedback, 'nonce'>) => void;
+  clearJumpFeedback: () => void;
 }
 
 let organizerRequestNonce = 0;
+let jumpFeedbackNonce = 0;
 
 export const useUiStore = create<UiState>((set) => ({
   commandCenterOpen: false,
@@ -62,6 +75,7 @@ export const useUiStore = create<UiState>((set) => ({
   noteTarget: null,
   promptDraft: null,
   pendingPrompt: null,
+  jumpFeedback: null,
   openCommandCenter: (section = 'general') =>
     set({ commandCenterOpen: true, commandCenterSection: section, boardOpen: false }),
   closeCommandCenter: () => set({ commandCenterOpen: false, commandCenterSection: 'general' }),
@@ -86,4 +100,7 @@ export const useUiStore = create<UiState>((set) => ({
   closePromptDraft: () => set({ promptDraft: null }),
   openPromptVariables: (prompt) => set({ pendingPrompt: prompt }),
   closePromptVariables: () => set({ pendingPrompt: null }),
+  setJumpFeedback: (feedback) =>
+    set({ jumpFeedback: { ...feedback, nonce: (jumpFeedbackNonce += 1) } }),
+  clearJumpFeedback: () => set({ jumpFeedback: null }),
 }));

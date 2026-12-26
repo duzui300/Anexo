@@ -1,12 +1,17 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MinimapPanel } from '@/app/rail/MinimapPanel';
-import { jumpToMessage } from '@/app/rail/jump';
+import { jumpToMessage, type JumpOutcome } from '@/app/rail/jump';
 import { createDefaultDb } from '@/data/defaults';
+import { setLocale } from '@/i18n';
 import { useDbStore } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 import type { ConversationMessage } from '@/types/chatgpt';
-import { appendTranscriptTurn, createTranscriptScroller } from '../helpers/test-harness';
+import {
+  appendTranscriptTurn,
+  createTranscriptScroller,
+  resetUiStore,
+} from '../helpers/test-harness';
 
 const mocks = vi.hoisted(() => ({
   currentConversationId: 'minimap-conversation',
@@ -37,7 +42,7 @@ vi.mock('@/stores/actions', () => ({
 }));
 
 vi.mock('@/app/rail/jump', () => ({
-  jumpToMessage: vi.fn(async () => {}),
+  jumpToMessage: vi.fn(async (): Promise<JumpOutcome> => 'found'),
 }));
 
 vi.mock('wxt/browser', () => ({
@@ -57,7 +62,9 @@ vi.mock('wxt/browser', () => ({
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
-  vi.mocked(jumpToMessage).mockClear();
+  vi.mocked(jumpToMessage).mockReset().mockResolvedValue('found');
+  setLocale('en');
+  resetUiStore();
   mocks.currentConversationId = 'minimap-conversation';
   mocks.messages = [
     {
@@ -467,10 +474,10 @@ describe('MinimapPanel automatic viewport tracking and hover-pause', () => {
   });
 
   it('marks a clicked row active immediately and suppresses intermediate observer updates while jumping', async () => {
-    let resolveJump!: (value: boolean) => void;
+    let resolveJump!: (value: JumpOutcome) => void;
     vi.mocked(jumpToMessage).mockImplementationOnce(
       () =>
-        new Promise<boolean>((resolve) => {
+        new Promise<JumpOutcome>((resolve) => {
           resolveJump = resolve;
         }),
     );
@@ -492,7 +499,7 @@ describe('MinimapPanel automatic viewport tracking and hover-pause', () => {
     expect(rows[1]).not.toHaveAttribute('data-active');
 
     await act(async () => {
-      resolveJump(true);
+      resolveJump('found');
       await Promise.resolve();
     });
     act(() => {
@@ -526,6 +533,234 @@ describe('MinimapPanel automatic viewport tracking and hover-pause', () => {
     const secondObserver = observers[1]!;
     unmount();
     expect(secondObserver.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses live getBoundingClientRect geometry on scroll instead of stale IntersectionObserverEntry rects', () => {
+    const makeRect = (top: number, bottom: number): DOMRect =>
+      ({
+        top,
+        bottom,
+        height: Math.max(0, bottom - top),
+        left: 0,
+        right: 600,
+        width: 600,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    let rectA1 = makeRect(20, 220);
+    let rectA2 = makeRect(240, 440);
+    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(makeRect(0, 500));
+    vi.spyOn(elA1, 'getBoundingClientRect').mockImplementation(() => rectA1);
+    vi.spyOn(elA2, 'getBoundingClientRect').mockImplementation(() => rectA2);
+
+    const { container } = render(<MinimapPanel />);
+    const observer = observers[0]!;
+
+    // Both turns intersect with initial rects: a1 spans the upper reading band (y=100).
+    act(() => {
+      observer.trigger([
+        { target: elA1, isIntersecting: true, top: 20, bottom: 220, ratio: 1 },
+        { target: elA2, isIntersecting: true, top: 240, bottom: 440, ratio: 1 },
+      ]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(container.querySelectorAll('.ax-outline-row')[1]).toHaveAttribute('data-active', 'true');
+
+    // User scrolls smoothly without crossing an IntersectionObserver threshold:
+    // live rects move so a2 now spans y=100 while IO entry rects remain stale.
+    rectA1 = makeRect(-160, 40);
+    rectA2 = makeRect(60, 260);
+    act(() => {
+      scroller.dispatchEvent(new Event('scroll'));
+      vi.advanceTimersByTime(16);
+    });
+
+    const rows = container.querySelectorAll<HTMLElement>('.ax-outline-row');
+    expect(rows[3]).toHaveAttribute('data-active', 'true');
+    expect(rows[1]).not.toHaveAttribute('data-active');
+  });
+
+  it('rebinds observers automatically when the thread scroll container mounts late or is replaced', async () => {
+    document.body.innerHTML = '';
+    const { container } = render(<MinimapPanel />);
+    expect(observers).toHaveLength(0);
+
+    // Late mount of first scroller.
+    const firstScroller = createTranscriptScroller({ clientHeight: 500, scrollHeight: 2000 });
+    const firstMsg = appendTranscriptTurn(firstScroller, {
+      turnKey: 'u1',
+      selectionMessageId: 'a1',
+      html: '<p>First answer</p>',
+    }).messageEl;
+
+    await act(async () => {
+      await Promise.resolve();
+      vi.advanceTimersByTime(16);
+    });
+    expect(observers).toHaveLength(1);
+    const firstObserver = observers[0]!;
+    expect(firstObserver.observed.has(firstMsg)).toBe(true);
+
+    act(() => {
+      firstObserver.trigger([{ target: firstMsg, isIntersecting: true, top: 40, bottom: 220 }]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(container.querySelectorAll('.ax-outline-row')[1]).toHaveAttribute('data-active', 'true');
+
+    // SPA navigation swaps out the scroller DOM node.
+    firstScroller.remove();
+    const secondScroller = createTranscriptScroller({ clientHeight: 500, scrollHeight: 2000 });
+    const secondMsg = appendTranscriptTurn(secondScroller, {
+      turnKey: 'u2',
+      selectionMessageId: 'a2',
+      html: '<p>Second answer</p>',
+    }).messageEl;
+
+    await act(async () => {
+      await Promise.resolve();
+      vi.advanceTimersByTime(16);
+    });
+    expect(firstObserver.disconnect).toHaveBeenCalledTimes(1);
+    expect(observers).toHaveLength(2);
+    const secondObserver = observers[1]!;
+    expect(secondObserver.observed.has(secondMsg)).toBe(true);
+
+    act(() => {
+      secondObserver.trigger([{ target: secondMsg, isIntersecting: true, top: 40, bottom: 220 }]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(container.querySelectorAll('.ax-outline-row')[3]).toHaveAttribute('data-active', 'true');
+  });
+
+  it('pauses auto-follow when the user scrolls .ax-rail__body while ignoring programmatic scroll guard', () => {
+    const { container } = render(
+      <div className="ax-rail__body">
+        <MinimapPanel />
+      </div>,
+    );
+    const railBody = container.querySelector<HTMLElement>('.ax-rail__body')!;
+    const observer = observers[0]!;
+
+    // Trigger an initial auto-follow scrollIntoView (starts PROGRAMMATIC_SCROLL_GUARD_MS).
+    act(() => {
+      observer.trigger([{ target: elA1, isIntersecting: true, top: 40, bottom: 220 }]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+
+    // Scroll fired immediately during programmatic guard must NOT activate manual cooldown.
+    fireEvent.scroll(railBody);
+    scrollIntoViewMock.mockClear();
+    act(() => {
+      observer.trigger([
+        { target: elA1, isIntersecting: false, top: -300, bottom: -50 },
+        { target: elA2, isIntersecting: true, top: 40, bottom: 220 },
+      ]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+
+    // After the programmatic guard elapses, a user scrollbar drag on .ax-rail__body activates cooldown.
+    scrollIntoViewMock.mockClear();
+    vi.advanceTimersByTime(500);
+    fireEvent.scroll(railBody);
+    act(() => {
+      observer.trigger([
+        { target: elA2, isIntersecting: false, top: 600, bottom: 800 },
+        { target: elA1, isIntersecting: true, top: 40, bottom: 220 },
+      ]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(scrollIntoViewMock).not.toHaveBeenCalled();
+
+    // After cooldown expires, auto-follow resumes.
+    vi.advanceTimersByTime(1_600);
+    act(() => {
+      observer.trigger([
+        { target: elA1, isIntersecting: false, top: -300, bottom: -50 },
+        { target: elA2, isIntersecting: true, top: 40, bottom: 220 },
+      ]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('rolls back active row highlight and renders localized error banner on failed jump', async () => {
+    vi.mocked(jumpToMessage).mockResolvedValueOnce('not_found');
+
+    const { container } = render(<MinimapPanel />);
+    const observer = observers[0]!;
+    const rows = container.querySelectorAll<HTMLElement>('.ax-outline-row');
+
+    // Viewport is currently on a1 (index 1).
+    act(() => {
+      observer.trigger([{ target: elA1, isIntersecting: true, top: 40, bottom: 220 }]);
+      vi.advanceTimersByTime(16);
+    });
+    expect(rows[1]).toHaveAttribute('data-active', 'true');
+
+    // Click unreachable a2 (index 3) -> optimistically highlights a2, then rolls back to a1 on failure.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Second answer/i }));
+      await Promise.resolve();
+    });
+
+    expect(rows[3]).not.toHaveAttribute('data-active');
+    expect(rows[3]).not.toHaveAttribute('aria-current');
+    expect(rows[1]).toHaveAttribute('data-active', 'true');
+    expect(rows[1]).toHaveAttribute('aria-current', 'location');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Could not locate that message in this conversation.',
+    );
+
+    // Verify Simplified Chinese locale message as well.
+    setLocale('zh-CN');
+    vi.mocked(jumpToMessage).mockResolvedValueOnce('not_found');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Second answer/i }));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('无法在当前会话中定位到该消息。');
+  });
+
+  it('suppresses error and preserves newer active highlight when an earlier jump is superseded', async () => {
+    let resolveFirst!: (value: JumpOutcome) => void;
+    let resolveSecond!: (value: JumpOutcome) => void;
+    vi.mocked(jumpToMessage)
+      .mockImplementationOnce(
+        () =>
+          new Promise<JumpOutcome>((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<JumpOutcome>((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
+
+    const { container } = render(<MinimapPanel />);
+    const rows = container.querySelectorAll<HTMLElement>('.ax-outline-row');
+
+    fireEvent.click(screen.getByRole('button', { name: /First answer/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Second answer/i }));
+
+    await act(async () => {
+      resolveFirst('superseded');
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(rows[3]).toHaveAttribute('data-active', 'true');
+
+    await act(async () => {
+      resolveSecond('found');
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(rows[3]).toHaveAttribute('data-active', 'true');
   });
 
   it('degrades gracefully when thread scroll container or IntersectionObserver is unavailable', () => {

@@ -161,6 +161,7 @@ export const zhCN: Record<MessageKey, string> = {
   'rail.notesEmpty': '还没有笔记，在上方添加。',
   'rail.notesAllEmpty': '还没有笔记。',
   'rail.notesPlaceholder': '新建笔记…',
+  'rail.jumpFailed': '无法在当前会话中定位到该消息。',
   'rail.footer': 'Anexo',
 
   'optimizer.button': '优化提示词',
