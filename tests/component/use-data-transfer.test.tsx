@@ -217,4 +217,247 @@ describe('useDataTransfer', () => {
     expect(onError).toHaveBeenCalledWith(expect.stringMatching(/too large/i));
     expect(hugeEvent.target.value).toBe('');
   });
+
+  it('supports merge import mode, null db export, empty file selection, and no-op confirm without pendingImport', async () => {
+    const onError = vi.fn();
+    const onDbReplaced = vi.fn();
+    const onResetData = vi.fn(async () => {});
+
+    const { result } = renderHook(() =>
+      useDataTransfer({ db: null, onError, onDbReplaced, onResetData }),
+    );
+    await waitFor(() => {
+      expect(result.current.backups).toHaveLength(1);
+    });
+
+    // Null db export is a no-op
+    act(() => {
+      result.current.onExport();
+    });
+    expect(mocks.downloadText).not.toHaveBeenCalled();
+
+    // Empty file selection returns early
+    const emptyEvent = makeChangeEvent(undefined);
+    await act(async () => {
+      await result.current.onImport(emptyEvent);
+    });
+    expect(result.current.pendingImport).toBeNull();
+    expect(onError).not.toHaveBeenCalled();
+
+    // Confirming import without pendingImport is a no-op
+    await act(async () => {
+      await result.current.onConfirmImport({ mode: 'replace' });
+    });
+    expect(mocks.dispatchDbCommand).not.toHaveBeenCalled();
+
+    // Import and confirm merge mode
+    const incoming = createDefaultDb(5100);
+    incoming.revision = 12;
+    await act(async () => {
+      await result.current.onImport(
+        makeChangeEvent(makeJsonFile('merge.json', serializeDb(incoming))),
+      );
+    });
+    const mergedDb = createDefaultDb(5200);
+    mocks.dispatchDbCommand.mockResolvedValueOnce(mergedDb);
+    const mergeOptions = {
+      strategy: 'keep-local' as const,
+      mergeSettings: false,
+    };
+    await act(async () => {
+      await result.current.onConfirmImport({ mode: 'merge', options: mergeOptions });
+    });
+    expect(mocks.dispatchDbCommand).toHaveBeenCalledWith({
+      kind: 'db/merge',
+      db: expect.objectContaining({ revision: 12 }),
+      options: mergeOptions,
+    });
+    expect(onDbReplaced).toHaveBeenCalledWith(mergedDb);
+    expect(result.current.pendingImport).toBeNull();
+  });
+
+  it('ignores failed fetchBackups on mount and refreshBackups, and guards unmount race', async () => {
+    mocks.fetchBackups.mockRejectedValueOnce(new Error('Background offline'));
+    const onError = vi.fn();
+    const onDbReplaced = vi.fn();
+    const onResetData = vi.fn(async () => {});
+
+    const { result } = renderHook(() =>
+      useDataTransfer({ db: createDefaultDb(1000), onError, onDbReplaced, onResetData }),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.backups).toEqual([]);
+
+    // Populate backups, then fail refreshBackups — existing list stays intact
+    mocks.fetchBackups.mockResolvedValueOnce([SAMPLE_BACKUP]);
+    await act(async () => {
+      await result.current.refreshBackups();
+    });
+    expect(result.current.backups).toEqual([SAMPLE_BACKUP]);
+
+    mocks.fetchBackups.mockRejectedValueOnce('offline');
+    await act(async () => {
+      await result.current.refreshBackups();
+    });
+    expect(result.current.backups).toEqual([SAMPLE_BACKUP]);
+
+    // Unmount before mount fetch resolves skips state update cleanly
+    let resolvePending!: (list: BackupSummary[]) => void;
+    mocks.fetchBackups.mockImplementationOnce(
+      () =>
+        new Promise<BackupSummary[]>((resolve) => {
+          resolvePending = resolve;
+        }),
+    );
+    const second = renderHook(() =>
+      useDataTransfer({ db: createDefaultDb(1000), onError, onDbReplaced, onResetData }),
+    );
+    second.unmount();
+    await act(async () => {
+      resolvePending([SAMPLE_BACKUP]);
+      await Promise.resolve();
+    });
+  });
+
+  it('reports Error and non-Error failures across import, confirm, restore, delete, clear, reset, and workspace reset', async () => {
+    const db = createDefaultDb(1000);
+    const onError = vi.fn();
+    const onDbReplaced = vi.fn();
+    const onResetData = vi.fn(async () => {});
+    const onResetWorkspace = vi.fn(async () => {});
+
+    // First verify onWorkspaceReset is a no-op when onResetWorkspace is omitted
+    const withoutWorkspace = renderHook(() =>
+      useDataTransfer({ db, onError, onDbReplaced, onResetData }),
+    );
+    await act(async () => {
+      await withoutWorkspace.result.current.onWorkspaceReset();
+    });
+    expect(withoutWorkspace.result.current.confirmWorkspaceReset).toBe(false);
+    withoutWorkspace.unmount();
+
+    const { result } = renderHook(() =>
+      useDataTransfer({ db, onError, onDbReplaced, onResetData, onResetWorkspace }),
+    );
+    await waitFor(() => {
+      expect(result.current.backups).toHaveLength(1);
+    });
+
+    // onImport non-Error throw
+    const badTextFile = {
+      name: 'err.json',
+      size: 10,
+      text: vi.fn(async () => {
+        throw 'disk read failed';
+      }),
+    } as unknown as File;
+    await act(async () => {
+      await result.current.onImport(makeChangeEvent(badTextFile));
+    });
+    expect(onError).toHaveBeenLastCalledWith('disk read failed');
+
+    // onConfirmImport Error and non-Error
+    const incoming = createDefaultDb(2000);
+    await act(async () => {
+      await result.current.onImport(
+        makeChangeEvent(makeJsonFile('valid.json', serializeDb(incoming))),
+      );
+    });
+    mocks.dispatchDbCommand.mockRejectedValueOnce(new Error('Write rejected'));
+    await act(async () => {
+      await result.current.onConfirmImport({ mode: 'replace' });
+    });
+    expect(onError).toHaveBeenLastCalledWith('Write rejected');
+
+    mocks.dispatchDbCommand.mockRejectedValueOnce('storage quota');
+    await act(async () => {
+      await result.current.onConfirmImport({ mode: 'replace' });
+    });
+    expect(onError).toHaveBeenLastCalledWith('storage quota');
+
+    // onRestoreBackup non-Error
+    mocks.restoreDbBackup.mockRejectedValueOnce('restore failed');
+    await act(async () => {
+      await result.current.onRestoreBackup(SAMPLE_BACKUP.key);
+    });
+    expect(onError).toHaveBeenLastCalledWith('restore failed');
+    expect(result.current.restoringKey).toBeNull();
+
+    // onDeleteBackup Error and non-Error (also exercises optional onBackupsChanged omitted)
+    mocks.deleteDbBackup.mockRejectedValueOnce(new Error('Delete error'));
+    await act(async () => {
+      await result.current.onDeleteBackup(SAMPLE_BACKUP.key);
+    });
+    expect(onError).toHaveBeenLastCalledWith('Delete error');
+    expect(result.current.deletingBackupKey).toBeNull();
+
+    mocks.deleteDbBackup.mockRejectedValueOnce('delete string');
+    await act(async () => {
+      await result.current.onDeleteBackup(SAMPLE_BACKUP.key);
+    });
+    expect(onError).toHaveBeenLastCalledWith('delete string');
+
+    // onClearBackups Error and non-Error
+    mocks.clearDbBackups.mockRejectedValueOnce(new Error('Clear error'));
+    await act(async () => {
+      await result.current.onClearBackups();
+    });
+    expect(onError).toHaveBeenLastCalledWith('Clear error');
+    expect(result.current.clearingBackups).toBe(false);
+
+    mocks.clearDbBackups.mockRejectedValueOnce('clear string');
+    await act(async () => {
+      await result.current.onClearBackups();
+    });
+    expect(onError).toHaveBeenLastCalledWith('clear string');
+
+    // onReset Error and non-Error
+    await act(async () => {
+      await result.current.onReset();
+    });
+    expect(result.current.confirmReset).toBe(true);
+    onResetData.mockRejectedValueOnce(new Error('Reset failed'));
+    await act(async () => {
+      await result.current.onReset();
+    });
+    expect(onError).toHaveBeenLastCalledWith('Reset failed');
+
+    onResetData.mockRejectedValueOnce('reset string');
+    await act(async () => {
+      await result.current.onReset();
+    });
+    expect(onError).toHaveBeenLastCalledWith('reset string');
+
+    // onWorkspaceReset two-step success + Error and non-Error
+    await act(async () => {
+      await result.current.onWorkspaceReset();
+    });
+    expect(result.current.confirmWorkspaceReset).toBe(true);
+    expect(result.current.confirmReset).toBe(false);
+    expect(onResetWorkspace).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.onWorkspaceReset();
+    });
+    expect(onResetWorkspace).toHaveBeenCalledTimes(1);
+    expect(result.current.confirmWorkspaceReset).toBe(false);
+
+    await act(async () => {
+      await result.current.onWorkspaceReset();
+    });
+    onResetWorkspace.mockRejectedValueOnce(new Error('Workspace reset failed'));
+    await act(async () => {
+      await result.current.onWorkspaceReset();
+    });
+    expect(onError).toHaveBeenLastCalledWith('Workspace reset failed');
+
+    onResetWorkspace.mockRejectedValueOnce('workspace string');
+    await act(async () => {
+      await result.current.onWorkspaceReset();
+    });
+    expect(onError).toHaveBeenLastCalledWith('workspace string');
+  });
 });

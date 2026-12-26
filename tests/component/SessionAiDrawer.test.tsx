@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   dispatch: vi.fn(),
   getConversation: vi.fn<(id: string) => Promise<ConversationDetail | null>>(async () => null),
   startAiRequest: vi.fn((..._args: unknown[]) => ({ cancel: vi.fn() })),
+  sendMessage: vi.fn(async () => ({ ok: true })),
   storageLocalGet: vi.fn(async () => ({})),
   storageLocalSet: vi.fn(async () => {}),
   storageLocalRemove: vi.fn(async () => {}),
@@ -34,7 +35,7 @@ vi.mock('wxt/browser', () => ({
   browser: {
     runtime: {
       id: 'test-extension',
-      sendMessage: vi.fn(),
+      sendMessage: mocks.sendMessage,
       getURL: vi.fn(() => 'chrome-extension://test-extension/'),
       onMessage: { addListener: vi.fn(), removeListener: vi.fn() },
       connect: vi.fn(),
@@ -115,6 +116,7 @@ beforeEach(() => {
   mocks.getConversation.mockResolvedValue(null);
   mocks.startAiRequest.mockReset();
   mocks.startAiRequest.mockReturnValue({ cancel: vi.fn() });
+  mocks.sendMessage.mockClear();
   mocks.storageLocalGet.mockClear();
   mocks.storageLocalSet.mockClear();
   mocks.storageLocalRemove.mockClear();
@@ -838,5 +840,205 @@ describe('SessionAiDrawer AI-disable and clearHistory cleanup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear AI history' }));
     expect(useSessionAiStore.getState().messages).toEqual([]);
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+});
+
+describe('SessionAiDrawer interactive flows, keyboard, stream lifecycle, and errors', () => {
+  it('opens AI settings when disabled', async () => {
+    const disabledDb = makeDb();
+    disabledDb.settings.ai.enabled = false;
+    useDbStore.setState({ db: disabledDb, hydrated: true, error: null });
+
+    renderDrawer();
+    const settingsBtn = screen.getByRole('button', { name: 'Open AI settings' });
+    fireEvent.click(settingsBtn);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mocks.sendMessage).toHaveBeenCalledWith({ type: 'ui:openOptions' });
+  });
+
+  it('sends starter prompt on click, handles Enter vs Shift+Enter vs IME composition, and appends streamed output', async () => {
+    let callbacks: {
+      onDelta?: (delta: string) => void;
+      onDone?: (full: string) => void;
+      onError?: (code: string, message: string) => void;
+    } | null = null;
+    mocks.startAiRequest.mockImplementation((_req: unknown, cbs: unknown) => {
+      callbacks = cbs as typeof callbacks;
+      return { cancel: vi.fn() };
+    });
+
+    const { container } = renderDrawer();
+
+    // Starter click sends prompt and starts stream
+    const starterBtn = container.querySelector<HTMLButtonElement>('.ax-board-ai__starter')!;
+    fireEvent.click(starterBtn);
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(1);
+    expect(useSessionAiStore.getState().messages).toHaveLength(1);
+
+    // Stream finishes with actions-only output -> uses planReady fallback label
+    await act(async () => {
+      callbacks?.onDone?.(
+        '<session_actions>{"actions":[{"type":"create_folder","name":"Auto"}]}</session_actions>',
+      );
+      await Promise.resolve();
+    });
+    expect(useSessionAiStore.getState().messages).toHaveLength(2);
+    expect(screen.getByText('Proposed plan (1)')).toBeInTheDocument();
+
+    // Shift+Enter and IME composing Enter do not submit; plain Enter submits
+    const textarea = screen.getByRole('textbox');
+    fireEvent.change(textarea, { target: { value: 'Summarize these chats' } });
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true });
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(1);
+
+    const imeEvent = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(imeEvent, 'isComposing', { value: true });
+    fireEvent(textarea, imeEvent);
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(2);
+    expect(textarea).toHaveValue('');
+
+    // Empty onDone does not append an empty assistant turn
+    await act(async () => {
+      callbacks?.onDone?.('   ');
+      await Promise.resolve();
+    });
+    expect(useSessionAiStore.getState().messages).toHaveLength(3);
+  });
+
+  it('stops an active stream saving partial output and retries after a stream error', async () => {
+    const cancelSpy = vi.fn();
+    let callbacks: {
+      onDelta?: (delta: string) => void;
+      onDone?: (full: string) => void;
+      onError?: (code: string, message: string) => void;
+    } | null = null;
+    mocks.startAiRequest.mockImplementation((_req: unknown, cbs: unknown) => {
+      callbacks = cbs as typeof callbacks;
+      return { cancel: cancelSpy };
+    });
+
+    renderDrawer();
+
+    const textarea = screen.getByRole('textbox');
+    fireEvent.change(textarea, { target: { value: 'Draft plan' } });
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+
+    await act(async () => {
+      callbacks?.onDelta?.('Partial draft response');
+    });
+
+    // Click Stop -> cancels stream and commits partial response
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Partial draft response')).toBeInTheDocument();
+
+    // Trigger another turn that errors, then click Retry
+    fireEvent.change(textarea, { target: { value: 'Retry me' } });
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      callbacks?.onError?.('upstream_error', 'Provider timeout');
+    });
+    expect(screen.getByText('Provider timeout')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(3);
+  });
+
+  it('requires two-step delete confirmation, resets confirmation on checkbox toggle, and surfaces apply errors', async () => {
+    const onDelete = vi.fn(async () => {});
+    const onPatch = vi.fn(async () => {
+      throw new Error('Rename rejected');
+    });
+
+    useSessionAiStore.setState({
+      messages: [
+        {
+          id: 'turn-del',
+          role: 'assistant',
+          content: 'Delete plan',
+          actions: [{ type: 'delete_conversations', conversationIds: ['c1'] }],
+        },
+        {
+          id: 'turn-err',
+          role: 'assistant',
+          content: 'Rename plan',
+          actions: [{ type: 'rename_conversation', conversationId: 'c1', title: 'New Name' }],
+        },
+      ],
+      checkedByTurn: {
+        'turn-del': { 0: true },
+        'turn-err': { 0: true },
+      },
+    });
+
+    renderDrawer({ onDeleteConversation: onDelete, onPatchConversation: onPatch });
+
+    // First Apply on delete action enters confirm_delete state
+    const applyButtons = screen.getAllByRole('button', { name: 'Apply selected (1)' });
+    fireEvent.click(applyButtons[0]!);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Confirm permanent delete' })).toBeInTheDocument();
+
+    // Toggling checkbox resets confirmDeleteTurn; re-checking and clicking twice executes delete
+    const checkboxes = screen.getAllByRole('checkbox');
+    fireEvent.click(checkboxes[0]!);
+    expect(screen.queryByRole('button', { name: 'Confirm permanent delete' })).toBeNull();
+    fireEvent.click(checkboxes[0]!);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Apply selected (1)' })[0]!);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm permanent delete' }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onDelete).toHaveBeenCalledWith('c1');
+
+    // Applying a turn whose remote patch fails stores and renders appliedError
+    fireEvent.click(screen.getAllByRole('button', { name: 'Apply selected (1)' })[1]!);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onPatch).toHaveBeenCalledWith('c1', { title: 'New Name' });
+    expect(screen.getByText('1 ChatGPT update(s) failed.')).toBeInTheDocument();
+
+    // Local dispatch error hits the status === 'error' branch
+    act(() => {
+      useSessionAiStore.setState({
+        messages: [
+          {
+            id: 'turn-local-err',
+            role: 'assistant',
+            content: 'Create folder plan',
+            actions: [{ type: 'create_folder', name: 'Broken' }],
+          },
+        ],
+      });
+    });
+    mocks.dispatch.mockRejectedValueOnce(new Error('DB write failed'));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply selected (1)' }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('DB write failed')).toBeInTheDocument();
   });
 });
