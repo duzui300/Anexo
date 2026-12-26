@@ -171,6 +171,29 @@ describe('MinimapPanel grouped tool steps', () => {
 
     expect(useUiStore.getState().noteTarget?.anchorText).toBe('Summary\nUse foo() and see docs.');
   });
+
+  it('bounds very large malformed messages quickly when adding a note from a minimap row', () => {
+    const hugeMalformed = `## **Long Report**\n${'item '.repeat(500)}${'[a'.repeat(25_000)}`;
+    mocks.messages = [
+      {
+        id: 'md-huge',
+        role: 'assistant',
+        text: hugeMalformed,
+        createTime: 1,
+      },
+    ];
+    useUiStore.setState({ noteTarget: null });
+
+    const start = performance.now();
+    render(<MinimapPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
+    const elapsedMs = performance.now() - start;
+
+    const anchorText = useUiStore.getState().noteTarget?.anchorText ?? '';
+    expect(elapsedMs).toBeLessThan(250);
+    expect(anchorText).toMatch(/^Long Report\nitem /);
+    expect(anchorText.length).toBe(2_000);
+  });
 });
 
 interface MockObserverRecord {

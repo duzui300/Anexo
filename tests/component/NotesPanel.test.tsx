@@ -291,4 +291,38 @@ describe('NotesPanel', () => {
       });
     });
   });
+
+  it('bounds very large malformed messages quickly when computing default anchorText', async () => {
+    const hugeMalformed = `## **Heading**\n${'word '.repeat(500)}${'!['.repeat(25_000)}`;
+    mocks.messages = [
+      { id: 'm1', role: 'user', text: 'Summarize', createTime: null },
+      { id: 'm2', role: 'assistant', text: hugeMalformed, createTime: null },
+    ];
+
+    const start = performance.now();
+    render(<NotesPanel />);
+    const elapsedMs = performance.now() - start;
+
+    expect(elapsedMs).toBeLessThan(250);
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'New note…' }), {
+      target: { value: 'Bounded anchor note' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
+
+    await waitFor(() => {
+      expect(mocks.dispatchAndCommit).toHaveBeenCalledWith({
+        kind: 'note/add',
+        note: expect.objectContaining({
+          text: 'Bounded anchor note',
+        }),
+      });
+    });
+
+    const call = mocks.dispatchAndCommit.mock.calls[0]?.[0] as {
+      note: { anchorText: string | null };
+    };
+    expect(call.note.anchorText).toMatch(/^Heading\nword /);
+    expect(call.note.anchorText?.length).toBe(2_000);
+  });
 });

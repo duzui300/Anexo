@@ -56,39 +56,187 @@ interface DomHaystack {
   map: CharPosition[];
 }
 
+interface BracketFrame {
+  isImage: boolean;
+  tokenIndex: number;
+  hasContent: boolean;
+}
+
+/**
+ * Linear-time scanner that unwraps `![alt](url)` and `[label](url)` without
+ * regex backtracking. Preserves literal text for unmatched brackets or missing
+ * closing parentheses, and handles nested brackets/images cleanly.
+ */
+function unwrapMarkdownLinksAndImages(text: string): string {
+  const len = text.length;
+  const out: string[] = [];
+  const stack: BracketFrame[] = [];
+  let i = 0;
+
+  while (i < len) {
+    const plainStart = i;
+    while (i < len) {
+      const ch = text[i];
+      if (ch === '[' || ch === ']' || (ch === '!' && text[i + 1] === '[')) {
+        break;
+      }
+      i += 1;
+    }
+    if (i > plainStart) {
+      out.push(text.slice(plainStart, i));
+      if (stack.length > 0) {
+        stack[stack.length - 1]!.hasContent = true;
+      }
+    }
+    if (i >= len) break;
+
+    if (text[i] === '!' && text[i + 1] === '[') {
+      stack.push({ isImage: true, tokenIndex: out.length, hasContent: false });
+      out.push('![');
+      i += 2;
+      continue;
+    }
+
+    if (text[i] === '[') {
+      stack.push({ isImage: false, tokenIndex: out.length, hasContent: false });
+      out.push('[');
+      i += 1;
+      continue;
+    }
+
+    // text[i] === ']'
+    if (stack.length === 0) {
+      out.push(']');
+      i += 1;
+      continue;
+    }
+
+    const frame = stack.pop()!;
+    if (text[i + 1] === '(' && (frame.isImage || frame.hasContent)) {
+      const closeParen = text.indexOf(')', i + 2);
+      if (closeParen === -1) {
+        // No closing ')' remains anywhere in the input; emit the rest verbatim.
+        out.push(text.slice(i));
+        break;
+      }
+      out[frame.tokenIndex] = '';
+      if (stack.length > 0 && frame.hasContent) {
+        stack[stack.length - 1]!.hasContent = true;
+      }
+      i = closeParen + 1;
+      continue;
+    }
+
+    out.push(']');
+    if (stack.length > 0) {
+      stack[stack.length - 1]!.hasContent = true;
+    }
+    i += 1;
+  }
+
+  return out.join('');
+}
+
+/**
+ * Linear-time scanner that unwraps inline code spans (`` `code` ``, ```` ``code`` ````)
+ * without backtracking on repeated backticks.
+ */
+function unwrapInlineCodeSpans(text: string): string {
+  const len = text.length;
+  const out: string[] = [];
+  let i = 0;
+
+  while (i < len) {
+    const openStart = text.indexOf('`', i);
+    if (openStart === -1) {
+      out.push(text.slice(i));
+      break;
+    }
+    if (openStart > i) {
+      out.push(text.slice(i, openStart));
+    }
+
+    let openEnd = openStart;
+    while (openEnd < len && text[openEnd] === '`') {
+      openEnd += 1;
+    }
+    if (openEnd >= len) {
+      out.push(text.slice(openStart));
+      break;
+    }
+
+    const closeStart = text.indexOf('`', openEnd);
+    if (closeStart === -1) {
+      out.push(text.slice(openStart));
+      break;
+    }
+
+    let closeEnd = closeStart;
+    while (closeEnd < len && text[closeEnd] === '`') {
+      closeEnd += 1;
+    }
+
+    out.push(text.slice(openEnd, closeStart));
+    i = closeEnd;
+  }
+
+  return out.join('');
+}
+
+/** Trim trailing spaces and tabs on every line in linear time. */
+function trimTrailingLineSpaces(text: string): string {
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    let end = line.length;
+    while (end > 0) {
+      const code = line.charCodeAt(end - 1);
+      if (code === 32 || code === 9) {
+        end -= 1;
+      } else {
+        break;
+      }
+    }
+    if (end !== line.length) {
+      lines[i] = line.slice(0, end);
+    }
+  }
+  return lines.join('\n');
+}
+
 /**
  * Strip common inline and block Markdown markers into plain text without
  * injecting synthetic spaces between inline tokens or punctuation.
  * Preserves newline boundaries so paragraph-level fallback remains possible.
  */
 export function stripMarkdownToPlainText(text: string): string {
-  return (
-    text
-      .replace(/\r\n?/g, '\n')
-      // Remove fenced code block opener/closer lines (```lang / ```).
-      .replace(/^[ \t]*```[^\n]*$/gm, '')
-      .replace(/```[^\n]*/g, '')
-      // Convert <br> / <br/> to line breaks before unwrapping Markdown.
-      .replace(/<br\s*\/?>/gi, '\n')
-      // Unwrap images before links so ![alt](url) becomes alt.
-      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-      // Strip heading prefixes and blockquote markers at line start.
-      .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
-      .replace(/^[ \t]*>[ \t]?/gm, '')
-      // Unwrap inline code spans without adding spaces.
-      .replace(/`+([^`]+)`+/g, '$1')
-      // Unwrap strikethrough and bold/italic markers without mangling snake_case.
-      .replace(/~~([\s\S]+?)~~/g, '$1')
-      .replace(/\*\*([\s\S]+?)\*\*/g, '$1')
-      .replace(/(^|[^\w])__([^_\n]+?)__(?=[^\w]|$)/g, '$1$2')
-      .replace(/(^|[^\w*])\*([^*\n]+?)\*(?=[^\w*]|$)/g, '$1$2')
-      .replace(/(^|[^\w_])_([^_\n]+?)_(?=[^\w_]|$)/g, '$1$2')
-      // Trim trailing spaces per line and collapse excessive blank lines.
-      .replace(/[ \t]+\n/g, '\n')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim()
-  );
+  let result = text
+    .replace(/\r\n?/g, '\n')
+    // Remove fenced code block opener/closer lines (```lang / ```).
+    .replace(/^[ \t]*```[^\n]*$/gm, '')
+    .replace(/```[^\n]*/g, '')
+    // Convert <br> / <br/> to line breaks before unwrapping Markdown.
+    .replace(/<br\s*\/?>/gi, '\n');
+
+  // Unwrap images and links in a single linear-time pass.
+  result = unwrapMarkdownLinksAndImages(result)
+    // Strip heading prefixes and blockquote markers at line start.
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
+    .replace(/^[ \t]*>[ \t]?/gm, '');
+
+  // Unwrap inline code spans in linear time without adding spaces.
+  result = unwrapInlineCodeSpans(result)
+    // Unwrap strikethrough and bold/italic markers without mangling snake_case.
+    .replace(/~~([\s\S]+?)~~/g, '$1')
+    .replace(/\*\*([\s\S]+?)\*\*/g, '$1')
+    .replace(/(^|[^\w])__([^_\n]+?)__(?=[^\w]|$)/g, '$1$2')
+    .replace(/(^|[^\w*])\*([^*\n]+?)\*(?=[^\w*]|$)/g, '$1$2')
+    .replace(/(^|[^\w_])_([^_\n]+?)_(?=[^\w_]|$)/g, '$1$2');
+
+  // Trim trailing spaces per line and collapse excessive blank lines.
+  return trimTrailingLineSpaces(result)
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 /** Collapse whitespace to single spaces, trim, and lowercase for matching. */

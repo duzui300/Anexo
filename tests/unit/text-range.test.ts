@@ -37,6 +37,90 @@ describe('stripMarkdownToPlainText', () => {
       'Keep my_snake_case_var intact.',
     );
   });
+
+  it('handles empty alt images, empty link labels, nested brackets, and unmatched delimiters cleanly', () => {
+    expect(stripMarkdownToPlainText('Before ![](https://example.com/a.png) after')).toBe(
+      'Before  after',
+    );
+    expect(stripMarkdownToPlainText('Empty link [](https://example.com) stays literal')).toBe(
+      'Empty link [](https://example.com) stays literal',
+    );
+    expect(
+      stripMarkdownToPlainText(
+        'Badge [![build status](https://example.com/b.svg)](https://ci.dev)',
+      ),
+    ).toBe('Badge build status');
+    expect(
+      stripMarkdownToPlainText('Nested [label [with] brackets](https://example.com/docs).'),
+    ).toBe('Nested label [with] brackets.');
+    expect(stripMarkdownToPlainText('Unmatched [outer [inner](https://example.com)')).toBe(
+      'Unmatched [outer inner',
+    );
+    expect(stripMarkdownToPlainText('Unclosed ![alt](https://example.com/no-paren')).toBe(
+      'Unclosed ![alt](https://example.com/no-paren',
+    );
+    expect(stripMarkdownToPlainText('Unclosed [label without bracket')).toBe(
+      'Unclosed [label without bracket',
+    );
+    expect(stripMarkdownToPlainText('Stray ] bracket and !bang stay intact')).toBe(
+      'Stray ] bracket and !bang stay intact',
+    );
+    expect(stripMarkdownToPlainText('Multi ``inline_code`` and `unclosed')).toBe(
+      'Multi inline_code and `unclosed',
+    );
+    expect(stripMarkdownToPlainText('Line one   \t  \nLine two\t \n\n\n\nLine three  ')).toBe(
+      'Line one\nLine two\n\nLine three',
+    );
+  });
+
+  it('completes in linear time on 50 KB pathological ReDoS inputs', () => {
+    const cases: Array<{ name: string; input: string; expected: string }> = [
+      {
+        name: 'repeated ![',
+        input: '!['.repeat(25_000),
+        expected: '!['.repeat(25_000),
+      },
+      {
+        name: 'repeated [a',
+        input: '[a'.repeat(25_000),
+        expected: '[a'.repeat(25_000),
+      },
+      {
+        name: 'repeated [a]( without closing paren',
+        input: '[a]('.repeat(12_500),
+        expected: '[a]('.repeat(12_500),
+      },
+      {
+        name: 'repeated backticks',
+        input: '`'.repeat(50_000),
+        expected: '',
+      },
+      {
+        name: 'repeated inline backticks across lines',
+        input: '``a\n'.repeat(12_500),
+        expected: 'a\n'.repeat(12_500).trim(),
+      },
+      {
+        name: 'repeated unclosed double backticks',
+        input: `${'`` '.repeat(16_000)}tail`,
+        expected: `${' '.repeat(8_000)}tail`.trim(),
+      },
+      {
+        name: 'repeated trailing spaces',
+        input: `prefix${' '.repeat(50_000)}`,
+        expected: 'prefix',
+      },
+    ];
+
+    for (const testCase of cases) {
+      const start = performance.now();
+      const output = stripMarkdownToPlainText(testCase.input);
+      const elapsedMs = performance.now() - start;
+
+      expect(output, testCase.name).toBe(testCase.expected);
+      expect(elapsedMs, `${testCase.name} took ${elapsedMs.toFixed(1)}ms`).toBeLessThan(200);
+    }
+  });
 });
 
 describe('findTextRange', () => {
