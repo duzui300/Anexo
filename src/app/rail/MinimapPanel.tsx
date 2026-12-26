@@ -229,9 +229,10 @@ export function MinimapPanel() {
       messageId: message.id || null,
       messageIndex: index,
       role: roleOf(message),
-      anchorText: stripMarkdownToPlainText(message.text.slice(0, MAX_ANCHOR_RAW_LENGTH)).slice(
+      anchorText: null,
+      previewText: stripMarkdownToPlainText(message.text.slice(0, MAX_ANCHOR_RAW_LENGTH)).slice(
         0,
-        2_000,
+        300,
       ),
     });
     void updateSettings({ ui: { railTab: 'notes', railOpen: true } }).catch(() => {});

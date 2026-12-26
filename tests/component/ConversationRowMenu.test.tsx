@@ -59,8 +59,12 @@ function renderMenu(overrides: Partial<ConversationRowMenuProps> = {}) {
     anchor,
     exportEnabled: true,
     exporting: false,
+    notesEnabled: true,
     onClose: vi.fn(),
     onMove: vi.fn(),
+    onOpenInNewTab: vi.fn(),
+    onAddNote: vi.fn(),
+    onOpenDetails: vi.fn(),
     onToggleStar: vi.fn(),
     onRename: vi.fn(),
     onExport: vi.fn(),
@@ -120,6 +124,29 @@ describe('ConversationRowMenu', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
     expect(props.onArchive).toHaveBeenCalledTimes(1);
+  });
+
+  it('invokes open in new tab, add note, and details callbacks and hides add note when disabled', () => {
+    const { props, unmount } = renderMenu({ notesEnabled: true });
+
+    fireEvent.click(screen.getByRole('button', { name: t('sidebar.openInNewTab') }));
+    expect(props.onOpenInNewTab).toHaveBeenCalledTimes(1);
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: t('sidebar.addNote') }));
+    expect(props.onAddNote).toHaveBeenCalledTimes(1);
+    expect(props.onClose).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole('button', { name: t('sidebar.details') }));
+    expect(props.onOpenDetails).toHaveBeenCalledTimes(1);
+    expect(props.onClose).toHaveBeenCalledTimes(3);
+
+    unmount();
+
+    renderMenu({ notesEnabled: false });
+    expect(screen.queryByRole('button', { name: t('sidebar.addNote') })).toBeNull();
+    expect(screen.getByRole('button', { name: t('sidebar.openInNewTab') })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: t('sidebar.details') })).toBeInTheDocument();
   });
 
   it('copies the conversation link and resets the copied label after timeout', async () => {
@@ -197,8 +224,12 @@ describe('ConversationRowMenu', () => {
         anchor={anchor}
         exportEnabled={false}
         exporting={false}
+        notesEnabled={false}
         onClose={onClose}
         onMove={vi.fn()}
+        onOpenInNewTab={vi.fn()}
+        onAddNote={vi.fn()}
+        onOpenDetails={vi.fn()}
         onToggleStar={vi.fn()}
         onRename={vi.fn()}
         onExport={vi.fn()}

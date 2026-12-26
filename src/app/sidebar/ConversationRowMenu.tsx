@@ -22,8 +22,12 @@ export interface ConversationRowMenuProps {
   anchor: HTMLElement | null;
   exportEnabled: boolean;
   exporting: boolean;
+  notesEnabled: boolean;
   onClose: () => void;
   onMove: (folderId: string | null) => Promise<void> | void;
+  onOpenInNewTab: () => void;
+  onAddNote: () => void;
+  onOpenDetails: () => void;
   onToggleStar: () => void;
   onRename: () => void;
   onExport: (format: ConversationExportFormat) => Promise<void> | void;
@@ -38,8 +42,12 @@ export function ConversationRowMenu({
   anchor,
   exportEnabled,
   exporting,
+  notesEnabled,
   onClose,
   onMove,
+  onOpenInNewTab,
+  onAddNote,
+  onOpenDetails,
   onToggleStar,
   onRename,
   onExport,
@@ -191,6 +199,35 @@ export function ConversationRowMenu({
 
       <div className="ax-divider" />
 
+      <button
+        type="button"
+        onClick={() => {
+          onOpenInNewTab();
+          onClose();
+        }}
+      >
+        {t('sidebar.openInNewTab')}
+      </button>
+      {notesEnabled ? (
+        <button
+          type="button"
+          onClick={() => {
+            onAddNote();
+            onClose();
+          }}
+        >
+          {t('sidebar.addNote')}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        onClick={() => {
+          onOpenDetails();
+          onClose();
+        }}
+      >
+        {t('sidebar.details')}
+      </button>
       <button
         type="button"
         onClick={() => {

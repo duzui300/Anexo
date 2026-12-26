@@ -3,6 +3,7 @@ import { useUiStore } from '@/stores/ui-store';
 import { TurnTimestamps } from '../turn-timestamps';
 import { CommandPalette, CommandPaletteShortcut } from './CommandPalette';
 import { ComposerTools } from './ComposerTools';
+import { ConversationDetailsDialog } from './ConversationDetailsDialog';
 import { OptimizerDialog } from './OptimizerDialog';
 import { PromptPalette } from './PromptPalette';
 import { PromptVariableDialog } from './PromptVariableDialog';
@@ -27,6 +28,7 @@ export function OverlayApp() {
       <OptimizerDialog />
       <PromptPalette />
       {paletteOpen ? <CommandPalette /> : null}
+      <ConversationDetailsDialog />
       <PromptVariableDialog />
     </>
   );

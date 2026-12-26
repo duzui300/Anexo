@@ -162,7 +162,7 @@ describe('MinimapPanel grouped tool steps', () => {
     expect(screen.getByText(/Here is the tier comparison/i)).toBeInTheDocument();
   });
 
-  it('strips Markdown markers when adding a note from a minimap row', () => {
+  it('strips Markdown markers into previewText and keeps anchorText null when adding a note from a minimap row', () => {
     mocks.messages = [
       {
         id: 'md-1',
@@ -176,10 +176,11 @@ describe('MinimapPanel grouped tool steps', () => {
     render(<MinimapPanel />);
     fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
 
-    expect(useUiStore.getState().noteTarget?.anchorText).toBe('Summary\nUse foo() and see docs.');
+    expect(useUiStore.getState().noteTarget?.anchorText).toBeNull();
+    expect(useUiStore.getState().noteTarget?.previewText).toBe('Summary\nUse foo() and see docs.');
   });
 
-  it('bounds very large malformed messages quickly when adding a note from a minimap row', () => {
+  it('bounds very large malformed messages quickly into previewText when adding a note from a minimap row', () => {
     const hugeMalformed = `## **Long Report**\n${'item '.repeat(500)}${'[a'.repeat(25_000)}`;
     mocks.messages = [
       {
@@ -196,10 +197,11 @@ describe('MinimapPanel grouped tool steps', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
     const elapsedMs = performance.now() - start;
 
-    const anchorText = useUiStore.getState().noteTarget?.anchorText ?? '';
+    const noteTarget = useUiStore.getState().noteTarget;
     expect(elapsedMs).toBeLessThan(250);
-    expect(anchorText).toMatch(/^Long Report\nitem /);
-    expect(anchorText.length).toBe(2_000);
+    expect(noteTarget?.anchorText).toBeNull();
+    expect(noteTarget?.previewText).toMatch(/^Long Report\nitem /);
+    expect(noteTarget?.previewText?.length).toBe(300);
   });
 });
 

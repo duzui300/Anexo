@@ -193,11 +193,22 @@ export function SessionBoardCard({
         aria-disabled={conversationHref === undefined ? true : undefined}
         title={conversation.title}
         onClick={(event) => {
-          event.preventDefault();
           if (selecting) {
+            event.preventDefault();
             onToggleSelected(!selected);
             return;
           }
+          if (
+            event.defaultPrevented ||
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+          ) {
+            return;
+          }
+          event.preventDefault();
           onOpen();
         }}
       >

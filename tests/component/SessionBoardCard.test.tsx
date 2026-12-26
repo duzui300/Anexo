@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BOARD_DRAG_MIME,
@@ -204,5 +204,41 @@ describe('SessionBoardCard interactions and badges', () => {
     const titleEl = screen.getByText('Crafted chat');
     expect(titleEl).not.toHaveAttribute('href');
     expect(titleEl).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('preserves native navigation without preventDefault on modifier and middle clicks, while Select mode still prevents default', () => {
+    const props = makeProps({ selecting: false, selected: false });
+    const { rerender } = render(<SessionBoardCard {...props} />);
+    const link = screen.getByRole('link', { name: 'Architecture notes' });
+
+    const modifierCases: Array<MouseEventInit> = [
+      { button: 0, metaKey: true },
+      { button: 0, ctrlKey: true },
+      { button: 0, shiftKey: true },
+      { button: 0, altKey: true },
+      { button: 1 },
+    ];
+
+    for (const init of modifierCases) {
+      const event = createEvent.click(link, init);
+      fireEvent(link, event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(props.onOpen).not.toHaveBeenCalled();
+
+    const plainEvent = createEvent.click(link, { button: 0 });
+    fireEvent(link, plainEvent);
+    expect(plainEvent.defaultPrevented).toBe(true);
+    expect(props.onOpen).toHaveBeenCalledTimes(1);
+
+    const selectingProps = makeProps({ selecting: true, selected: false });
+    rerender(<SessionBoardCard {...selectingProps} />);
+    const selectingLink = screen.getByRole('link', { name: 'Architecture notes' });
+
+    const metaInSelect = createEvent.click(selectingLink, { button: 0, metaKey: true });
+    fireEvent(selectingLink, metaInSelect);
+    expect(metaInSelect.defaultPrevented).toBe(true);
+    expect(selectingProps.onToggleSelected).toHaveBeenCalledWith(true);
+    expect(selectingProps.onOpen).not.toHaveBeenCalled();
   });
 });

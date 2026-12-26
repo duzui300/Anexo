@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { MessageRole, Prompt } from '@/data/schema';
+import type { ConversationSummary } from '@/types/chatgpt';
 
 export type CommandCenterSection = 'general' | 'library' | 'about';
 
@@ -10,6 +11,10 @@ export interface NoteTarget {
   messageIndex: number;
   role: MessageRole;
   anchorText: string | null;
+  previewText?: string | null;
+  anchorOccurrence?: number;
+  anchorPrefix?: string;
+  anchorSuffix?: string;
 }
 
 export interface PromptDraft {
@@ -36,6 +41,7 @@ interface UiState {
   paletteOpen: boolean;
   organizerRequest: { folderId: string; nonce: number } | null;
   noteTarget: NoteTarget | null;
+  detailsConversation: ConversationSummary | null;
   promptDraft: PromptDraft | null;
   pendingPrompt: Prompt | null;
   jumpFeedback: JumpFeedback | null;
@@ -52,6 +58,8 @@ interface UiState {
   requestOrganizer: (folderId?: string) => void;
   openNoteTarget: (target: NoteTarget) => void;
   closeNoteTarget: () => void;
+  openConversationDetails: (conversation: ConversationSummary) => void;
+  closeConversationDetails: () => void;
   openPromptDraft: (draft: PromptDraft) => void;
   closePromptDraft: () => void;
   openPromptVariables: (prompt: Prompt) => void;
@@ -73,6 +81,7 @@ export const useUiStore = create<UiState>((set) => ({
   paletteOpen: false,
   organizerRequest: null,
   noteTarget: null,
+  detailsConversation: null,
   promptDraft: null,
   pendingPrompt: null,
   jumpFeedback: null,
@@ -91,6 +100,8 @@ export const useUiStore = create<UiState>((set) => ({
     set({ organizerRequest: { folderId, nonce: (organizerRequestNonce += 1) } }),
   openNoteTarget: (target) => set({ noteTarget: target }),
   closeNoteTarget: () => set({ noteTarget: null }),
+  openConversationDetails: (conversation) => set({ detailsConversation: conversation }),
+  closeConversationDetails: () => set({ detailsConversation: null }),
   openPromptDraft: (draft) =>
     set({
       promptDraft: draft,
