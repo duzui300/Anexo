@@ -186,4 +186,23 @@ describe('SessionBoardCard interactions and badges', () => {
     expect(screen.getByTitle('Notes')).toHaveTextContent('3');
     expect(screen.getByTitle('Bookmarks')).toHaveTextContent('2');
   });
+
+  it('encodes valid conversation IDs in href and omits href for unsafe IDs', () => {
+    const validProps = makeProps({
+      conversation: makeConversation({ id: 'local-chatgpt:abc-1', title: 'Valid chat' }),
+    });
+    const { rerender } = render(<SessionBoardCard {...validProps} />);
+    expect(screen.getByRole('link', { name: 'Valid chat' })).toHaveAttribute(
+      'href',
+      '/c/local-chatgpt%3Aabc-1',
+    );
+
+    const unsafeProps = makeProps({
+      conversation: makeConversation({ id: '../auth/logout', title: 'Crafted chat' }),
+    });
+    rerender(<SessionBoardCard {...unsafeProps} />);
+    const titleEl = screen.getByText('Crafted chat');
+    expect(titleEl).not.toHaveAttribute('href');
+    expect(titleEl).toHaveAttribute('aria-disabled', 'true');
+  });
 });

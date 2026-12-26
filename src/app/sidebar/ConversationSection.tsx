@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { CheckSquare, MoreHorizontal, Plus, Square, Star } from 'lucide-react';
+import { buildConversationPath } from '@/chatgpt/origin';
 import { getConversationId } from '@/chatgpt/selectors';
 import type { Folder } from '@/data/schema';
 import { folderColor } from '@/domain/folder-colors';
@@ -26,6 +27,14 @@ export const TIME_KEYS: Record<TimeBucket, MessageKey> = {
   previousMonth: 'time.previousMonth',
   older: 'time.older',
 };
+
+function safeConversationHref(conversationId: string): string | undefined {
+  try {
+    return buildConversationPath(conversationId);
+  } catch {
+    return undefined;
+  }
+}
 
 interface ConversationSectionProps {
   items: ConversationSummary[];
@@ -235,6 +244,7 @@ export function ConversationSection({
               : null;
             const open = menu?.conversationId === conversation.id;
             const renaming = renamingId === conversation.id;
+            const href = safeConversationHref(conversation.id);
 
             return (
               <div key={conversation.id} className="ax-conv-item">
@@ -251,7 +261,11 @@ export function ConversationSection({
                       />
                     </label>
                   ) : null}
-                  <a className="ax-conv-row__link" href={`/c/${conversation.id}`}>
+                  <a
+                    className="ax-conv-row__link"
+                    href={href}
+                    aria-disabled={href === undefined ? true : undefined}
+                  >
                     {assigned ? (
                       <span
                         className="ax-folder-dot ax-folder-dot--small"

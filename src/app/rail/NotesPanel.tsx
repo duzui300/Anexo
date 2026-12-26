@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
+import { buildConversationPath } from '@/chatgpt/origin';
 import { stripMarkdownToPlainText } from '@/chatgpt/text-range';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { useConversationDetail } from '@/features/conversations/hooks';
@@ -152,6 +153,14 @@ export function NotesPanel() {
       });
       return;
     }
+    let targetPath: string;
+    try {
+      targetPath = buildConversationPath(note.conversationId);
+    } catch (pathError) {
+      setError(pathError instanceof Error ? pathError.message : String(pathError));
+      return;
+    }
+    setError(null);
     try {
       await setPendingJump({
         conversationId: note.conversationId,
@@ -163,7 +172,7 @@ export function NotesPanel() {
     } catch {
       // Handoff failure should not prevent opening the target conversation.
     }
-    window.location.assign(`/c/${note.conversationId}`);
+    window.location.assign(targetPath);
   };
 
   const jumpError =

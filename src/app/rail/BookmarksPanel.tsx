@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Bookmark, BookmarkCheck, Trash2 } from 'lucide-react';
+import { buildConversationPath } from '@/chatgpt/origin';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { newId } from '@/domain/id';
 import { groupConversationTurns } from '@/domain/tool-steps';
@@ -134,6 +135,14 @@ export function BookmarksPanel() {
       });
       return;
     }
+    let targetPath: string;
+    try {
+      targetPath = buildConversationPath(bookmark.conversationId);
+    } catch (pathError) {
+      setError(pathError instanceof Error ? pathError.message : String(pathError));
+      return;
+    }
+    setError(null);
     try {
       await setPendingJump({
         conversationId: bookmark.conversationId,
@@ -145,7 +154,7 @@ export function BookmarksPanel() {
     } catch {
       // Handoff failure should not prevent opening the target conversation.
     }
-    window.location.assign(`/c/${bookmark.conversationId}`);
+    window.location.assign(targetPath);
   };
 
   const remove = async (id: string) => {

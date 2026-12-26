@@ -59,7 +59,7 @@ export function parseDbFile(text: string): AnexoDb {
 
   if (!looksLikeDb) throw new Error('The selected file is not an Anexo backup');
 
-  const db = normalizeDb(candidate);
+  const db = normalizeDb(candidate, { sanitizeLegacyConversationIds: false });
   if (!db) throw new Error('The selected file contains no Anexo data');
   db.settings.ai = structuredClone(DEFAULT_SETTINGS.ai);
   return db;

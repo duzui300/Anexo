@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import { addOutsidePointerDownListener } from '@/app/surface-host';
+import { buildConversationUrl } from '@/chatgpt/origin';
 import type { Folder } from '@/data/schema';
 import { folderColor } from '@/domain/folder-colors';
 import { formatConversationError } from '@/features/conversations/format-conversation-error';
@@ -119,7 +120,8 @@ export function ConversationRowMenu({
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(`https://chatgpt.com/c/${conversation.id}`);
+      const url = buildConversationUrl(conversation.id);
+      await navigator.clipboard.writeText(url);
       if (mountedRef.current) setCopied(true);
     } catch {
       if (mountedRef.current) setCopied(false);

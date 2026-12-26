@@ -425,6 +425,50 @@ describe('background tab-scoped handoffs', () => {
       makeTabSender(5),
     );
     expect(invalidFolder.ok).toBe(false);
+
+    const traversalJump = await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingJump',
+        payload: {
+          conversationId: '../auth/logout',
+          messageIndex: 0,
+          preview: 'crafted',
+        },
+      },
+      makeTabSender(5),
+    );
+    expect(traversalJump.ok).toBe(false);
+
+    const traversalTakeJump = await sendRuntimeMessage(
+      {
+        type: 'handoff:takePendingJump',
+        conversationId: '/api/auth/session',
+      },
+      makeTabSender(5),
+    );
+    expect(traversalTakeJump.ok).toBe(false);
+
+    const traversalFolder = await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingFolder',
+        payload: {
+          folderId: 'folder-1',
+          knownIds: ['%2e%2e'],
+          fromId: null,
+        },
+      },
+      makeTabSender(5),
+    );
+    expect(traversalFolder.ok).toBe(false);
+
+    const traversalTakeFolder = await sendRuntimeMessage(
+      {
+        type: 'handoff:takePendingFolder',
+        conversationId: '?foo=1',
+      },
+      makeTabSender(5),
+    );
+    expect(traversalTakeFolder.ok).toBe(false);
   });
 
   it('expires stale handoffs and drops corrupted session entries', async () => {

@@ -398,3 +398,63 @@ describe('SessionBoard bulk export and selection lifecycle', () => {
     });
   });
 });
+
+describe('SessionBoard safe conversation navigation', () => {
+  it('navigates with encoded path for valid IDs and aborts with error notice for unsafe IDs', () => {
+    const originalLocation = window.location;
+    const assignMock = vi.fn();
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...originalLocation, origin: 'https://chatgpt.com', assign: assignMock },
+    });
+
+    try {
+      const now = Date.now();
+      mocks.items = [
+        {
+          id: 'local-chatgpt:abc-2',
+          title: 'Valid session',
+          createTime: now,
+          updateTime: now,
+          isArchived: false,
+          isStarred: false,
+          gizmoId: null,
+        },
+        {
+          id: '../auth/logout',
+          title: 'Crafted session',
+          createTime: now,
+          updateTime: now,
+          isArchived: false,
+          isStarred: false,
+          gizmoId: null,
+        },
+      ];
+
+      const onClose = vi.fn();
+      const { container } = render(<SessionBoard onClose={onClose} />);
+      const titles = Array.from(
+        container.querySelectorAll<HTMLAnchorElement>('.ax-board-card__title'),
+      );
+      expect(titles).toHaveLength(2);
+
+      // Clicking unsafe session aborts navigation, does not close, and shows an error notice.
+      fireEvent.click(titles[1]!);
+      expect(assignMock).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      const notice = container.querySelector('.ax-board__notice');
+      expect(notice).toHaveAttribute('data-error', 'true');
+      expect(notice?.textContent).toMatch(/Invalid conversation ID/);
+
+      // Clicking valid session closes and navigates to encoded /c/ path.
+      fireEvent.click(titles[0]!);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(assignMock).toHaveBeenCalledWith('/c/local-chatgpt%3Aabc-2');
+    } finally {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: originalLocation,
+      });
+    }
+  });
+});

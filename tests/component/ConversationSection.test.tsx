@@ -461,3 +461,14 @@ describe('ConversationSection bulk queue runner integration', () => {
     });
   });
 });
+
+describe('ConversationSection safe conversation links', () => {
+  it('encodes valid conversation IDs and omits href for unsafe IDs', () => {
+    const { container } = renderSection(['local-chatgpt:abc-1', '../auth/logout']);
+    const links = Array.from(container.querySelectorAll<HTMLAnchorElement>('.ax-conv-row__link'));
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveAttribute('href', '/c/local-chatgpt%3Aabc-1');
+    expect(links[1]).not.toHaveAttribute('href');
+    expect(links[1]).toHaveAttribute('aria-disabled', 'true');
+  });
+});

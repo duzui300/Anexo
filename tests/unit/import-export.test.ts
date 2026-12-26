@@ -137,6 +137,93 @@ describe('parseDbFile and serializeDb', () => {
     );
     expect(() => parseDbFile(craftedPrototype)).toThrow(/Invalid record key/);
   });
+
+  it('accepts valid conversation IDs including UUIDs and opaque colon identifiers', () => {
+    const db = createDefaultDb(1000);
+    const uuid = '67a1b2c3-d4e5-4f67-89ab-cdef01234567';
+    const localId = 'local-chatgpt:e74d477d-0c25-49d6-9809-4907a11171a4';
+    db.conversationFolders[uuid] = 'f1';
+    db.conversationFolders[localId] = 'f1';
+    db.bookmarks.b1 = {
+      id: 'b1',
+      conversationId: uuid,
+      messageId: 'm1',
+      messageIndex: 0,
+      role: 'assistant',
+      preview: 'Saved reply',
+      conversationTitle: 'Valid chat',
+      createdAt: 1000,
+    };
+    db.notes.n1 = {
+      id: 'n1',
+      conversationId: localId,
+      messageId: 'm2',
+      messageIndex: 1,
+      role: 'user',
+      anchorText: 'Anchor',
+      text: 'Valid note',
+      conversationTitle: 'Local chat',
+      createdAt: 1000,
+      updatedAt: 1000,
+      orphaned: false,
+    };
+
+    const parsed = parseDbFile(JSON.stringify(db));
+    expect(parsed.conversationFolders[uuid]).toBe('f1');
+    expect(parsed.conversationFolders[localId]).toBe('f1');
+    expect(parsed.bookmarks.b1?.conversationId).toBe(uuid);
+    expect(parsed.notes.n1?.conversationId).toBe(localId);
+  });
+
+  it.each([
+    '../auth/logout',
+    '/api/auth/session',
+    '%2e%2e',
+    '%2E%2E',
+    'a%2fb',
+    'a%252fb',
+    'a\\b',
+    '?foo=1',
+    '#bar',
+    '.',
+    '..',
+    'has space',
+    'has\nnewline',
+    'has\u0000null',
+  ])('rejects backup payloads with unsafe conversationId %j', (badId) => {
+    const badBookmarkDb = createDefaultDb(1000);
+    badBookmarkDb.bookmarks.b1 = {
+      id: 'b1',
+      conversationId: badId,
+      messageId: 'm1',
+      messageIndex: 0,
+      role: 'assistant',
+      preview: 'Crafted bookmark',
+      conversationTitle: 'Crafted',
+      createdAt: 1000,
+    };
+    expect(() => parseDbFile(JSON.stringify(badBookmarkDb))).toThrow(/Invalid conversation ID/);
+
+    const badNoteDb = createDefaultDb(1000);
+    badNoteDb.notes.n1 = {
+      id: 'n1',
+      conversationId: badId,
+      messageId: 'm1',
+      messageIndex: 0,
+      role: 'user',
+      anchorText: 'Crafted',
+      text: 'Crafted note',
+      conversationTitle: 'Crafted',
+      createdAt: 1000,
+      updatedAt: 1000,
+      orphaned: false,
+    };
+    expect(() => parseDbFile(JSON.stringify(badNoteDb))).toThrow(/Invalid conversation ID/);
+
+    const badAssignmentDb = createDefaultDb(1000);
+    badAssignmentDb.conversationFolders[badId] = 'f1';
+    expect(() => parseDbFile(JSON.stringify(badAssignmentDb))).toThrow(/Invalid conversation ID/);
+  });
 });
 
 describe('downloadBlob and downloadText', () => {

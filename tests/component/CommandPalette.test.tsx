@@ -91,7 +91,7 @@ beforeEach(() => {
   writeTextMock.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(window, 'location', {
     configurable: true,
-    value: { ...originalLocation, assign: assignMock },
+    value: { ...originalLocation, origin: 'https://chatgpt.com', assign: assignMock },
   });
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
@@ -415,6 +415,34 @@ describe('CommandPalette actions, chats, folders, and keyboard navigation', () =
 
     fireEvent.click(screen.getByRole('option', { name: /Body-matched server chat/ }));
     expect(assignMock).toHaveBeenCalledWith('/c/c-server');
+  });
+
+  it('refuses to copy or navigate when a conversation ID is unsafe and keeps palette open with a notice', () => {
+    mocks.currentConversationId = '../auth/logout';
+    mocks.indexItems = [
+      {
+        id: '/api/auth/session',
+        title: 'Crafted chat entry',
+        createTime: 1,
+        updateTime: 100,
+        isArchived: false,
+        isStarred: false,
+        gizmoId: null,
+      },
+    ];
+    useUiStore.setState({ paletteOpen: true });
+
+    render(<CommandPalette />);
+
+    fireEvent.click(screen.getByRole('option', { name: 'Copy current conversation link' }));
+    expect(writeTextMock).not.toHaveBeenCalled();
+    expect(useUiStore.getState().paletteOpen).toBe(true);
+    expect(screen.getByText(/Invalid conversation ID/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('option', { name: /Crafted chat entry/ }));
+    expect(assignMock).not.toHaveBeenCalled();
+    expect(useUiStore.getState().paletteOpen).toBe(true);
+    expect(screen.getByText(/Invalid conversation ID/)).toBeInTheDocument();
   });
 
   it('resolves nested folder paths and dispatches folder organizer requests', () => {
