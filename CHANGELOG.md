@@ -6,6 +6,70 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-26
+
+### Added
+
+- **Conversation details dialog**: the conversation row menu gains `Open in new tab`, `Add note`
+  (when notes are enabled), and `Details`. The dialog shows conversation ID, link, created/updated
+  timestamps, folder, project, status, and note/bookmark counts, with copy-link and open-in-new-tab
+  actions.
+- **Precise note anchoring**: notes record the selected passage's occurrence and surrounding
+  context so repeated text resolves to the right block; turn-level notes from the minimap, note
+  panel, and row menu store a plain-text preview without highlighting the whole turn.
+- **Orphaned note tracking**: notes whose anchored passage can no longer be found in the rendered
+  message show a localized "Anchor not found" badge; orphan-only updates keep the note's updated
+  timestamp.
+- **Composer insertion and prompt triggers**: prompt insertion from `//` and Quick Switch respects
+  the caret position without clobbering in-progress drafts; `//` opens mid-draft; PromptPalette
+  matches Quick Switch behavior.
+- **Minimap auto-follow and jump reliability**: the minimap tracks the active turn while scrolling
+  long threads, resolves jumps by message ID across DOM re-renders, flashes the message container
+  for non-anchored jumps, and reports localized jump feedback.
+- **Session board and folder tools**: cascade folder delete reports the number of subfolders,
+  bounded auto-pagination pauses after repeated automatic loads with partial-load and manual
+  load-more states, Quick Switch exposes export actions, and Ctrl/Cmd/Shift/middle-click on a
+  board card opens the chat in a new tab.
+- **Options AI readiness**: the AI settings section surfaces readiness checks and guidance before
+  launching AI sessions.
+- **PDF export isolation**: PDF printing renders in a closed ShadowRoot iframe and shares the
+  sanitized Markdown renderer and timestamps with other exports.
+
+### Changed
+
+- Conversation list caches update in place and forward `AbortSignal`; workspace reset broadcasts its
+  reason and purges transient tab memory.
+- Live-turn detail queries invalidate automatically when the active turn changes.
+- Split `SessionBoard`, `src/chatgpt/selectors.ts`, `session-agent.ts`, and `PromptLibrary` into
+  focused modules; consolidated shared AI error, preview-text, record, and open-options helpers;
+  removed unused CSS and a redundant structured-part parser branch.
+- Adopted `useDialogFocus` in OptimizerDialog and PromptPalette and removed the last ESLint
+  disable comment.
+- Extracted `WelcomePage` and `PopupPage` into feature components; added component suites for
+  board/rail/menu/welcome/popup surfaces, per-file branch coverage floors for seven modules, and
+  expanded Playwright E2E coverage to 49 tests.
+
+### Fixed
+
+- **All chats count**: the Session board and sidebar total now follow the newest loaded page total
+  and never report fewer conversations than are already loaded while auto-pagination scrolls.
+- E2E regressions from the note-anchoring wave: message-container jump flash and conversation menu
+  folder list overflow.
+- Replaced quadratic Markdown-stripping and HTML-tag regexes with linear scanners and bounded rail
+  inputs.
+- Cleared session handoffs on workspace reset, bounded backup import/merge payloads, and guarded
+  merges against prototype pollution.
+- Hardened conversation ID validation across schema, handoffs, URL builders, and UI navigation.
+
+### Security
+
+- Restricted `storage.local` access to trusted contexts and gated destructive database commands to
+  extension pages.
+- Enforced AI request concurrency limits, start-rate limits, and SSE stream size/time bounds;
+  neutralized XML delimiters in every AI prompt builder.
+- Updated critical dev dependencies and added a critical `npm audit` gate; hardened
+  `scan:forbidden` with `--zip` scanning and isolated release workflow permissions.
+
 ## [0.6.0] - 2026-12-23
 
 ### Added
