@@ -245,13 +245,14 @@ export const zhCN: Record<MessageKey, string> = {
   'settings.promptOptimizerDesc': '启用 BYOK 提示词优化器。',
   'settings.data': '数据',
   'settings.dataDesc':
-    'Anexo 将所有内容保存在本机。在这里清除工作区数据只会重置文件夹、书签、笔记、提示词和非 AI 设置，并保留你的 AI 服务商配置和 API 密钥。如需完全重置，请前往设置页。',
+    'Anexo 将所有内容保存在本机。你可以在这里导出 JSON 副本，或打开设置页导入数据、管理自动备份或重置工作区。',
+  'settings.manageDataInOptions': '在设置页管理数据',
   'settings.exportData': '导出数据',
   'settings.importData': '导入数据',
   'settings.resetData': '清除所有数据',
   'settings.resetWorkspace': '清除工作区数据',
   'settings.resetWorkspaceConfirm':
-    '仅清除工作区数据和非 AI 设置（会先自动保存一份备份）。AI 设置与 API 密钥将保持不变，如需完全重置请前往设置页。',
+    '仅清除工作区数据和非 AI 设置（会先自动保存一份备份）。AI 设置与 API 密钥将保持不变。',
   'settings.storage': '存储',
   'settings.ai': 'AI 服务商',
   'settings.aiDesc': '使用你自己的 OpenAI-compatible 接口，在设置页中配置。',
@@ -394,7 +395,7 @@ export const zhCN: Record<MessageKey, string> = {
   'options.test': '测试连接',
   'options.dataTitle': '数据',
   'options.dataDesc':
-    '所有内容都通过 chrome.storage 保存在本地。清除所有数据还会删除自动备份、AI 设置、已保存的 API 密钥和可选站点权限，若未手动导出 JSON 备份将无法撤销。',
+    '所有内容都通过 chrome.storage 保存在本地。清除工作区数据会保留 AI 设置和 API 密钥；清除所有数据还会删除自动备份、AI 设置、已保存的 API 密钥和可选站点权限，若未手动导出 JSON 备份将无法撤销。',
   'options.resetConfirm':
     '此操作会永久删除所有工作区数据、AI 设置、API 密钥、站点权限和自动备份，若未手动导出 JSON 备份将无法撤销。',
   'options.aboutTitle': '关于',

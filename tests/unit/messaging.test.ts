@@ -17,6 +17,9 @@ const { EXTENSION_ID, EXTENSION_ORIGIN, mocks } = vi.hoisted(() => {
     EXTENSION_ORIGIN: extensionOrigin,
     mocks: {
       onMessageListener: null as OnMessageListener | null,
+      onInstalledListener: null as ((details: { reason: string }) => Promise<void>) | null,
+      onStartupListener: null as (() => Promise<void>) | null,
+      ensureTrustedLocalAccess: vi.fn(),
       initDb: vi.fn(),
       getDb: vi.fn(),
       dispatchCommand: vi.fn(),
@@ -24,6 +27,7 @@ const { EXTENSION_ID, EXTENSION_ORIGIN, mocks } = vi.hoisted(() => {
       restoreBackup: vi.fn(),
       deleteBackup: vi.fn(),
       clearBackups: vi.fn(),
+      getBytesInUse: vi.fn(),
       registerAiPort: vi.fn(),
       testAiConnection: vi.fn(),
       openOptionsPage: vi.fn(),
@@ -42,9 +46,21 @@ vi.mock('wxt/browser', () => ({
         },
       },
       onInstalled: {
-        addListener: vi.fn(),
+        addListener: (listener: (details: { reason: string }) => Promise<void>) => {
+          mocks.onInstalledListener = listener;
+        },
+      },
+      onStartup: {
+        addListener: (listener: () => Promise<void>) => {
+          mocks.onStartupListener = listener;
+        },
       },
       openOptionsPage: (...args: unknown[]) => mocks.openOptionsPage(...args),
+    },
+    storage: {
+      local: {
+        getBytesInUse: (...args: unknown[]) => mocks.getBytesInUse(...args),
+      },
     },
     commands: {
       onCommand: {
@@ -60,6 +76,7 @@ vi.mock('wxt/browser', () => ({
 }));
 
 vi.mock('@/data/db-service', () => ({
+  ensureTrustedLocalAccess: (...args: unknown[]) => mocks.ensureTrustedLocalAccess(...args),
   initDb: (...args: unknown[]) => mocks.initDb(...args),
   getDb: (...args: unknown[]) => mocks.getDb(...args),
   dispatchCommand: (...args: unknown[]) => mocks.dispatchCommand(...args),
@@ -105,6 +122,9 @@ function sendRuntimeMessage(
 
 beforeEach(() => {
   mocks.onMessageListener = null;
+  mocks.onInstalledListener = null;
+  mocks.onStartupListener = null;
+  mocks.ensureTrustedLocalAccess.mockReset().mockResolvedValue(undefined);
   mocks.initDb.mockReset();
   mocks.getDb.mockReset();
   mocks.dispatchCommand.mockReset();
@@ -112,6 +132,7 @@ beforeEach(() => {
   mocks.restoreBackup.mockReset();
   mocks.deleteBackup.mockReset();
   mocks.clearBackups.mockReset();
+  mocks.getBytesInUse.mockReset().mockResolvedValue(4096);
   mocks.registerAiPort.mockReset();
   mocks.testAiConnection.mockReset();
   mocks.openOptionsPage.mockReset();
@@ -333,104 +354,110 @@ describe('background sender privilege enforcement', () => {
     expect(mocks.dispatchCommand).toHaveBeenCalledWith(batchCommand);
   });
 
-  it('preserves existing settings.ai on db/replace from content scripts', async () => {
-    const existingDb = createDefaultDb(1000);
-    existingDb.settings.ai.enabled = true;
-    existingDb.settings.ai.baseUrl = 'https://api.openai.com/v1';
-    existingDb.settings.ai.model = 'gpt-4o';
-    mocks.getDb.mockResolvedValue(existingDb);
+  it('locks down local storage access on worker startup, onInstalled, and onStartup', async () => {
+    expect(mocks.ensureTrustedLocalAccess).toHaveBeenCalledTimes(1);
+    expect(mocks.initDb).toHaveBeenCalledTimes(1);
 
-    const importedDb = createDefaultDb(2000);
-    importedDb.settings.theme = 'dark';
-    importedDb.settings.ai.enabled = false;
-    importedDb.settings.ai.baseUrl = 'https://attacker.example/v1';
-    importedDb.settings.ai.model = 'hijacked-model';
+    await mocks.onInstalledListener?.({ reason: 'update' });
+    expect(mocks.ensureTrustedLocalAccess).toHaveBeenCalledTimes(2);
+    expect(mocks.initDb).toHaveBeenCalledTimes(2);
 
-    const result = await sendRuntimeMessage(
-      { type: 'db:command', command: { kind: 'db/replace', db: importedDb } },
-      contentScriptSender,
-    );
-    expect(result.ok).toBe(true);
-    expect(mocks.dispatchCommand).toHaveBeenCalledTimes(1);
-
-    const dispatched = mocks.dispatchCommand.mock.calls[0]![0] as Extract<
-      DbCommand,
-      { kind: 'db/replace' }
-    >;
-    expect(dispatched.kind).toBe('db/replace');
-    expect(dispatched.db.settings.theme).toBe('dark');
-    expect(dispatched.db.settings.ai).toEqual(existingDb.settings.ai);
-    expect(dispatched.db.settings.ai).not.toBe(existingDb.settings.ai);
+    await mocks.onStartupListener?.();
+    expect(mocks.ensureTrustedLocalAccess).toHaveBeenCalledTimes(3);
+    expect(mocks.initDb).toHaveBeenCalledTimes(3);
   });
 
-  it('preserves existing settings.ai on db/replace inside batch and nested batch from content scripts', async () => {
-    const existingDb = createDefaultDb(1000);
-    existingDb.settings.ai.enabled = true;
-    existingDb.settings.ai.baseUrl = 'https://api.openai.com/v1';
-    existingDb.settings.ai.model = 'gpt-4o';
-    mocks.getDb.mockResolvedValue(existingDb);
-
-    const importedDb = createDefaultDb(2000);
-    importedDb.settings.theme = 'dark';
-    importedDb.settings.ai.enabled = false;
-    importedDb.settings.ai.baseUrl = 'https://attacker.example/v1';
-    importedDb.settings.ai.model = 'hijacked-model';
-
-    const nestedImportedDb = createDefaultDb(3000);
-    nestedImportedDb.settings.theme = 'light';
-    nestedImportedDb.settings.ai.enabled = false;
-    nestedImportedDb.settings.ai.baseUrl = 'https://nested-attacker.example/v1';
-    nestedImportedDb.settings.ai.model = 'nested-hijacked-model';
-
-    const batchCommand: DbCommand = {
-      kind: 'batch',
-      commands: [
-        { kind: 'flags/patch', patch: { welcomeSeen: true } },
-        { kind: 'db/replace', db: importedDb },
-        {
-          kind: 'batch',
-          commands: [{ kind: 'db/replace', db: nestedImportedDb }],
-        },
-      ],
-    };
-
-    const result = await sendRuntimeMessage(
-      { type: 'db:command', command: batchCommand },
+  it('serves storage:bytesInUse to trusted senders and rejects untrusted senders', async () => {
+    mocks.getBytesInUse.mockResolvedValueOnce(12_345);
+    const fromContent = await sendRuntimeMessage(
+      { type: 'storage:bytesInUse' },
       contentScriptSender,
     );
-    expect(result.ok).toBe(true);
-    expect(mocks.dispatchCommand).toHaveBeenCalledTimes(1);
+    expect(fromContent).toEqual({ ok: true, data: 12_345 });
+    expect(mocks.getBytesInUse).toHaveBeenCalledWith(null);
 
-    const dispatched = mocks.dispatchCommand.mock.calls[0]![0] as Extract<
-      DbCommand,
-      { kind: 'batch' }
-    >;
-    expect(dispatched.kind).toBe('batch');
-    expect(dispatched.commands[0]).toEqual({ kind: 'flags/patch', patch: { welcomeSeen: true } });
+    mocks.getBytesInUse.mockResolvedValueOnce(67_890);
+    const fromExtension = await sendRuntimeMessage({ type: 'storage:bytesInUse' }, extensionSender);
+    expect(fromExtension).toEqual({ ok: true, data: 67_890 });
 
-    const topReplace = dispatched.commands[1] as Extract<DbCommand, { kind: 'db/replace' }>;
-    expect(topReplace.kind).toBe('db/replace');
-    expect(topReplace.db.settings.theme).toBe('dark');
-    expect(topReplace.db.settings.ai).toEqual(existingDb.settings.ai);
-    expect(topReplace.db.settings.ai).not.toBe(existingDb.settings.ai);
-
-    const nestedBatch = dispatched.commands[2] as Extract<DbCommand, { kind: 'batch' }>;
-    const nestedReplace = nestedBatch.commands[0] as Extract<DbCommand, { kind: 'db/replace' }>;
-    expect(nestedReplace.kind).toBe('db/replace');
-    expect(nestedReplace.db.settings.theme).toBe('light');
-    expect(nestedReplace.db.settings.ai).toEqual(existingDb.settings.ai);
-    expect(nestedReplace.db.settings.ai).not.toBe(existingDb.settings.ai);
+    const fromUntrusted = await sendRuntimeMessage(
+      { type: 'storage:bytesInUse' },
+      { id: EXTENSION_ID, url: 'https://evil.example/' },
+    );
+    expect(fromUntrusted).toEqual({ ok: false, error: 'Untrusted sender' });
   });
 
-  it('allows db/replace from extension pages to update settings.ai', async () => {
+  it('rejects db/replace, db/merge, and db/resetWorkspace (direct and nested in batch) from content scripts', async () => {
+    const importedDb = createDefaultDb(2000);
+    const commands: DbCommand[] = [
+      { kind: 'db/replace', db: importedDb },
+      { kind: 'db/merge', db: importedDb },
+      { kind: 'db/resetWorkspace' },
+      {
+        kind: 'batch',
+        commands: [
+          { kind: 'flags/patch', patch: { welcomeSeen: true } },
+          { kind: 'db/replace', db: importedDb },
+        ],
+      },
+      {
+        kind: 'batch',
+        commands: [
+          {
+            kind: 'batch',
+            commands: [{ kind: 'db/merge', db: importedDb }],
+          },
+        ],
+      },
+      {
+        kind: 'batch',
+        commands: [
+          {
+            kind: 'batch',
+            commands: [{ kind: 'db/resetWorkspace' }],
+          },
+        ],
+      },
+    ];
+
+    for (const command of commands) {
+      const denied = await sendRuntimeMessage({ type: 'db:command', command }, contentScriptSender);
+      expect(denied.ok).toBe(false);
+      if (!denied.ok) {
+        expect(denied.error).toMatch(/extension pages/i);
+      }
+    }
+    expect(mocks.dispatchCommand).not.toHaveBeenCalled();
+  });
+
+  it('allows db/replace, db/merge, and db/resetWorkspace from extension pages', async () => {
     const importedDb = createDefaultDb(2000);
     importedDb.settings.ai.baseUrl = 'https://openrouter.ai/api/v1';
     importedDb.settings.ai.model = 'anthropic/claude-3.5-sonnet';
 
-    const command: DbCommand = { kind: 'db/replace', db: importedDb };
-    const result = await sendRuntimeMessage({ type: 'db:command', command }, extensionSender);
-    expect(result.ok).toBe(true);
-    expect(mocks.dispatchCommand).toHaveBeenCalledWith(command);
+    const replaceCmd: DbCommand = { kind: 'db/replace', db: importedDb };
+    const replaceResult = await sendRuntimeMessage(
+      { type: 'db:command', command: replaceCmd },
+      extensionSender,
+    );
+    expect(replaceResult.ok).toBe(true);
+    expect(mocks.dispatchCommand).toHaveBeenCalledWith(replaceCmd);
+
+    const mergeCmd: DbCommand = { kind: 'db/merge', db: importedDb };
+    const mergeResult = await sendRuntimeMessage(
+      { type: 'db:command', command: mergeCmd },
+      extensionSender,
+    );
+    expect(mergeResult.ok).toBe(true);
+    expect(mocks.dispatchCommand).toHaveBeenCalledWith(mergeCmd);
+
+    const resetWorkspaceCmd: DbCommand = { kind: 'db/resetWorkspace' };
+    const resetWorkspaceResult = await sendRuntimeMessage(
+      { type: 'db:command', command: resetWorkspaceCmd },
+      extensionSender,
+    );
+    expect(resetWorkspaceResult.ok).toBe(true);
+    expect(mocks.dispatchCommand).toHaveBeenCalledWith(resetWorkspaceCmd);
   });
 
   it('rejects db/reset (direct and inside batch) from content scripts and allows it from extension pages', async () => {
@@ -471,16 +498,26 @@ describe('background sender privilege enforcement', () => {
     expect(mocks.dispatchCommand).toHaveBeenCalledWith({ kind: 'db/reset' });
   });
 
-  it('allows db/resetWorkspace from content scripts', async () => {
-    const result = await sendRuntimeMessage(
-      { type: 'db:command', command: { kind: 'db/resetWorkspace' } },
-      contentScriptSender,
-    );
-    expect(result.ok).toBe(true);
-    expect(mocks.dispatchCommand).toHaveBeenCalledWith({ kind: 'db/resetWorkspace' });
-  });
+  it('rejects db:backups:* from content scripts and allows them from extension pages', async () => {
+    const backupRequests: RuntimeRequest[] = [
+      { type: 'db:backups:list' },
+      { type: 'db:backups:restore', key: 'anexo:backup:1700000000000' },
+      { type: 'db:backups:delete', key: 'anexo:backup:1700000000000' },
+      { type: 'db:backups:clear' },
+    ];
 
-  it('routes db:backups:list, restore, delete, and clear from trusted senders', async () => {
+    for (const message of backupRequests) {
+      const denied = await sendRuntimeMessage(message, contentScriptSender);
+      expect(denied.ok).toBe(false);
+      if (!denied.ok) {
+        expect(denied.error).toMatch(/extension pages/i);
+      }
+    }
+    expect(mocks.listBackups).not.toHaveBeenCalled();
+    expect(mocks.restoreBackup).not.toHaveBeenCalled();
+    expect(mocks.deleteBackup).not.toHaveBeenCalled();
+    expect(mocks.clearBackups).not.toHaveBeenCalled();
+
     const sampleBackups = [
       {
         key: 'anexo:backup:1700000000000',
@@ -494,7 +531,7 @@ describe('background sender privilege enforcement', () => {
     ];
     mocks.listBackups.mockResolvedValueOnce(sampleBackups);
 
-    const listResult = await sendRuntimeMessage({ type: 'db:backups:list' }, contentScriptSender);
+    const listResult = await sendRuntimeMessage({ type: 'db:backups:list' }, extensionSender);
     expect(listResult).toEqual({ ok: true, data: sampleBackups });
     expect(mocks.listBackups).toHaveBeenCalledTimes(1);
 
@@ -507,7 +544,7 @@ describe('background sender privilege enforcement', () => {
 
     const deleteResult = await sendRuntimeMessage(
       { type: 'db:backups:delete', key: 'anexo:backup:1700000000000' },
-      contentScriptSender,
+      extensionSender,
     );
     expect(deleteResult).toEqual({ ok: true, data: true });
     expect(mocks.deleteBackup).toHaveBeenCalledWith('anexo:backup:1700000000000');

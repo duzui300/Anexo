@@ -39,6 +39,16 @@ const { storage, mocks } = vi.hoisted(() => {
     get: vi.fn(getImpl),
     set: vi.fn(setImpl),
     remove: vi.fn(removeImpl),
+    setAccessLevel: vi.fn(async (_opts: { accessLevel: string }) => {}),
+  };
+
+  const tabs = {
+    query: vi.fn<(queryInfo: { url?: string[] }) => Promise<Array<{ id?: number }>>>(
+      async () => [],
+    ),
+    sendMessage: vi.fn<(tabId: number, message: unknown) => Promise<unknown>>(
+      async () => undefined,
+    ),
   };
 
   const permissions = {
@@ -61,6 +71,7 @@ const { storage, mocks } = vi.hoisted(() => {
     },
     mocks: {
       storageLocal,
+      tabs,
       permissions,
       runtime,
       clearApiKey: vi.fn(async () => {}),
@@ -75,6 +86,7 @@ vi.mock('wxt/browser', () => ({
     storage: {
       local: mocks.storageLocal,
     },
+    tabs: mocks.tabs,
     permissions: mocks.permissions,
     runtime: mocks.runtime,
   },
@@ -133,6 +145,12 @@ beforeEach(() => {
   mocks.storageLocal.set.mockImplementation(storage.setImpl);
   mocks.storageLocal.remove.mockReset();
   mocks.storageLocal.remove.mockImplementation(storage.removeImpl);
+  mocks.storageLocal.setAccessLevel.mockReset();
+  mocks.storageLocal.setAccessLevel.mockResolvedValue(undefined);
+  mocks.tabs.query.mockReset();
+  mocks.tabs.query.mockResolvedValue([]);
+  mocks.tabs.sendMessage.mockReset();
+  mocks.tabs.sendMessage.mockResolvedValue(undefined);
   mocks.clearApiKey.mockReset();
   mocks.clearApiKey.mockResolvedValue(undefined);
   mocks.permissions.getAll.mockReset();
@@ -831,5 +849,68 @@ describe('db-service optional host permission reconciliation', () => {
     const reset = await dispatchCommand({ kind: 'db/reset' });
     expect(reset.settings.ai.enabled).toBe(false);
     expect(mocks.logWarn).toHaveBeenCalled();
+  });
+});
+
+describe('db-service trusted local storage access and tab broadcasts', () => {
+  it('enforces TRUSTED_CONTEXTS access level before reads and writes', async () => {
+    await initDb();
+    expect(mocks.storageLocal.setAccessLevel).toHaveBeenCalledWith({
+      accessLevel: 'TRUSTED_CONTEXTS',
+    });
+
+    mocks.storageLocal.setAccessLevel.mockClear();
+    await dispatchCommand({ kind: 'settings/patch', patch: { theme: 'dark' } });
+    expect(mocks.storageLocal.setAccessLevel).toHaveBeenCalledWith({
+      accessLevel: 'TRUSTED_CONTEXTS',
+    });
+  });
+
+  it('broadcasts committed updates from dispatchCommand and restoreBackup to ChatGPT tabs and ignores unmounted tab rejections', async () => {
+    await initDb();
+    mocks.tabs.query.mockResolvedValue([{ id: 101 }, { id: undefined }, { id: 202 }]);
+    mocks.tabs.sendMessage
+      .mockRejectedValueOnce(
+        new Error('Could not establish connection. Receiving end does not exist.'),
+      )
+      .mockResolvedValueOnce(undefined);
+
+    const updated = await dispatchCommand({
+      kind: 'folder/create',
+      folder: makeFolder('f1', 'Work'),
+    });
+
+    expect(mocks.tabs.query).toHaveBeenCalledWith({
+      url: ['https://chatgpt.com/*', 'https://chat.openai.com/*'],
+    });
+    expect(mocks.tabs.sendMessage).toHaveBeenCalledTimes(2);
+    expect(mocks.tabs.sendMessage).toHaveBeenNthCalledWith(1, 101, {
+      type: 'db:updated',
+      db: updated,
+    });
+    expect(mocks.tabs.sendMessage).toHaveBeenNthCalledWith(2, 202, {
+      type: 'db:updated',
+      db: updated,
+    });
+
+    // Trigger a backup via db/resetWorkspace, then restore it and verify broadcast on restoreBackup.
+    await dispatchCommand({ kind: 'db/resetWorkspace' });
+    const backups = await listBackups();
+    expect(backups.length).toBeGreaterThan(0);
+
+    mocks.tabs.query.mockClear();
+    mocks.tabs.sendMessage.mockClear();
+    mocks.tabs.query.mockResolvedValue([{ id: 303 }]);
+    mocks.tabs.sendMessage.mockResolvedValue(undefined);
+
+    const restored = await restoreBackup(backups[0]!.key);
+    expect(mocks.tabs.query).toHaveBeenCalledWith({
+      url: ['https://chatgpt.com/*', 'https://chat.openai.com/*'],
+    });
+    expect(mocks.tabs.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.tabs.sendMessage).toHaveBeenCalledWith(303, {
+      type: 'db:updated',
+      db: restored,
+    });
   });
 });

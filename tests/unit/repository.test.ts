@@ -10,16 +10,25 @@ type StorageChangeListener = (
   areaName: string,
 ) => void;
 
+type RuntimeMessageListener = (message: unknown, sender?: { id?: string }) => void;
+
 const mocks = vi.hoisted(() => ({
   sendMessage: vi.fn<(message: unknown) => Promise<unknown>>(),
   addListener: vi.fn<(listener: StorageChangeListener) => void>(),
   removeListener: vi.fn<(listener: StorageChangeListener) => void>(),
+  addRuntimeListener: vi.fn<(listener: RuntimeMessageListener) => void>(),
+  removeRuntimeListener: vi.fn<(listener: RuntimeMessageListener) => void>(),
 }));
 
 vi.mock('wxt/browser', () => ({
   browser: {
     runtime: {
+      id: 'anexo-ext-id',
       sendMessage: (message: unknown) => mocks.sendMessage(message),
+      onMessage: {
+        addListener: (listener: RuntimeMessageListener) => mocks.addRuntimeListener(listener),
+        removeListener: (listener: RuntimeMessageListener) => mocks.removeRuntimeListener(listener),
+      },
     },
     storage: {
       onChanged: {
@@ -38,6 +47,7 @@ import {
   fetchDbSnapshot,
   restoreDbBackup,
   watchDb,
+  watchDbUpdates,
 } from '@/data/repository';
 
 describe('repository adapter', () => {
@@ -45,6 +55,8 @@ describe('repository adapter', () => {
     mocks.sendMessage.mockReset();
     mocks.addListener.mockReset();
     mocks.removeListener.mockReset();
+    mocks.addRuntimeListener.mockReset();
+    mocks.removeRuntimeListener.mockReset();
   });
 
   describe('fetchDbSnapshot', () => {
@@ -228,6 +240,37 @@ describe('repository adapter', () => {
       unsubscribe();
       expect(mocks.removeListener).toHaveBeenCalledTimes(1);
       expect(mocks.removeListener).toHaveBeenCalledWith(handler);
+    });
+  });
+
+  describe('watchDbUpdates', () => {
+    it('invokes listener only for db:updated runtime messages from this extension and unsubscribes cleanly', () => {
+      const listener = vi.fn();
+      const unsubscribe = watchDbUpdates(listener);
+
+      expect(mocks.addRuntimeListener).toHaveBeenCalledTimes(1);
+      const handler = mocks.addRuntimeListener.mock.calls[0]?.[0];
+      expect(handler).toBeTypeOf('function');
+
+      const nextDb: AnexoDb = { ...createDefaultDb(), revision: 8 };
+
+      // Ignore non-object, unrelated, malformed, or foreign-extension messages.
+      handler?.(null);
+      handler?.('not-an-object');
+      handler?.({ type: 'ui:openCommandCenter' });
+      handler?.({ type: 'db:updated', db: null });
+      handler?.({ type: 'db:updated', db: nextDb }, { id: 'other-extension-id' });
+      expect(listener).not.toHaveBeenCalled();
+
+      // Deliver valid db:updated message.
+      handler?.({ type: 'db:updated', db: nextDb }, { id: 'anexo-ext-id' });
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener).toHaveBeenCalledWith(nextDb);
+
+      // Unsubscribe removes the exact handler.
+      unsubscribe();
+      expect(mocks.removeRuntimeListener).toHaveBeenCalledTimes(1);
+      expect(mocks.removeRuntimeListener).toHaveBeenCalledWith(handler);
     });
   });
 });

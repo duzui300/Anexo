@@ -1,4 +1,5 @@
 import type { DbCommand } from '@/data/commands';
+import type { AnexoDb } from '@/data/schema';
 import type { PendingFolderInput, PendingJumpInput } from '@/platform/handoffs';
 
 export type RuntimeRequest =
@@ -8,6 +9,7 @@ export type RuntimeRequest =
   | { type: 'db:backups:restore'; key: string }
   | { type: 'db:backups:delete'; key: string }
   | { type: 'db:backups:clear' }
+  | { type: 'storage:bytesInUse' }
   | { type: 'ui:openCommandCenter' }
   | { type: 'ui:openOptions' }
   | { type: 'ai:test' }
@@ -17,6 +19,11 @@ export type RuntimeRequest =
   | { type: 'handoff:getPendingFolder' }
   | { type: 'handoff:takePendingFolder'; conversationId: string }
   | { type: 'handoff:clearPendingFolder' };
+
+export interface DbUpdatedMessage {
+  type: 'db:updated';
+  db: AnexoDb;
+}
 
 export type RuntimeResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
