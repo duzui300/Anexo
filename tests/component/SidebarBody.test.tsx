@@ -12,8 +12,14 @@ import { resetUiStore } from '../helpers/test-harness';
 const mocks = vi.hoisted(() => ({
   items: [] as ConversationSummary[],
   projects: [] as ProjectSummary[],
+  total: null as number | null,
   searchTotal: null as number | null,
   debouncedQuery: '',
+  error: null as unknown,
+  hasNextPage: false,
+  isFetchingNextPage: false,
+  loadMore: vi.fn(),
+  retry: vi.fn(),
   dispatch: vi.fn(async (command: unknown) => command),
 }));
 
@@ -21,17 +27,17 @@ vi.mock('@/features/conversations/use-conversation-feed', () => ({
   useConversationFeed: ({ query }: { query: string }) => ({
     items: mocks.items,
     sourceItems: mocks.items,
-    total: mocks.items.length,
+    total: mocks.total ?? mocks.items.length,
     searchTotal: mocks.searchTotal,
     debouncedQuery: mocks.debouncedQuery || query.trim(),
     immediateQuery: query.trim(),
     loading: false,
     isSearching: false,
-    error: null,
-    hasNextPage: false,
-    isFetchingNextPage: false,
-    loadMore: vi.fn(),
-    retry: vi.fn(),
+    error: mocks.error,
+    hasNextPage: mocks.hasNextPage,
+    isFetchingNextPage: mocks.isFetchingNextPage,
+    loadMore: mocks.loadMore,
+    retry: mocks.retry,
   }),
 }));
 
@@ -67,8 +73,14 @@ beforeEach(() => {
     useDbStore.setState({ db: next });
     return next;
   });
+  mocks.total = null;
   mocks.searchTotal = null;
   mocks.debouncedQuery = '';
+  mocks.error = null;
+  mocks.hasNextPage = false;
+  mocks.isFetchingNextPage = false;
+  mocks.loadMore.mockReset();
+  mocks.retry.mockReset();
   resetUiStore();
 
   const now = Date.now();
@@ -267,5 +279,80 @@ describe('SidebarBody folder creation form', () => {
     // Cancel button closes form
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('textbox', { name: 'Folder name' })).toBeNull();
+  });
+});
+
+describe('SidebarBody bounded auto-pagination and manual load controls', () => {
+  it('auto-fetches bounded pages when a folder filter has no loaded matches, pauses at 5 pages, and resets on manual Load more', () => {
+    const db = useDbStore.getState().db;
+    db.folders.f_older = {
+      id: 'f_older',
+      name: 'Older Folder',
+      color: FOLDER_COLORS[0],
+      parentId: null,
+      order: 300,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    db.conversationFolders.c_old = 'f_older';
+    useDbStore.setState({ db: { ...db } });
+
+    mocks.total = 250;
+    mocks.hasNextPage = true;
+    const { rerender } = render(<SidebarBody open />);
+
+    // Select folder with zero matches in loaded page 1
+    fireEvent.click(screen.getByRole('button', { name: /Older Folder/ }));
+    expect(screen.queryByText(/This folder is empty/)).toBeNull();
+    expect(mocks.loadMore).toHaveBeenCalledTimes(1);
+
+    // Simulate 5 consecutive pages with no matches
+    for (let page = 2; page <= 6; page += 1) {
+      mocks.items = [
+        ...mocks.items,
+        {
+          id: `page-${page}`,
+          title: `Unrelated ${page}`,
+          createTime: page,
+          updateTime: page,
+          isArchived: false,
+          isStarred: false,
+          gizmoId: null,
+        },
+      ];
+      rerender(<SidebarBody open />);
+    }
+
+    // Stopped after 5 auto-fetched pages
+    expect(mocks.loadMore).toHaveBeenCalledTimes(5);
+    expect(screen.getByText('Paused automatic loading to avoid rate limits.')).toBeInTheDocument();
+
+    // Clicking manual Load more starts a fresh burst
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(mocks.loadMore).toHaveBeenCalledTimes(6);
+  });
+
+  it('halts auto-pagination immediately on error and resumes on Retry click', () => {
+    const db = useDbStore.getState().db;
+    db.folders.f_empty = {
+      id: 'f_empty',
+      name: 'Empty Loaded',
+      color: FOLDER_COLORS[0],
+      parentId: null,
+      order: 300,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    useDbStore.setState({ db: { ...db } });
+
+    mocks.hasNextPage = true;
+    mocks.error = new Error('HTTP 429');
+    render(<SidebarBody open />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Empty Loaded/ }));
+    expect(mocks.loadMore).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(mocks.retry).toHaveBeenCalledTimes(1);
   });
 });

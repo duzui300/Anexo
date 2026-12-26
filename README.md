@@ -78,14 +78,17 @@ Quick access to the organizer, right rail, and timestamps, plus AI status and th
 - **Conversation organizer** — nested folders with a twelve-color palette chosen at creation,
   drag-to-nest and sibling reordering, search across all ChatGPT conversations with a local
   fallback, star filters, time buckets, infinite scroll, bulk selection, and Markdown/HTML/PDF/ZIP
-  export.
+  export. Folder deletion reports how many subfolders it cascades to, and the row menu adds open in
+  new tab, add note, and a conversation details dialog with link, timestamps, folder, project,
+  status, and note/bookmark counts.
 - **Session board & AI Organizer** — open a full-screen workspace for long histories from the
   organizer header or quick switch. Filter by flat folder full paths, starred chats, notes, or
   bookmarks; scan time-grouped cards with folder color pills, accents, and native ChatGPT project
   badges; file chats via drag or bulk selection; or open the collapsible **AI Organizer** drawer to
   have your BYOK model inspect ambiguous chats, create/move folders atomically (with 1-click undo),
   and propose live ChatGPT renames, stars, archives, or permanent deletes behind an explicit review
-  card with inline action previews.
+  card with inline action previews. Rails show the latest loaded totals while auto-pagination
+  scrolls, and Ctrl/Cmd/Shift or middle-click on a card opens the chat in a new tab.
 - **Bulk queue runner** — bulk star, unstar, archive, move, delete, ZIP export, and PDF export run
   through a queue with live progress, stop, automatic pause on HTTP 429, resume, and retry of
   failed items only.
@@ -97,24 +100,28 @@ Quick access to the organizer, right rail, and timestamps, plus AI status and th
 - **Real ChatGPT actions** — deleting a conversation in Anexo deletes it from ChatGPT, then clears
   its local folder assignment, bookmarks, and notes. A new chat started from a folder is filed there
   as soon as ChatGPT assigns the real conversation id.
-- **Right rail** — minimap with search, tool-step grouping, and jump-to-message, bookmarks, anchored
-  notes, Side Chat grounded in the current conversation, and follow-up suggestions (local heuristic
-  or BYOK AI). Each tool hides when its setting is off.
+- **Right rail** — minimap with search, tool-step grouping, active-turn auto-follow while scrolling,
+  and jump-to-message, bookmarks, anchored notes that disambiguate repeated passages and flag
+  orphaned anchors, Side Chat grounded in the current conversation, and follow-up suggestions
+  (local heuristic or BYOK AI). Each tool hides when its setting is off.
 - **Inline turn decorations** — a muted time label on every rendered turn with the full date in its
   tooltip, bookmark badges on bookmarked turns, and note anchors highlighted in place through the
   CSS Custom Highlight API. The timestamps setting in the popup and Command Center turns the labels
   off.
 - **Selection actions** — selecting text in a reply offers Note, Save prompt, and Copy. Notes keep
-  the selected passage as the anchor; prompts open in the library with the passage prefilled.
-- **Prompt library** — local prompts, a `//` composer trigger, template variables
-  (`{{name}}` or `{{name:default}}`) with a shared variable-fill form and multiline inputs across
-  the library, Quick Switch, and `//` palette, built-in local prompt packs, JSON import/export, and
-  click-to-insert. New prompts can be polished by the configured AI provider before saving, and the
-  composer's polish chip appears only while you are writing.
+  the selected passage as the anchor, track repeated occurrences by surrounding context, and flag
+  anchors that can no longer be found; prompts open in the library with the passage prefilled.
+- **Prompt library** — local prompts, a `//` composer trigger that also opens mid-draft, template
+  variables (`{{name}}` or `{{name:default}}`) with a shared variable-fill form and multiline
+  inputs across the library, Quick Switch, and `//` palette, built-in local prompt packs, JSON
+  import/export, and cursor-aware click-to-insert that preserves in-progress drafts. New prompts can
+  be polished by the configured AI provider before saving, and the composer's polish chip appears
+  only while you are writing.
 - **Exports** — Markdown, self-contained HTML, and print-ready PDF for any conversation (PDF opens
-  the browser print dialog, where you choose Save as PDF), plus a bulk ZIP with Markdown and HTML
-  files, a combined `print-all.html`, and a bulk PDF that prints all selected conversations with a
-  table of contents and page breaks.
+  in an isolated print frame through the browser print dialog, where you choose Save as PDF), plus
+  a bulk ZIP with Markdown and HTML files, a combined `print-all.html`, and a bulk PDF that prints
+  all selected conversations with a table of contents and page breaks. Exports share one sanitized
+  Markdown renderer.
 - **BYOK AI** — any OpenAI-compatible endpoint, with presets for OpenAI, Anthropic, OpenRouter,
   Groq, Ollama, and LM Studio. Reasoning effort, thinking budget, temperature, output limit,
   streaming, and connection testing are available. The API key stays in extension-only storage.

@@ -8,11 +8,14 @@ const REQUEST_TYPES = new Set<RuntimeRequest['type']>([
   'db:backups:restore',
   'db:backups:delete',
   'db:backups:clear',
+  'storage:bytesInUse',
   'ui:openCommandCenter',
   'ui:openOptions',
   'ai:test',
   'handoff:setPendingJump',
+  'handoff:getPendingJump',
   'handoff:takePendingJump',
+  'handoff:clearPendingJump',
   'handoff:setPendingFolder',
   'handoff:getPendingFolder',
   'handoff:takePendingFolder',
@@ -45,6 +48,10 @@ export async function request<T>(message: RuntimeRequest): Promise<T> {
   if (!response) throw new Error('Anexo background did not respond');
   if (!response.ok) throw new Error(response.error);
   return response.data;
+}
+
+export function openOptionsPage(): void {
+  void request({ type: 'ui:openOptions' }).catch(() => {});
 }
 
 type Handler = (message: RuntimeRequest, sender: SenderInfo) => Promise<unknown>;

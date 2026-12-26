@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bookmark, BookmarkCheck, Copy, Sparkles, StickyNote } from 'lucide-react';
-import { findMessageHost, getMessageId, getMessageRole, getTurnIndex } from '@/chatgpt/selectors';
+import {
+  findMessageHost,
+  getMessageId,
+  getMessageNodes,
+  getMessageRole,
+  getTurnIndex,
+} from '@/chatgpt/selectors';
+import { captureAnchorContext } from '@/chatgpt/text-range';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { MessageRole } from '@/data/schema';
 import { isNotesInteractive } from '@/domain/feature-capabilities';
@@ -19,6 +26,9 @@ interface SelectionSnapshot {
   messageId: string | null;
   messageIndex: number;
   role: MessageRole;
+  anchorOccurrence?: number;
+  anchorPrefix?: string;
+  anchorSuffix?: string;
 }
 
 function elementFor(node: Node): Element | null {
@@ -29,6 +39,28 @@ function roleFrom(value: string | null): MessageRole {
   return value === 'user' || value === 'assistant' || value === 'system' || value === 'tool'
     ? value
     : 'unknown';
+}
+
+function resolveDomTurnIndex(
+  element: Element,
+  host: HTMLElement,
+  messageId: string | null,
+): number | null {
+  const nodes = getMessageNodes();
+  if (nodes.length === 0) return null;
+
+  const matchIndex = nodes.findIndex(
+    (node) => node === host || node.contains(host) || node.contains(element),
+  );
+  if (matchIndex !== -1) return matchIndex;
+
+  if (messageId) {
+    const byIdIndex = nodes.findIndex((node) => getMessageId(node) === messageId);
+    if (byIdIndex !== -1) return byIdIndex;
+  }
+
+  const descendantIndex = nodes.findIndex((node) => host.contains(node));
+  return descendantIndex !== -1 ? descendantIndex : null;
 }
 
 /**
@@ -51,6 +83,7 @@ export function SelectionActions() {
       state.paletteOpen ||
       state.optimizerOpen ||
       state.promptPaletteOpen ||
+      Boolean(state.detailsConversation) ||
       Boolean(state.pendingPrompt),
   );
   const [snapshot, setSnapshot] = useState<SelectionSnapshot | null>(null);
@@ -101,8 +134,12 @@ export function SelectionActions() {
       const messageId = getMessageId(host);
       const turns = groupConversationTurns(detailRef.current?.messages ?? []);
       const found = messageId ? turns.find((turn) => turn.message.id === messageId) : undefined;
-      const messageIndex = found ? found.index : (getTurnIndex(element) ?? 0);
+      const messageIndex = found
+        ? found.index
+        : (getTurnIndex(element) ?? resolveDomTurnIndex(element, host, messageId) ?? 0);
       const maxLeft = Math.max(90, window.innerWidth - 90);
+
+      const anchorContext = captureAnchorContext(document, host, range, text);
 
       setSnapshot({
         text,
@@ -111,6 +148,7 @@ export function SelectionActions() {
         messageId,
         messageIndex,
         role: roleFrom(getMessageRole(host)),
+        ...(anchorContext ?? {}),
       });
     };
 
@@ -208,6 +246,11 @@ export function SelectionActions() {
       messageIndex: snapshot.messageIndex,
       role: snapshot.role,
       anchorText: snapshot.text.slice(0, 2_000),
+      ...(snapshot.anchorOccurrence !== undefined
+        ? { anchorOccurrence: snapshot.anchorOccurrence }
+        : {}),
+      ...(snapshot.anchorPrefix !== undefined ? { anchorPrefix: snapshot.anchorPrefix } : {}),
+      ...(snapshot.anchorSuffix !== undefined ? { anchorSuffix: snapshot.anchorSuffix } : {}),
     });
     void updateSettings({ ui: { railTab: 'notes', railOpen: true } }).catch(() => {});
     clearSelection();

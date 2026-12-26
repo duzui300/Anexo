@@ -11,7 +11,9 @@ import { useUiStore } from '@/stores/ui-store';
 
 const mocks = vi.hoisted(() => ({
   dispatch: vi.fn(async (command: unknown) => command),
-  setComposerText: vi.fn((_text: string) => true),
+  insertComposerText: vi.fn((_text: string) => true),
+  restoreComposerFocus: vi.fn(() => true),
+  clearComposerSelection: vi.fn(),
   downloadText: vi.fn(),
   request: vi.fn(async (_payload: unknown) => ({})),
   startAiRequest: vi.fn(),
@@ -28,7 +30,9 @@ vi.mock('@/stores/actions', () => ({
 }));
 
 vi.mock('@/chatgpt/composer', () => ({
-  setComposerText: (text: string) => mocks.setComposerText(text),
+  insertComposerText: (text: string) => mocks.insertComposerText(text),
+  restoreComposerFocus: () => mocks.restoreComposerFocus(),
+  clearComposerSelection: () => mocks.clearComposerSelection(),
 }));
 
 vi.mock('@/data/import-export', () => ({
@@ -37,6 +41,9 @@ vi.mock('@/data/import-export', () => ({
 
 vi.mock('@/platform/messaging', () => ({
   request: (payload: unknown) => mocks.request(payload),
+  openOptionsPage: () => {
+    void Promise.resolve(mocks.request({ type: 'ui:openOptions' })).catch(() => {});
+  },
 }));
 
 vi.mock('@/ai/transport', () => ({
@@ -72,7 +79,9 @@ vi.mock('wxt/browser', () => ({
 
 beforeEach(() => {
   mocks.dispatch.mockReset().mockImplementation(async (command: unknown) => command);
-  mocks.setComposerText.mockReset().mockReturnValue(true);
+  mocks.insertComposerText.mockReset().mockReturnValue(true);
+  mocks.restoreComposerFocus.mockReset().mockReturnValue(true);
+  mocks.clearComposerSelection.mockReset();
   mocks.downloadText.mockReset();
   mocks.request.mockReset().mockResolvedValue({});
   mocks.startAiRequest.mockReset();
@@ -297,7 +306,7 @@ describe('PromptPalette template variables', () => {
     render(<PromptPalette />);
     fireEvent.click(screen.getByRole('option', { name: /Plain prompt/ }));
 
-    expect(mocks.setComposerText).toHaveBeenCalledWith('Summarize the discussion.');
+    expect(mocks.insertComposerText).toHaveBeenCalledWith('Summarize the discussion.');
     expect(useUiStore.getState().promptPaletteOpen).toBe(false);
   });
 
@@ -318,7 +327,7 @@ describe('PromptPalette template variables', () => {
     render(<PromptPalette />);
     fireEvent.click(screen.getByRole('option', { name: /Code review/ }));
 
-    expect(mocks.setComposerText).not.toHaveBeenCalled();
+    expect(mocks.insertComposerText).not.toHaveBeenCalled();
     expect(screen.getByText('Fill in template variables')).toBeInTheDocument();
 
     const languageInput = screen.getByLabelText('language') as HTMLInputElement;
@@ -329,7 +338,7 @@ describe('PromptPalette template variables', () => {
     fireEvent.change(topicInput, { target: { value: 'error handling' } });
     fireEvent.click(screen.getByRole('button', { name: 'Insert' }));
 
-    expect(mocks.setComposerText).toHaveBeenCalledWith(
+    expect(mocks.insertComposerText).toHaveBeenCalledWith(
       'Review this TypeScript code for error handling (TypeScript).',
     );
     expect(useUiStore.getState().promptPaletteOpen).toBe(false);
@@ -353,12 +362,12 @@ describe('PromptLibrary insertion and variable-fill modal handoff', () => {
     render(<PromptLibrary />);
     fireEvent.click(screen.getByRole('button', { name: 'Insert' }));
 
-    expect(mocks.setComposerText).toHaveBeenCalledWith('Summarize the key decisions.');
+    expect(mocks.insertComposerText).toHaveBeenCalledWith('Summarize the key decisions.');
     expect(useUiStore.getState().pendingPrompt).toBeNull();
   });
 
   it('shows inline no-composer notice when direct insertion fails', () => {
-    mocks.setComposerText.mockReturnValue(false);
+    mocks.insertComposerText.mockReturnValue(false);
     const db = createDefaultDb(1000);
     db.prompts.plain = {
       id: 'plain',
@@ -399,7 +408,7 @@ describe('PromptLibrary insertion and variable-fill modal handoff', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Insert' }));
-    expect(mocks.setComposerText).not.toHaveBeenCalled();
+    expect(mocks.insertComposerText).not.toHaveBeenCalled();
     expect(useUiStore.getState().pendingPrompt?.id).toBe('review');
 
     const languageInput = screen.getByLabelText('language') as HTMLInputElement;
@@ -412,7 +421,7 @@ describe('PromptLibrary insertion and variable-fill modal handoff', () => {
     fireEvent.change(codeTextarea, { target: { value: snippet } });
     fireEvent.keyDown(codeTextarea, { key: 'Enter', ctrlKey: true });
 
-    expect(mocks.setComposerText).toHaveBeenCalledWith(
+    expect(mocks.insertComposerText).toHaveBeenCalledWith(
       'Review the following TypeScript change for correctness, edge cases, and maintainability. List concrete issues by severity and suggest minimal fixes:\n\nconst a = 1;\nconst b = 2;',
     );
     expect(useUiStore.getState().pendingPrompt).toBeNull();
@@ -644,5 +653,176 @@ describe('PromptLibrary AI optimization and error/notice actions', () => {
     });
     expect(screen.getByText('Too many requests')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open AI settings' })).toBeNull();
+  });
+});
+
+describe('PromptLibrary error handling, import trigger, and insert timer cleanup', () => {
+  it('surfaces errors when installing or removing a starter pack fails', async () => {
+    const targetPack = PROMPT_PACKS[0]!;
+    mocks.dispatch.mockRejectedValueOnce(new Error('Install pack failed'));
+
+    render(<PromptLibrary />);
+
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Install' })[0]!);
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Install pack failed')).toBeInTheDocument();
+
+    // Mark pack installed so Remove button appears, then reject removal
+    const db = createDefaultDb(1000);
+    db.installedPacks[`pack_${targetPack.slug}`] = {
+      id: `pack_${targetPack.slug}`,
+      name: targetPack.name,
+      slug: targetPack.slug,
+      version: targetPack.version,
+      installedAt: 1000,
+    };
+    act(() => {
+      useDbStore.setState({ db, hydrated: true, error: null });
+    });
+
+    mocks.dispatch.mockRejectedValueOnce(new Error('Remove pack failed'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Remove pack failed')).toBeInTheDocument();
+  });
+
+  it('resets edit form and delete confirmation when removing a pack containing that prompt', async () => {
+    const targetPack = PROMPT_PACKS[0]!;
+    const source = packSource(targetPack.slug);
+    const db = createDefaultDb(1000);
+    db.installedPacks[`pack_${targetPack.slug}`] = {
+      id: `pack_${targetPack.slug}`,
+      name: targetPack.name,
+      slug: targetPack.slug,
+      version: targetPack.version,
+      installedAt: 1000,
+    };
+    db.prompts.pack_p1 = {
+      id: 'pack_p1',
+      label: 'Pack prompt',
+      content: 'Pack prompt content',
+      source,
+      sourceMessageId: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    mocks.dispatch.mockImplementationOnce(async (command: unknown) => {
+      const next = applyCommand(useDbStore.getState().db, command as DbCommand);
+      useDbStore.setState({ db: next });
+      return next;
+    });
+
+    render(<PromptLibrary />);
+
+    // Enter edit mode and open delete confirmation for pack_p1
+    fireEvent.click(screen.getByRole('button', { name: 'Edit prompt' }));
+    const promptRow = screen.getByText('Pack prompt').closest('.ax-prompt-row')!;
+    const rowButtons = Array.from(promptRow.querySelectorAll('button'));
+    fireEvent.click(rowButtons[rowButtons.length - 1]!);
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
+
+    // Removing the pack clears both edit form and confirmation state
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+    expect((screen.getByPlaceholderText('e.g. Code review') as HTMLInputElement).value).toBe('');
+  });
+
+  it('surfaces errors when deleting a prompt fails', async () => {
+    const db = createDefaultDb(1000);
+    db.prompts.p1 = {
+      id: 'p1',
+      label: 'Delete me',
+      content: 'Prompt content',
+      source: 'manual',
+      sourceMessageId: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    render(<PromptLibrary />);
+
+    const promptRow = screen.getByText('Delete me').closest('.ax-prompt-row')!;
+    const rowButtons = Array.from(promptRow.querySelectorAll('button'));
+    fireEvent.click(rowButtons[rowButtons.length - 1]!);
+
+    mocks.dispatch.mockRejectedValueOnce(new Error('Delete failed'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Delete failed')).toBeInTheDocument();
+  });
+
+  it('triggers the hidden file input when clicking the Import button', () => {
+    const { container } = render(<PromptLibrary />);
+    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const clickSpy = vi.spyOn(fileInput, 'click').mockImplementation(() => {});
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    clickSpy.mockRestore();
+  });
+
+  it('clears the insertedId timer on repeat inserts and on component unmount', () => {
+    vi.useFakeTimers();
+    try {
+      const clearTimeoutSpy = vi.spyOn(window, 'clearTimeout');
+      const db = createDefaultDb(1000);
+      db.prompts.p1 = {
+        id: 'p1',
+        label: 'Quick insert',
+        content: 'Insert this text.',
+        source: 'manual',
+        sourceMessageId: null,
+        createdAt: 1000,
+        updatedAt: 1000,
+      };
+      useDbStore.setState({ db, hydrated: true, error: null });
+
+      const { unmount } = render(<PromptLibrary />);
+
+      // First insert schedules timer and shows Inserted
+      fireEvent.click(screen.getByRole('button', { name: 'Insert' }));
+      expect(screen.getByRole('button', { name: 'Inserted' })).toBeInTheDocument();
+
+      // Repeat insert before 1,800 ms clears the prior timer
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Inserted' }));
+      expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
+
+      // Still Inserted 1,000 ms later because the timer was reset
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      expect(screen.getByRole('button', { name: 'Inserted' })).toBeInTheDocument();
+
+      // Resets to Insert after the full 1,800 ms elapses
+      act(() => {
+        vi.advanceTimersByTime(800);
+      });
+      expect(screen.getByRole('button', { name: 'Insert' })).toBeInTheDocument();
+
+      // Inserting again and unmounting clears the pending timer
+      fireEvent.click(screen.getByRole('button', { name: 'Insert' }));
+      expect(screen.getByRole('button', { name: 'Inserted' })).toBeInTheDocument();
+      const clearsBeforeUnmount = clearTimeoutSpy.mock.calls.length;
+      unmount();
+      expect(clearTimeoutSpy.mock.calls.length).toBe(clearsBeforeUnmount + 1);
+      clearTimeoutSpy.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

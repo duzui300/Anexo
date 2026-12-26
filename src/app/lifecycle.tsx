@@ -3,22 +3,35 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { browser } from 'wxt/browser';
 import { invalidateChatGptAccessToken } from '@/chatgpt/auth';
 import { getConversationId } from '@/chatgpt/selectors';
-import { fetchDbSnapshot, watchDb } from '@/data/repository';
+import { fetchDbSnapshot, watchDbUpdates } from '@/data/repository';
 import { conversationQueryClient } from '@/features/conversations/query-client';
 import type { Theme } from '@/data/schema';
 import { getLocale, setLocale } from '@/i18n';
 import { log } from '@/platform/logger';
 import { useDbStore } from '@/stores/db-store';
+import { useSessionAiStore } from '@/stores/session-ai-store';
+import { useSideChatStore } from '@/stores/sidechat-store';
 import { useUiStore } from '@/stores/ui-store';
+import { LiveTurnWatcher } from './live-turn-watcher';
 import { OverlayApp } from './overlay/App';
 import { RailApp } from './rail/App';
+import { clearFollowupsCache } from './rail/FollowupsPanel';
 import { SidebarApp } from './sidebar/App';
-import { hydratePendingFolderAssignment } from './sidebar/pending-folder';
+import { hydratePendingFolderAssignment, resetPendingFolderCache } from './sidebar/pending-folder';
 import { applyTheme, createSurface } from './surface-host';
 import { observeTheme, resolveTheme } from './theme';
 import { TurnDecorations } from './turn-decorations';
 
 let booted = false;
+
+export function clearTransientTabState(): void {
+  invalidateChatGptAccessToken();
+  conversationQueryClient.clear();
+  useSessionAiStore.getState().clear();
+  useSideChatStore.getState().clear();
+  clearFollowupsCache();
+  resetPendingFolderCache();
+}
 
 async function waitForBody(): Promise<void> {
   if (document.body) return;
@@ -74,6 +87,7 @@ export async function boot(ctx?: BootContext): Promise<void> {
       <QueryClientProvider client={conversationQueryClient}>
         <OverlayApp />
         <TurnDecorations />
+        <LiveTurnWatcher />
       </QueryClientProvider>,
     );
 
@@ -81,8 +95,11 @@ export async function boot(ctx?: BootContext): Promise<void> {
       for (const surface of surfaces) surface.root.lang = getLocale();
     };
 
-    const unsubscribeDb = watchDb((db) => {
+    const unsubscribeDb = watchDbUpdates((db, meta) => {
       if (db.revision < useDbStore.getState().db.revision) return;
+      if (meta?.reason === 'reset') {
+        clearTransientTabState();
+      }
       setLocale(db.settings.locale);
       useDbStore.getState().setDb(db);
       applyLocale();
@@ -144,8 +161,7 @@ export async function boot(ctx?: BootContext): Promise<void> {
       if (cleaned) return;
       cleaned = true;
       booted = false;
-      invalidateChatGptAccessToken();
-      conversationQueryClient.clear();
+      clearTransientTabState();
       window.removeEventListener('pagehide', onPageHide);
       unsubscribeDb();
       unsubscribeStore();

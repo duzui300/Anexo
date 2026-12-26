@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ComposerTools } from '@/app/overlay/ComposerTools';
+import { clearComposerSelection } from '@/chatgpt/composer';
 import { createDefaultDb } from '@/data/defaults';
 import { useDbStore } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
@@ -14,9 +15,13 @@ vi.mock('@/chatgpt/selectors', () => ({
   getComposer: () => mocks.composer,
 }));
 
-vi.mock('@/chatgpt/composer', () => ({
-  getComposerText: () => mocks.text,
-}));
+vi.mock('@/chatgpt/composer', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    getComposerText: () => mocks.text,
+  };
+});
 
 vi.mock('wxt/browser', () => ({
   browser: {
@@ -50,7 +55,9 @@ beforeEach(() => {
       toJSON: () => ({}),
     }) as DOMRect;
   document.body.appendChild(mocks.composer);
-  useUiStore.setState({ optimizerOpen: false, optimizerInput: '' });
+  useUiStore.setState({ optimizerOpen: false, optimizerInput: '', promptPaletteOpen: false });
+  clearComposerSelection();
+  window.getSelection()?.removeAllRanges();
   const db = createDefaultDb(1000);
   db.settings.ai.enabled = true;
   db.settings.features.promptOptimizer = true;
@@ -58,6 +65,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearComposerSelection();
+  window.getSelection()?.removeAllRanges();
   cleanup();
   document.body.innerHTML = '';
 });
@@ -80,5 +89,73 @@ describe('ComposerTools optimizer shortcut', () => {
 
     expect(useUiStore.getState().optimizerOpen).toBe(true);
     expect(useUiStore.getState().optimizerInput).toBe('Draft prompt');
+  });
+});
+
+describe('ComposerTools // prompt trigger', () => {
+  it('opens PromptPalette on mid-draft // in a textarea composer and ignores URL protocols', () => {
+    const textarea = document.createElement('textarea');
+    document.body.appendChild(textarea);
+    mocks.composer = textarea;
+
+    render(<ComposerTools />);
+
+    // Typing https:// should NOT trigger
+    textarea.value = 'Check https://';
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    fireEvent.input(textarea);
+    expect(useUiStore.getState().promptPaletteOpen).toBe(false);
+
+    // Typing // after whitespace mid-draft SHOULD trigger
+    textarea.value = 'Existing draft //';
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    fireEvent.input(textarea);
+    expect(useUiStore.getState().promptPaletteOpen).toBe(true);
+  });
+
+  it('opens PromptPalette on mid-draft // inside a nested contenteditable child node', () => {
+    const editable = document.createElement('div');
+    Object.defineProperty(editable, 'isContentEditable', { value: true, configurable: true });
+    const paragraph = document.createElement('p');
+    const textNode = document.createTextNode('Existing draft // tail');
+    paragraph.appendChild(textNode);
+    editable.appendChild(paragraph);
+    document.body.appendChild(editable);
+    mocks.composer = editable;
+
+    render(<ComposerTools />);
+
+    const range = document.createRange();
+    range.setStart(textNode, 'Existing draft //'.length);
+    range.collapse(true);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+
+    fireEvent.input(paragraph);
+    expect(useUiStore.getState().promptPaletteOpen).toBe(true);
+  });
+
+  it('ignores // during IME composition', () => {
+    const textarea = document.createElement('textarea');
+    document.body.appendChild(textarea);
+    mocks.composer = textarea;
+
+    render(<ComposerTools />);
+
+    textarea.value = 'Draft //';
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+
+    fireEvent.compositionStart(textarea);
+    fireEvent.input(textarea);
+    expect(useUiStore.getState().promptPaletteOpen).toBe(false);
+
+    fireEvent.compositionEnd(textarea);
+    const composingEvent = new InputEvent('input', { bubbles: true, isComposing: true });
+    textarea.dispatchEvent(composingEvent);
+    expect(useUiStore.getState().promptPaletteOpen).toBe(false);
+
+    fireEvent.input(textarea);
+    expect(useUiStore.getState().promptPaletteOpen).toBe(true);
   });
 });

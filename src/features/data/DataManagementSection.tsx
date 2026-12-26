@@ -12,6 +12,8 @@ export interface DataManagementSectionProps {
   resetConfirmRole?: 'alert' | 'note';
   resetConfirmClassName?: string;
   resetConfirmStyle?: CSSProperties;
+  workspaceResetLabel?: string;
+  workspaceResetConfirmText?: string;
   actionsClassName?: string;
   actionsStyle?: CSSProperties;
   middleSlot?: ReactNode;
@@ -25,6 +27,8 @@ export function DataManagementSection({
   resetConfirmRole = 'alert',
   resetConfirmClassName,
   resetConfirmStyle,
+  workspaceResetLabel,
+  workspaceResetConfirmText,
   actionsClassName = 'ax-inline ax-settings-actions',
   actionsStyle,
   middleSlot,
@@ -57,6 +61,36 @@ export function DataManagementSection({
           className="ax-visually-hidden"
           onChange={(event) => void transfer.onImport(event)}
         />
+        {workspaceResetLabel ? (
+          transfer.confirmWorkspaceReset ? (
+            <>
+              <button
+                type="button"
+                className="ax-btn ax-btn--danger"
+                onClick={() => void transfer.onWorkspaceReset()}
+              >
+                <Trash2 size={14} />
+                {t('common.confirm')}
+              </button>
+              <button
+                type="button"
+                className="ax-btn"
+                onClick={() => transfer.setConfirmWorkspaceReset(false)}
+              >
+                {t('common.cancel')}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="ax-btn ax-btn--danger"
+              onClick={() => void transfer.onWorkspaceReset()}
+            >
+              <Trash2 size={14} />
+              {workspaceResetLabel}
+            </button>
+          )
+        ) : null}
         {transfer.confirmReset ? (
           <>
             <button
@@ -86,6 +120,11 @@ export function DataManagementSection({
           </button>
         )}
       </div>
+      {transfer.confirmWorkspaceReset && workspaceResetConfirmText ? (
+        <p className={resetConfirmClassName} role="note" style={resetConfirmStyle}>
+          {workspaceResetConfirmText}
+        </p>
+      ) : null}
       {transfer.confirmReset ? (
         <p className={resetConfirmClassName} role={resetConfirmRole} style={resetConfirmStyle}>
           {resetConfirmText}

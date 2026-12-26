@@ -52,8 +52,9 @@ const mocks = vi.hoisted(() => ({
   conversationId: 'conv-tool-1' as string | null,
   detail: null as ConversationDetail | null,
   dispatch: vi.fn(async (_command: DbCommand) => {}),
-  jumpToMessage: vi.fn(async (_target: unknown) => {}),
-  takePendingJump: vi.fn(async (_id: string) => null as null | Record<string, unknown>),
+  jumpToMessage: vi.fn(async (..._args: unknown[]) => 'found' as const),
+  getPendingJump: vi.fn(async (_id: string) => null as null | Record<string, unknown>),
+  clearPendingJump: vi.fn(async () => {}),
   getConversation: vi.fn(async (_id: string) => null as ConversationDetail | null),
   startAiRequest: vi.fn((..._args: unknown[]) => ({ cancel: vi.fn() })),
 }));
@@ -72,12 +73,14 @@ vi.mock('@/stores/actions', () => ({
 }));
 
 vi.mock('@/app/rail/jump', () => ({
-  jumpToMessage: (target: unknown) => mocks.jumpToMessage(target),
+  jumpToMessage: (...args: unknown[]) => mocks.jumpToMessage(...args),
 }));
 
 vi.mock('@/app/rail/pending-jump', () => ({
   setPendingJump: vi.fn(async () => {}),
-  takePendingJump: (id: string) => mocks.takePendingJump(id),
+  getPendingJump: (id: string) => mocks.getPendingJump(id),
+  clearPendingJump: () => mocks.clearPendingJump(),
+  takePendingJump: vi.fn(async () => null),
 }));
 
 vi.mock('@/chatgpt/conversations', () => ({
@@ -146,8 +149,10 @@ beforeEach(() => {
   mocks.detail = makeDetail(TOOL_CONVERSATION_MESSAGES);
   mocks.dispatch.mockClear();
   mocks.jumpToMessage.mockClear();
-  mocks.takePendingJump.mockReset();
-  mocks.takePendingJump.mockResolvedValue(null);
+  mocks.getPendingJump.mockReset();
+  mocks.getPendingJump.mockResolvedValue(null);
+  mocks.clearPendingJump.mockReset();
+  mocks.clearPendingJump.mockResolvedValue(undefined);
   mocks.getConversation.mockReset();
   mocks.getConversation.mockResolvedValue(makeDetail(TOOL_CONVERSATION_MESSAGES));
   mocks.startAiRequest.mockClear();
@@ -311,7 +316,7 @@ describe('tool-step consumer consistency', () => {
   });
 
   it('RailApp pending jump uses grouped total 2', async () => {
-    mocks.takePendingJump.mockResolvedValue({
+    mocks.getPendingJump.mockResolvedValue({
       conversationId: 'conv-tool-1',
       messageId: 'msg-assistant-1',
       messageIndex: 1,
@@ -330,7 +335,9 @@ describe('tool-step consumer consistency', () => {
           index: 1,
           total: 2,
         }),
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
       );
+      expect(mocks.clearPendingJump).toHaveBeenCalledTimes(1);
     });
   });
 

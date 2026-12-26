@@ -3,6 +3,7 @@ import { createDefaultDb } from '@/data/defaults';
 import type { FeatureSettings } from '@/data/schema';
 import {
   isBoardAvailable,
+  isBulkAvailable,
   isNotesInteractive,
   isOrganizerAvailable,
   isRailTabAvailable,
@@ -19,6 +20,13 @@ describe('feature-capabilities', () => {
     expect(isBoardAvailable(features({ sidebar: true }))).toBe(true);
     expect(isOrganizerAvailable(features({ sidebar: false }))).toBe(false);
     expect(isBoardAvailable(features({ sidebar: false }))).toBe(false);
+  });
+
+  it('derives bulk availability from both sidebar and bulk toggles', () => {
+    expect(isBulkAvailable(features({ sidebar: true, bulk: true }))).toBe(true);
+    expect(isBulkAvailable(features({ sidebar: false, bulk: true }))).toBe(false);
+    expect(isBulkAvailable(features({ sidebar: true, bulk: false }))).toBe(false);
+    expect(isBulkAvailable(features({ sidebar: false, bulk: false }))).toBe(false);
   });
 
   it('derives interactive notes availability from both rightRail and notes', () => {

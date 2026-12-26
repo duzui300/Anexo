@@ -1,21 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CornerDownLeft, Search } from 'lucide-react';
-import { setComposerText } from '@/chatgpt/composer';
+import {
+  clearComposerSelection,
+  insertComposerText,
+  restoreComposerFocus,
+} from '@/chatgpt/composer';
 import { getComposer } from '@/chatgpt/selectors';
 import type { Prompt } from '@/data/schema';
+import { rankByQuery } from '@/domain/command-search';
+import { previewText } from '@/domain/preview-text';
 import { extractPromptVariables } from '@/domain/prompt-variables';
 import { t } from '@/i18n';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
+import { useDialogFocus } from '@/ui/use-dialog-focus';
 import { PromptVariableForm } from './PromptVariableForm';
 
-function preview(text: string, length = 140): string {
-  return text.replace(/\s+/g, ' ').trim().slice(0, length);
-}
-
-export function PromptPalette() {
-  const open = useUiStore((state) => state.promptPaletteOpen);
-  const close = useUiStore((state) => state.closePromptPalette);
+function PromptPaletteInner({ onClose }: { onClose: () => void }) {
   const openCommandCenter = useUiStore((state) => state.openCommandCenter);
   const prompts = useDbStore((state) => state.db.prompts);
   const settings = useSettings();
@@ -25,41 +26,34 @@ export function PromptPalette() {
   const [notice, setNotice] = useState<string | null>(null);
   const [bottomInset, setBottomInset] = useState(96);
   const [maxHeight, setMaxHeight] = useState(560);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const firstVarRef = useRef<HTMLElement | null>(null);
+  const initialCommandCenterOpenRef = useRef(useUiStore.getState().commandCenterOpen);
 
-  useEffect(() => {
-    if (!open) {
-      setSelectedPrompt(null);
-      setNotice(null);
-      return;
-    }
-    setQuery('');
-    setActive(0);
+  const goBack = () => {
     setSelectedPrompt(null);
     setNotice(null);
     window.setTimeout(() => inputRef.current?.focus(), 0);
-  }, [open]);
+  };
+
+  useDialogFocus(
+    dialogRef,
+    () => {
+      onClose();
+      restoreComposerFocus();
+    },
+    inputRef,
+    () => {
+      if (!selectedPrompt) return false;
+      goBack();
+      return true;
+    },
+    () => !(!initialCommandCenterOpenRef.current && useUiStore.getState().commandCenterOpen),
+  );
 
   useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      if (selectedPrompt) {
-        setSelectedPrompt(null);
-        setNotice(null);
-        window.setTimeout(() => inputRef.current?.focus(), 0);
-        return;
-      }
-      close();
-    };
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [close, open, selectedPrompt]);
-
-  useEffect(() => {
-    if (!open) return;
     const update = () => {
       const composer = getComposer();
       const top = composer?.getBoundingClientRect().top;
@@ -80,19 +74,18 @@ export function PromptPalette() {
       window.removeEventListener('resize', update);
       window.removeEventListener('scroll', update, true);
     };
-  }, [open]);
+  }, []);
 
   const items = useMemo(() => {
     if (!settings.features.promptLibrary) return [];
-    const needle = query.trim().toLowerCase();
-    return Object.values(prompts)
-      .filter(
-        (prompt) =>
-          !needle ||
-          prompt.label.toLowerCase().includes(needle) ||
-          prompt.content.toLowerCase().includes(needle),
-      )
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+    const ordered = Object.values(prompts)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map((prompt) => ({
+        prompt,
+        label: prompt.label,
+        hint: prompt.content,
+      }));
+    return rankByQuery(ordered, query).map((entry) => entry.prompt);
   }, [prompts, query, settings.features.promptLibrary]);
 
   useEffect(() => {
@@ -103,14 +96,19 @@ export function PromptPalette() {
     if (active >= items.length) setActive(Math.max(0, items.length - 1));
   }, [items.length, active]);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (selectedPrompt) return;
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-prompt-index="${active}"]`)
+      ?.scrollIntoView?.({ block: 'nearest' });
+  }, [active, selectedPrompt]);
 
   const choose = (prompt: Prompt) => {
     setNotice(null);
     const variables = extractPromptVariables(prompt.content);
     if (variables.length === 0) {
-      if (setComposerText(prompt.content)) {
-        close();
+      if (insertComposerText(prompt.content)) {
+        onClose();
       } else {
         setNotice(t('palette.noComposer'));
       }
@@ -120,28 +118,28 @@ export function PromptPalette() {
     window.setTimeout(() => firstVarRef.current?.focus(), 0);
   };
 
-  const goBack = () => {
-    setSelectedPrompt(null);
-    setNotice(null);
-    window.setTimeout(() => inputRef.current?.focus(), 0);
-  };
-
   const submitRendered = (rendered: string) => {
-    if (setComposerText(rendered)) {
+    if (insertComposerText(rendered)) {
       setNotice(null);
-      close();
+      onClose();
       return;
     }
     setNotice(t('palette.noComposer'));
+  };
+
+  const dismiss = () => {
+    clearComposerSelection();
+    onClose();
   };
 
   return (
     <div
       className="ax-backdrop ax-prompt-backdrop"
       style={{ paddingBottom: bottomInset }}
-      onClick={close}
+      onClick={dismiss}
     >
       <div
+        ref={dialogRef}
         className="ax-prompt-palette"
         role="dialog"
         aria-modal="true"
@@ -182,6 +180,13 @@ export function PromptPalette() {
               <input
                 ref={inputRef}
                 className="ax-input"
+                role="combobox"
+                aria-expanded="true"
+                aria-controls="ax-prompt-palette-list"
+                aria-autocomplete="list"
+                aria-activedescendant={
+                  items[active] ? `ax-prompt-palette-item-${items[active]!.id}` : undefined
+                }
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={t('prompts.palettePlaceholder')}
@@ -195,6 +200,16 @@ export function PromptPalette() {
                   if (event.key === 'ArrowUp') {
                     event.preventDefault();
                     setActive((current) => Math.max(0, current - 1));
+                    return;
+                  }
+                  if (event.key === 'Home') {
+                    event.preventDefault();
+                    setActive(0);
+                    return;
+                  }
+                  if (event.key === 'End') {
+                    event.preventDefault();
+                    setActive(Math.max(0, items.length - 1));
                     return;
                   }
                   if (event.key === 'Enter') {
@@ -217,7 +232,7 @@ export function PromptPalette() {
                   className="ax-btn"
                   style={{ marginTop: 8 }}
                   onClick={() => {
-                    close();
+                    dismiss();
                     openCommandCenter('library');
                   }}
                 >
@@ -225,20 +240,30 @@ export function PromptPalette() {
                 </button>
               </div>
             ) : (
-              <div className="ax-prompt-palette__list" role="listbox">
+              <div
+                ref={listRef}
+                id="ax-prompt-palette-list"
+                className="ax-prompt-palette__list"
+                role="listbox"
+              >
                 {items.map((prompt, index) => (
                   <button
                     key={prompt.id}
+                    id={`ax-prompt-palette-item-${prompt.id}`}
                     type="button"
                     role="option"
+                    tabIndex={-1}
                     aria-selected={index === active}
+                    data-prompt-index={index}
                     className="ax-prompt-palette__item"
                     data-active={index === active}
                     onMouseEnter={() => setActive(index)}
                     onClick={() => choose(prompt)}
                   >
                     <span className="ax-prompt-palette__label">{prompt.label}</span>
-                    <span className="ax-prompt-palette__preview">{preview(prompt.content)}</span>
+                    <span className="ax-prompt-palette__preview">
+                      {previewText(prompt.content, 140)}
+                    </span>
                     {index === active ? (
                       <span className="ax-prompt-palette__enter">
                         <CornerDownLeft size={12} />
@@ -257,4 +282,12 @@ export function PromptPalette() {
       </div>
     </div>
   );
+}
+
+export function PromptPalette() {
+  const open = useUiStore((state) => state.promptPaletteOpen);
+  const close = useUiStore((state) => state.closePromptPalette);
+
+  if (!open) return null;
+  return <PromptPaletteInner onClose={close} />;
 }

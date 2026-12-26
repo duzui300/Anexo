@@ -7,6 +7,8 @@ import {
   removeBookmarkBadges,
 } from '@/chatgpt/turn-decorations';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
+import type { DbCommand } from '@/data/commands';
+import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 
 /**
@@ -50,7 +52,23 @@ export function TurnDecorations() {
       }
 
       if (notesEnabled) {
-        applyNoteHighlights(document, notes);
+        applyNoteHighlights(document, notes, ({ matchedIds, unmatchedIds }) => {
+          const latestNotes = useDbStore.getState().db.notes;
+          const commands: DbCommand[] = [];
+          for (const id of matchedIds) {
+            if (latestNotes[id]?.orphaned) {
+              commands.push({ kind: 'note/update', id, patch: { orphaned: false } });
+            }
+          }
+          for (const id of unmatchedIds) {
+            if (latestNotes[id] && !latestNotes[id].orphaned) {
+              commands.push({ kind: 'note/update', id, patch: { orphaned: true } });
+            }
+          }
+          if (commands.length > 0) {
+            void dispatchAndCommit({ kind: 'batch', commands }).catch(() => {});
+          }
+        });
       } else {
         clearNoteHighlights(document);
       }

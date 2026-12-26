@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultDb, DEFAULT_SETTINGS } from '@/data/defaults';
-import { downloadBlob, downloadText, parseDbFile, serializeDb } from '@/data/import-export';
+import {
+  downloadBlob,
+  downloadText,
+  MAX_IMPORT_FILE_BYTES,
+  parseDbFile,
+  serializeDb,
+} from '@/data/import-export';
+import { MAX_COLLAPSED_FOLDER_IDS, MAX_FOLDERS } from '@/data/schema';
 
 describe('parseDbFile and serializeDb', () => {
   it('round-trips a serialized Anexo backup', () => {
@@ -69,6 +76,153 @@ describe('parseDbFile and serializeDb', () => {
 
   it('rejects invalid JSON with a specific message', () => {
     expect(() => parseDbFile('{')).toThrow(/not valid JSON/);
+  });
+
+  it('rejects payloads exceeding MAX_IMPORT_FILE_BYTES before parsing', () => {
+    const oversizedAscii = ' '.repeat(MAX_IMPORT_FILE_BYTES + 1);
+    expect(() => parseDbFile(oversizedAscii)).toThrow(/too large/i);
+
+    // Multi-byte UTF-8 characters can exceed the byte cap even when text.length is below it.
+    const multibyteChar = '€'; // 3 bytes in UTF-8, 1 UTF-16 code unit
+    const oversizedUtf8 = multibyteChar.repeat(Math.floor(MAX_IMPORT_FILE_BYTES / 3) + 1);
+    expect(oversizedUtf8.length).toBeLessThan(MAX_IMPORT_FILE_BYTES);
+    expect(() => parseDbFile(oversizedUtf8)).toThrow(/too large/i);
+  });
+
+  it('rejects backups exceeding schema collection limits', () => {
+    const tooManyFolders = createDefaultDb(1000);
+    for (let i = 0; i <= MAX_FOLDERS; i += 1) {
+      const id = `f-${i}`;
+      tooManyFolders.folders[id] = {
+        id,
+        name: `Folder ${i}`,
+        color: null,
+        parentId: null,
+        order: i,
+        createdAt: 1000,
+        updatedAt: 1000,
+      };
+    }
+    expect(() => parseDbFile(JSON.stringify(tooManyFolders))).toThrow(/Too many folders/);
+
+    const tooManyCollapsed = createDefaultDb(1000);
+    tooManyCollapsed.settings.ui.collapsedFolderIds = Array.from(
+      { length: MAX_COLLAPSED_FOLDER_IDS + 1 },
+      (_, i) => `f-${i}`,
+    );
+    expect(() => parseDbFile(JSON.stringify(tooManyCollapsed))).toThrow();
+  });
+
+  it('strips or rejects crafted backups containing prototype pollution keys', () => {
+    const base = createDefaultDb(1000);
+    const baseJson = JSON.stringify(base);
+    const protoFolder =
+      '{"__proto__":{"id":"p","name":"Polluted","color":null,"parentId":null,"order":0,"createdAt":1000,"updatedAt":1000}}';
+    const craftedProto = baseJson.replace('"folders":{}', `"folders":${protoFolder}`);
+    const parsedProto = parseDbFile(craftedProto);
+    expect(Object.keys(parsedProto.folders)).toEqual([]);
+    expect(Object.hasOwn(parsedProto.folders, '__proto__')).toBe(false);
+    expect(Object.getPrototypeOf(parsedProto.folders)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>).name).toBeUndefined();
+
+    const craftedConstructor = baseJson.replace(
+      '"conversationFolders":{}',
+      '"conversationFolders":{"constructor":"f1"}',
+    );
+    expect(() => parseDbFile(craftedConstructor)).toThrow(/Invalid record key/);
+
+    const craftedPrototype = baseJson.replace(
+      '"conversationFolders":{}',
+      '"conversationFolders":{"prototype":"f1"}',
+    );
+    expect(() => parseDbFile(craftedPrototype)).toThrow(/Invalid record key/);
+  });
+
+  it('accepts valid conversation IDs including UUIDs and opaque colon identifiers', () => {
+    const db = createDefaultDb(1000);
+    const uuid = '67a1b2c3-d4e5-4f67-89ab-cdef01234567';
+    const localId = 'local-chatgpt:e74d477d-0c25-49d6-9809-4907a11171a4';
+    db.conversationFolders[uuid] = 'f1';
+    db.conversationFolders[localId] = 'f1';
+    db.bookmarks.b1 = {
+      id: 'b1',
+      conversationId: uuid,
+      messageId: 'm1',
+      messageIndex: 0,
+      role: 'assistant',
+      preview: 'Saved reply',
+      conversationTitle: 'Valid chat',
+      createdAt: 1000,
+    };
+    db.notes.n1 = {
+      id: 'n1',
+      conversationId: localId,
+      messageId: 'm2',
+      messageIndex: 1,
+      role: 'user',
+      anchorText: 'Anchor',
+      text: 'Valid note',
+      conversationTitle: 'Local chat',
+      createdAt: 1000,
+      updatedAt: 1000,
+      orphaned: false,
+    };
+
+    const parsed = parseDbFile(JSON.stringify(db));
+    expect(parsed.conversationFolders[uuid]).toBe('f1');
+    expect(parsed.conversationFolders[localId]).toBe('f1');
+    expect(parsed.bookmarks.b1?.conversationId).toBe(uuid);
+    expect(parsed.notes.n1?.conversationId).toBe(localId);
+  });
+
+  it.each([
+    '../auth/logout',
+    '/api/auth/session',
+    '%2e%2e',
+    '%2E%2E',
+    'a%2fb',
+    'a%252fb',
+    'a\\b',
+    '?foo=1',
+    '#bar',
+    '.',
+    '..',
+    'has space',
+    'has\nnewline',
+    'has\u0000null',
+  ])('rejects backup payloads with unsafe conversationId %j', (badId) => {
+    const badBookmarkDb = createDefaultDb(1000);
+    badBookmarkDb.bookmarks.b1 = {
+      id: 'b1',
+      conversationId: badId,
+      messageId: 'm1',
+      messageIndex: 0,
+      role: 'assistant',
+      preview: 'Crafted bookmark',
+      conversationTitle: 'Crafted',
+      createdAt: 1000,
+    };
+    expect(() => parseDbFile(JSON.stringify(badBookmarkDb))).toThrow(/Invalid conversation ID/);
+
+    const badNoteDb = createDefaultDb(1000);
+    badNoteDb.notes.n1 = {
+      id: 'n1',
+      conversationId: badId,
+      messageId: 'm1',
+      messageIndex: 0,
+      role: 'user',
+      anchorText: 'Crafted',
+      text: 'Crafted note',
+      conversationTitle: 'Crafted',
+      createdAt: 1000,
+      updatedAt: 1000,
+      orphaned: false,
+    };
+    expect(() => parseDbFile(JSON.stringify(badNoteDb))).toThrow(/Invalid conversation ID/);
+
+    const badAssignmentDb = createDefaultDb(1000);
+    badAssignmentDb.conversationFolders[badId] = 'f1';
+    expect(() => parseDbFile(JSON.stringify(badAssignmentDb))).toThrow(/Invalid conversation ID/);
   });
 });
 

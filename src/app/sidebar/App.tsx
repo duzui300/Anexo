@@ -154,6 +154,7 @@ export function SidebarApp({ host }: { host: HTMLElement }) {
         ui.paletteOpen ||
         ui.optimizerOpen ||
         ui.promptPaletteOpen ||
+        Boolean(ui.detailsConversation) ||
         Boolean(ui.pendingPrompt)
       ) {
         return;

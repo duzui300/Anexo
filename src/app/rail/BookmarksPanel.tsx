@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Bookmark, BookmarkCheck, Trash2 } from 'lucide-react';
+import { buildConversationPath } from '@/chatgpt/origin';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { newId } from '@/domain/id';
+import { previewText } from '@/domain/preview-text';
 import { groupConversationTurns } from '@/domain/tool-steps';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { t } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
-import { jumpToMessage } from './jump';
+import { useUiStore } from '@/stores/ui-store';
+import { runRailJump } from './jump-controller';
 import { setPendingJump } from './pending-jump';
 
 function dateLabel(value: number): string {
@@ -16,10 +19,6 @@ function dateLabel(value: number): string {
   } catch {
     return '';
   }
-}
-
-function preview(text: string, length = 180): string {
-  return text.replace(/\s+/g, ' ').trim().slice(0, length);
 }
 
 function bookmarkKey(messageId: string | null, index: number): string {
@@ -31,6 +30,8 @@ export function BookmarksPanel() {
   const detail = useConversationDetail(conversationId);
   const settings = useSettings();
   const db = useDbStore((state) => state.db);
+  const jumpFeedback = useUiStore((state) => state.jumpFeedback);
+  const clearJumpFeedback = useUiStore((state) => state.clearJumpFeedback);
   const [scope, setScope] = useState<'current' | 'all'>('current');
   const [selectedTurnKey, setSelectedTurnKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +39,8 @@ export function BookmarksPanel() {
   useEffect(() => {
     setSelectedTurnKey(null);
     setError(null);
-  }, [conversationId]);
+    clearJumpFeedback();
+  }, [conversationId, clearJumpFeedback]);
 
   const turns = useMemo(() => groupConversationTurns(detail.data?.messages ?? []), [detail.data]);
 
@@ -116,15 +118,28 @@ export function BookmarksPanel() {
     const bookmark = db.bookmarks[bookmarkId];
     if (!bookmark) return;
     if (bookmark.conversationId === conversationId) {
-      await jumpToMessage({
-        messageId: bookmark.messageId,
-        index: bookmark.messageIndex,
-        total: visibleCount || bookmark.messageIndex + 1,
-        preview: bookmark.preview,
-        role: bookmark.role,
+      setError(null);
+      await runRailJump({
+        target: {
+          messageId: bookmark.messageId,
+          index: bookmark.messageIndex,
+          total: visibleCount || bookmark.messageIndex + 1,
+          preview: bookmark.preview,
+          role: bookmark.role,
+        },
+        conversationId,
+        source: 'bookmarks',
       });
       return;
     }
+    let targetPath: string;
+    try {
+      targetPath = buildConversationPath(bookmark.conversationId);
+    } catch (pathError) {
+      setError(pathError instanceof Error ? pathError.message : String(pathError));
+      return;
+    }
+    setError(null);
     try {
       await setPendingJump({
         conversationId: bookmark.conversationId,
@@ -136,7 +151,7 @@ export function BookmarksPanel() {
     } catch {
       // Handoff failure should not prevent opening the target conversation.
     }
-    window.location.assign(`/c/${bookmark.conversationId}`);
+    window.location.assign(targetPath);
   };
 
   const remove = async (id: string) => {
@@ -147,6 +162,14 @@ export function BookmarksPanel() {
       setError(removeError instanceof Error ? removeError.message : String(removeError));
     }
   };
+
+  const jumpError =
+    jumpFeedback &&
+    jumpFeedback.conversationId === conversationId &&
+    (jumpFeedback.source === 'bookmarks' || jumpFeedback.source === 'handoff')
+      ? jumpFeedback.message
+      : null;
+  const visibleError = error ?? jumpError;
 
   return (
     <div className="ax-bookmarks">
@@ -169,7 +192,11 @@ export function BookmarksPanel() {
         </button>
       </div>
 
-      {error ? <div className="ax-error">{error}</div> : null}
+      {visibleError ? (
+        <div className="ax-error" role="alert">
+          {visibleError}
+        </div>
+      ) : null}
 
       {selectedTurn ? (
         <div className="ax-note-editor">
@@ -182,7 +209,7 @@ export function BookmarksPanel() {
             {turns.map((turn) => {
               const key = bookmarkKey(turn.message.id || null, turn.index);
               const roleLabel = turn.role === 'user' ? t('rail.roleUser') : t('rail.roleAssistant');
-              const snippet = preview(turn.message.text, 60);
+              const snippet = previewText(turn.message.text, 60);
               const label = snippet
                 ? `#${turn.index + 1} · ${roleLabel} · ${snippet}`
                 : `#${turn.index + 1} · ${roleLabel}`;
@@ -228,7 +255,7 @@ export function BookmarksPanel() {
               className="ax-outline-row__main ax-outline-row__main--stacked"
               onClick={() => void open(bookmark.id)}
             >
-              <span className="ax-outline-row__text">{preview(bookmark.preview)}</span>
+              <span className="ax-outline-row__text">{previewText(bookmark.preview)}</span>
               <span className="ax-outline-row__meta">
                 {bookmark.conversationTitle || t('rail.untitled')} · {dateLabel(bookmark.createdAt)}
               </span>

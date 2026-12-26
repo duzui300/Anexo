@@ -24,6 +24,7 @@ vi.mock('wxt/browser', () => ({
 
 vi.mock('@/data/repository', () => ({
   watchDb: vi.fn(() => vi.fn()),
+  watchDbUpdates: vi.fn(() => vi.fn()),
   fetchDbSnapshot: vi.fn(async () => ({
     revision: 0,
     settings: {

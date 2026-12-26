@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { completeChat, testProvider } from '@/ai/client';
-import { AiError, errorPayload, mapHttpStatus, redactSecrets } from '@/ai/errors';
+import {
+  AiError,
+  errorPayload,
+  isAiSettingsError,
+  mapHttpStatus,
+  redactSecrets,
+} from '@/ai/errors';
 import type { ProviderConfig } from '@/ai/types';
 
 const errorBody = (message: string) => JSON.stringify({ error: { message } });
@@ -21,6 +27,21 @@ function makeConfig(patch: Partial<ProviderConfig> = {}): ProviderConfig {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('isAiSettingsError', () => {
+  it('returns true for settings-related AI error codes', () => {
+    expect(isAiSettingsError('not_configured')).toBe(true);
+    expect(isAiSettingsError('host_permission_required')).toBe(true);
+  });
+
+  it('returns false for other error codes and undefined', () => {
+    expect(isAiSettingsError('unauthorized')).toBe(false);
+    expect(isAiSettingsError('rate_limited')).toBe(false);
+    expect(isAiSettingsError('network')).toBe(false);
+    expect(isAiSettingsError('unknown')).toBe(false);
+    expect(isAiSettingsError(undefined)).toBe(false);
+  });
 });
 
 describe('redactSecrets', () => {

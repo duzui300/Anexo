@@ -260,12 +260,21 @@ function removeHighlightStyle(doc: Document): void {
   }
 }
 
+export interface NoteHighlightStatus {
+  matchedIds: string[];
+  unmatchedIds: string[];
+}
+
 /**
  * Locate note `anchorText` passages via `TreeWalker` and register them in
  * `CSS.highlights` under `anexo-note-anchor` without mutating text nodes.
  * Gracefully no-ops when the CSS Custom Highlight API is unavailable.
  */
-export function applyNoteHighlights(root: ParentNode, notes: Note[]): number {
+export function applyNoteHighlights(
+  root: ParentNode,
+  notes: Note[],
+  onStatus?: (status: NoteHighlightStatus) => void,
+): number {
   const api = getHighlightApi();
   if (!api) return 0;
 
@@ -276,35 +285,50 @@ export function applyNoteHighlights(root: ParentNode, notes: Note[]): number {
   if (anchoredNotes.length === 0) {
     api.registry.delete(NOTE_HIGHLIGHT_NAME);
     removeHighlightStyle(doc);
+    onStatus?.({ matchedIds: [], unmatchedIds: [] });
     return 0;
   }
 
   const byId = indexMessageElementsById(root);
   const fallbackTurns = getFallbackTurns(root);
   const ranges: Range[] = [];
+  const matchedIds: string[] = [];
+  const unmatchedIds: string[] = [];
 
   for (const note of anchoredNotes) {
     const anchorText = note.anchorText?.trim();
     if (!anchorText) continue;
 
-    let searchRoot: Node | null = resolveMessageElement(
+    const resolvedElement = resolveMessageElement(
       byId,
       fallbackTurns,
       note.messageId,
       note.messageIndex,
     );
+    let searchRoot: Node | null = resolvedElement;
 
     if (!searchRoot) {
       // If message IDs exist in the DOM and this note's messageId wasn't found,
-      // skip it to avoid highlighting the wrong virtualized turn.
+      // skip it to avoid highlighting or orphaning a virtualized turn.
       if (note.messageId && byId.size > 0) continue;
       if (fallbackTurns.length > 0) continue;
       searchRoot = root as Node;
     }
 
-    const range = findTextRange(doc, searchRoot, anchorText);
-    if (range) ranges.push(range);
+    const range = findTextRange(doc, searchRoot, anchorText, {
+      occurrence: note.anchorOccurrence,
+      prefix: note.anchorPrefix,
+      suffix: note.anchorSuffix,
+    });
+    if (range) {
+      ranges.push(range);
+      matchedIds.push(note.id);
+    } else if (resolvedElement) {
+      unmatchedIds.push(note.id);
+    }
   }
+
+  onStatus?.({ matchedIds, unmatchedIds });
 
   if (ranges.length === 0) {
     api.registry.delete(NOTE_HIGHLIGHT_NAME);

@@ -1,9 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { ChatGptApiError } from '@/chatgpt/client';
 import { createDefaultDb } from '@/data/defaults';
-import { serializeDb } from '@/data/import-export';
 import { CommandCenter } from '@/features/command-center/CommandCenter';
 import { setLocale } from '@/i18n';
 import { useDbStore } from '@/stores/db-store';
@@ -11,28 +10,12 @@ import { resetUiStore, seedDbStore } from '../helpers/test-harness';
 
 const mocks = vi.hoisted(() => ({
   updateSettings: vi.fn(async (_patch?: unknown) => {}),
-  resetData: vi.fn(async () => {}),
   checkBackend: vi.fn(async (): Promise<{ ok: boolean; plan?: string }> => ({
     ok: true,
     plan: 'plus',
   })),
   downloadText: vi.fn(),
-  dispatchDbCommand: vi.fn(async (_cmd?: unknown) => createDefaultDb(2_000)),
-  fetchBackups: vi.fn(
-    async () =>
-      [] as Array<{
-        key: string;
-        timestamp: number;
-        valid: boolean;
-        folders: number;
-        bookmarks: number;
-        notes: number;
-        prompts: number;
-      }>,
-  ),
-  restoreDbBackup: vi.fn(async (_key?: string) => createDefaultDb(3_000)),
-  deleteDbBackup: vi.fn(async (_key?: string) => {}),
-  clearDbBackups: vi.fn(async () => {}),
+  fetchBackups: vi.fn(async () => []),
   request: vi.fn(async (_msg?: unknown) => {}),
   getLocalBytesInUse: vi.fn(async (): Promise<number | null> => 2048),
   getConversationId: vi.fn((): string | null => 'conv-42'),
@@ -50,7 +33,6 @@ vi.mock('wxt/browser', async () => {
 
 vi.mock('@/stores/actions', () => ({
   updateSettings: (patch: unknown) => mocks.updateSettings(patch),
-  resetData: () => mocks.resetData(),
   dispatchAndCommit: vi.fn(async () => {}),
 }));
 
@@ -76,41 +58,26 @@ vi.mock('@/data/import-export', async (importOriginal) => {
 });
 
 vi.mock('@/data/repository', () => ({
-  dispatchDbCommand: (cmd: unknown) => mocks.dispatchDbCommand(cmd),
   fetchBackups: () => mocks.fetchBackups(),
-  restoreDbBackup: (key: string) => mocks.restoreDbBackup(key),
-  deleteDbBackup: (key: string) => mocks.deleteDbBackup(key),
-  clearDbBackups: () => mocks.clearDbBackups(),
 }));
 
 vi.mock('@/platform/messaging', () => ({
   request: (msg: unknown) => mocks.request(msg),
+  openOptionsPage: () => {
+    void Promise.resolve(mocks.request({ type: 'ui:openOptions' })).catch(() => {});
+  },
 }));
 
 vi.mock('@/platform/storage', () => ({
   getLocalBytesInUse: () => mocks.getLocalBytesInUse(),
 }));
 
-function makeJsonFile(name: string, content: string): File {
-  const file = new File([content], name, { type: 'application/json' });
-  Object.defineProperty(file, 'text', {
-    configurable: true,
-    value: async () => content,
-  });
-  return file;
-}
-
 beforeEach(() => {
   setLocale('en');
   mocks.updateSettings.mockReset().mockResolvedValue(undefined);
-  mocks.resetData.mockReset().mockResolvedValue(undefined);
   mocks.checkBackend.mockReset().mockResolvedValue({ ok: true, plan: 'plus' });
   mocks.downloadText.mockReset();
-  mocks.dispatchDbCommand.mockReset().mockResolvedValue(createDefaultDb(2_000));
   mocks.fetchBackups.mockReset().mockResolvedValue([]);
-  mocks.restoreDbBackup.mockReset().mockResolvedValue(createDefaultDb(3_000));
-  mocks.deleteDbBackup.mockReset().mockResolvedValue(undefined);
-  mocks.clearDbBackups.mockReset().mockResolvedValue(undefined);
   mocks.request.mockReset().mockResolvedValue(undefined);
   mocks.getLocalBytesInUse.mockReset().mockResolvedValue(2048);
   mocks.getConversationId.mockReset().mockReturnValue('conv-42');
@@ -182,9 +149,18 @@ describe('CommandCenter', () => {
     expect(await screen.findByText('Storage quota exceeded')).toBeInTheDocument();
   });
 
-  it('exports database JSON, shows error banner on invalid import, and confirms valid import', async () => {
+  it('renders a read-only data card with JSON export, storage usage, and Options link without backup fetches or destructive controls', async () => {
     const onClose = vi.fn();
     const { container } = render(<CommandCenter onClose={onClose} />);
+
+    expect(await screen.findByText('2.0 KB')).toBeInTheDocument();
+    expect(mocks.fetchBackups).not.toHaveBeenCalled();
+
+    // No destructive controls or file import input in CommandCenter
+    expect(screen.queryByRole('button', { name: 'Import data' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear workspace data' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear all data' })).toBeNull();
+    expect(container.querySelector('input[type="file"]')).toBeNull();
 
     // Export database JSON
     fireEvent.click(screen.getByRole('button', { name: 'Export data' }));
@@ -193,109 +169,9 @@ describe('CommandCenter', () => {
     expect(fileName).toMatch(/^anexo-backup-.*\.json$/);
     expect(JSON.parse(payload)).toMatchObject({ schemaVersion: 1 });
 
-    // Invalid JSON import shows error banner
-    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
-    fireEvent.change(fileInput, {
-      target: { files: [makeJsonFile('broken.json', '{not-valid-json')] },
-    });
-    expect(await screen.findByText('The selected file is not valid JSON')).toBeInTheDocument();
-
-    // Valid JSON import opens ImportPreviewDialog; Escape cancels preview without closing CommandCenter
-    const incoming = createDefaultDb(5_000);
-    incoming.revision = 10;
-    fireEvent.change(fileInput, {
-      target: { files: [makeJsonFile('backup.json', serializeDb(incoming))] },
-    });
-    expect(await screen.findByText(/backup\.json/)).toBeInTheDocument();
-
-    fireEvent.keyDown(window, { key: 'Escape' });
-    await waitFor(() => {
-      expect(screen.queryByText(/backup\.json/)).toBeNull();
-    });
-    expect(onClose).not.toHaveBeenCalled();
-
-    // Re-open preview and confirm Merge
-    fireEvent.change(fileInput, {
-      target: { files: [makeJsonFile('backup.json', serializeDb(incoming))] },
-    });
-    expect(await screen.findByText(/backup\.json/)).toBeInTheDocument();
-
-    const mergedDb = createDefaultDb(6_000);
-    mergedDb.revision = 12;
-    mocks.dispatchDbCommand.mockResolvedValueOnce(mergedDb);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Merge backup' }));
-    await waitFor(() => {
-      expect(mocks.dispatchDbCommand).toHaveBeenCalledWith(
-        expect.objectContaining({
-          kind: 'db/merge',
-        }),
-      );
-      expect(useDbStore.getState().db.revision).toBe(12);
-    });
-  });
-
-  it('requires two-step confirmation for workspace reset and supports backup restore, delete, and clear all', async () => {
-    mocks.fetchBackups.mockResolvedValue([
-      {
-        key: 'anexo:backup:1700000000000',
-        timestamp: 1_700_000_000_000,
-        valid: true,
-        folders: 2,
-        bookmarks: 1,
-        notes: 0,
-        prompts: 3,
-      },
-    ]);
-    const restored = createDefaultDb(9_000);
-    restored.revision = 9;
-    mocks.restoreDbBackup.mockResolvedValueOnce(restored);
-
-    render(<CommandCenter onClose={vi.fn()} />);
-
-    // Explains workspace reset keeps AI settings/keys and directs to Options for full reset
-    expect(
-      screen.getByText(/keeping your AI provider settings and API keys.*Options page/i),
-    ).toBeInTheDocument();
-
-    // First click opens confirmation with note; Cancel aborts
-    fireEvent.click(screen.getByRole('button', { name: 'Clear workspace data' }));
-    expect(screen.getByRole('note')).toHaveTextContent(/AI settings and API keys stay intact/i);
-    expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(mocks.resetData).not.toHaveBeenCalled();
-
-    // Second flow confirms workspace reset
-    fireEvent.click(screen.getByRole('button', { name: 'Clear workspace data' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-    await waitFor(() => {
-      expect(mocks.resetData).toHaveBeenCalledTimes(1);
-    });
-
-    // Backup list restore (two-step confirm inside BackupList)
-    const restoreBtn = await screen.findByRole('button', { name: 'Restore' });
-    fireEvent.click(restoreBtn);
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-    await waitFor(() => {
-      expect(mocks.restoreDbBackup).toHaveBeenCalledWith('anexo:backup:1700000000000');
-      expect(useDbStore.getState().db.revision).toBe(9);
-    });
-
-    // Backup list per-item delete (two-step confirm)
-    const deleteBtn = await screen.findByRole('button', { name: 'Delete' });
-    fireEvent.click(deleteBtn);
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-    await waitFor(() => {
-      expect(mocks.deleteDbBackup).toHaveBeenCalledWith('anexo:backup:1700000000000');
-    });
-
-    // Backup list clear all (two-step confirm)
-    mocks.fetchBackups.mockResolvedValueOnce([]);
-    fireEvent.click(screen.getByRole('button', { name: 'Clear all backups' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-    await waitFor(() => {
-      expect(mocks.clearDbBackups).toHaveBeenCalledTimes(1);
-    });
+    // Open Options page for import, backups, and reset
+    fireEvent.click(screen.getByRole('button', { name: 'Manage data in Options' }));
+    expect(mocks.request).toHaveBeenCalledWith({ type: 'ui:openOptions' });
   });
 
   it('renders About diagnostics and handles backend connection check outcomes', async () => {
@@ -363,39 +239,39 @@ describe('CommandCenter', () => {
     expect(screen.getAllByText('Inactive while the right panel is turned off.')).toHaveLength(3);
   });
 
-  it('keeps ImportPreviewDialog open on Escape while an import is running inside CommandCenter', async () => {
-    const onClose = vi.fn();
-    let resolveMerge!: (value: ReturnType<typeof createDefaultDb>) => void;
-    mocks.dispatchDbCommand.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveMerge = resolve;
-        }),
-    );
+  it('shows sidebar dependency hint on Bulk actions when sidebar is off without resetting saved toggle values', async () => {
+    const db = createDefaultDb(1000);
+    db.settings.features.sidebar = false;
+    db.settings.features.bulk = true;
+    db.settings.features.export = true;
+    useDbStore.setState({ db, hydrated: true, error: null });
 
-    const { container } = render(<CommandCenter onClose={onClose} />);
+    const { rerender } = render(<CommandCenter onClose={vi.fn()} />);
     await screen.findByText('2.0 KB');
 
-    const incoming = createDefaultDb(5_000);
-    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
-    fireEvent.change(fileInput, {
-      target: { files: [makeJsonFile('busy-backup.json', serializeDb(incoming))] },
+    expect(screen.getByRole('switch', { name: 'Conversation organizer' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    expect(screen.getByRole('switch', { name: 'Bulk actions' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(screen.getByRole('switch', { name: 'Export' })).toHaveAttribute('aria-checked', 'true');
+    expect(
+      screen.getAllByText('Inactive while the conversation organizer is turned off.'),
+    ).toHaveLength(1);
+
+    // Turning sidebar back on clears the hint
+    const nextDb = createDefaultDb(2000);
+    nextDb.settings.features.sidebar = true;
+    nextDb.settings.features.bulk = true;
+    act(() => {
+      useDbStore.setState({ db: nextDb, hydrated: true, error: null });
     });
-    expect(await screen.findByText(/busy-backup\.json/)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Merge backup' }));
-    expect(screen.getByRole('button', { name: 'Importing…' })).toBeDisabled();
-
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.getByText(/busy-backup\.json/)).toBeInTheDocument();
-    expect(onClose).not.toHaveBeenCalled();
-
-    const nextDb = createDefaultDb(6_000);
-    nextDb.revision = 15;
-    resolveMerge(nextDb);
-    await waitFor(() => {
-      expect(screen.queryByText(/busy-backup\.json/)).toBeNull();
-    });
-    expect(onClose).not.toHaveBeenCalled();
+    rerender(<CommandCenter onClose={vi.fn()} />);
+    expect(
+      screen.queryByText('Inactive while the conversation organizer is turned off.'),
+    ).toBeNull();
   });
 });

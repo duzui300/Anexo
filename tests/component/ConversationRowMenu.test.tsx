@@ -59,8 +59,12 @@ function renderMenu(overrides: Partial<ConversationRowMenuProps> = {}) {
     anchor,
     exportEnabled: true,
     exporting: false,
+    notesEnabled: true,
     onClose: vi.fn(),
     onMove: vi.fn(),
+    onOpenInNewTab: vi.fn(),
+    onAddNote: vi.fn(),
+    onOpenDetails: vi.fn(),
     onToggleStar: vi.fn(),
     onRename: vi.fn(),
     onExport: vi.fn(),
@@ -71,7 +75,13 @@ function renderMenu(overrides: Partial<ConversationRowMenuProps> = {}) {
   return { ...render(<ConversationRowMenu {...props} />), props, anchor };
 }
 
+const originalLocation = window.location;
+
 beforeEach(() => {
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: { ...originalLocation, origin: 'https://chatgpt.com' },
+  });
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
     value: { writeText: vi.fn(async () => {}) },
@@ -81,6 +91,10 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   document.body.innerHTML = '';
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: originalLocation,
+  });
   vi.useRealTimers();
 });
 
@@ -112,6 +126,29 @@ describe('ConversationRowMenu', () => {
     expect(props.onArchive).toHaveBeenCalledTimes(1);
   });
 
+  it('invokes open in new tab, add note, and details callbacks and hides add note when disabled', () => {
+    const { props, unmount } = renderMenu({ notesEnabled: true });
+
+    fireEvent.click(screen.getByRole('button', { name: t('sidebar.openInNewTab') }));
+    expect(props.onOpenInNewTab).toHaveBeenCalledTimes(1);
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: t('sidebar.addNote') }));
+    expect(props.onAddNote).toHaveBeenCalledTimes(1);
+    expect(props.onClose).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole('button', { name: t('sidebar.details') }));
+    expect(props.onOpenDetails).toHaveBeenCalledTimes(1);
+    expect(props.onClose).toHaveBeenCalledTimes(3);
+
+    unmount();
+
+    renderMenu({ notesEnabled: false });
+    expect(screen.queryByRole('button', { name: t('sidebar.addNote') })).toBeNull();
+    expect(screen.getByRole('button', { name: t('sidebar.openInNewTab') })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: t('sidebar.details') })).toBeInTheDocument();
+  });
+
   it('copies the conversation link and resets the copied label after timeout', async () => {
     vi.useFakeTimers();
     renderMenu();
@@ -127,6 +164,20 @@ describe('ConversationRowMenu', () => {
     act(() => {
       vi.advanceTimersByTime(1500);
     });
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
+  });
+
+  it('refuses to copy links for unsafe conversation IDs', async () => {
+    renderMenu({
+      conversation: { ...sampleConversation, id: '../auth/logout' },
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+      await Promise.resolve();
+    });
+
+    expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
   });
 
@@ -173,8 +224,12 @@ describe('ConversationRowMenu', () => {
         anchor={anchor}
         exportEnabled={false}
         exporting={false}
+        notesEnabled={false}
         onClose={onClose}
         onMove={vi.fn()}
+        onOpenInNewTab={vi.fn()}
+        onAddNote={vi.fn()}
+        onOpenDetails={vi.fn()}
         onToggleStar={vi.fn()}
         onRename={vi.fn()}
         onExport={vi.fn()}

@@ -1,4 +1,5 @@
 import type { ChatMessage } from '../types';
+import { wrapDelimitedBlock } from './delimiters';
 
 const MAX_CONTEXT = 32_000;
 const MAX_SELECTION = 8_192;
@@ -50,19 +51,13 @@ export function buildSideChatMessages(input: SideChatInput): ChatMessage[] {
       role: 'user',
       content: [
         'Conversation context:',
-        '<context>',
-        context || '(none)',
-        '</context>',
+        wrapDelimitedBlock('context', context, '(none)'),
         '',
         'Selected text:',
-        '<selection>',
-        selection || '(none)',
-        '</selection>',
+        wrapDelimitedBlock('selection', selection, '(none)'),
         '',
         'Question:',
-        '<question>',
-        question,
-        '</question>',
+        wrapDelimitedBlock('question', question),
       ].join('\n'),
     },
   ];

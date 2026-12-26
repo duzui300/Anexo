@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, RotateCcw, Square } from 'lucide-react';
+import { isAiSettingsError } from '@/ai/errors';
 import { clipSemanticRequest } from '@/ai/types';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { contextToText, getConversationContextForChat, getSelectedText } from '@/chatgpt/context';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { t } from '@/i18n';
-import { request } from '@/platform/messaging';
+import { openOptionsPage } from '@/platform/messaging';
 import { useSettings } from '@/stores/db-store';
 import { useSideChatStore } from '@/stores/sidechat-store';
 import { Markdown } from '@/ui/Markdown';
@@ -67,6 +68,17 @@ export function SideChatPanel() {
     cancel();
     setQuestion('');
   }, [cancel, clearMessages, conversationId]);
+
+  useEffect(() => {
+    if (enabled) return;
+    runIdRef.current += 1;
+    setPreparing(false);
+    setQuestion('');
+    clearMessages();
+    lastRequestRef.current = null;
+    pendingRef.current = false;
+    cancel();
+  }, [cancel, clearMessages, enabled]);
 
   useEffect(() => {
     if (stream.status === 'done' && pendingRef.current) {
@@ -146,11 +158,7 @@ export function SideChatPanel() {
     return (
       <div className="ax-sidechat">
         <div className="ax-empty">{t('sidechat.configure')}</div>
-        <button
-          type="button"
-          className="ax-btn"
-          onClick={() => void request({ type: 'ui:openOptions' }).catch(() => {})}
-        >
+        <button type="button" className="ax-btn" onClick={openOptionsPage}>
           {t('sidechat.openSettings')}
         </button>
       </div>
@@ -198,13 +206,8 @@ export function SideChatPanel() {
                 <RotateCcw size={13} />
                 {t('sidechat.retry')}
               </button>
-              {stream.error.code === 'not_configured' ||
-              stream.error.code === 'host_permission_required' ? (
-                <button
-                  type="button"
-                  className="ax-btn"
-                  onClick={() => void request({ type: 'ui:openOptions' }).catch(() => {})}
-                >
+              {isAiSettingsError(stream.error.code) ? (
+                <button type="button" className="ax-btn" onClick={openOptionsPage}>
                   {t('sidechat.openSettings')}
                 </button>
               ) : null}

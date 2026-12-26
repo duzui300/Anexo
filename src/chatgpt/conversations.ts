@@ -1,4 +1,5 @@
 import type { MessageRole } from '@/data/schema';
+import { asRecord } from '@/domain/record';
 import type {
   BackendStatus,
   ConversationDetail,
@@ -7,10 +8,6 @@ import type {
   ProjectSummary,
 } from '@/types/chatgpt';
 import { ChatGptApiError, chatGptFetch, chatGptJson, type ChatGptRequestOptions } from './client';
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {};
-}
 
 function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
@@ -86,8 +83,6 @@ function summarizeStructuredPart(part: Record<string, unknown>): string {
   if (url) return url.trim();
 
   const nestedType = asString(part.content_type) ?? asString(part.type);
-  const asset = asString(part.asset_pointer);
-  if (nestedType && asset) return `[${nestedType}]`;
   if (nestedType) return `[${nestedType}]`;
 
   try {
@@ -224,6 +219,7 @@ export interface ConversationListOptions {
 
 export async function listConversationPage(
   options: ConversationListOptions = {},
+  requestOptions?: ChatGptRequestOptions,
 ): Promise<ConversationPage> {
   const offset = options.offset ?? 0;
   const limit = options.limit ?? 20;
@@ -234,7 +230,9 @@ export async function listConversationPage(
     order: 'updated',
   });
 
-  const data = asRecord(await chatGptJson<unknown>(`/conversations?${params.toString()}`));
+  const data = asRecord(
+    await chatGptJson<unknown>(`/conversations?${params.toString()}`, {}, requestOptions),
+  );
   return {
     items: asArray(data.items)
       .map(normalizeConversationSummary)
@@ -249,11 +247,14 @@ export async function listConversationPage(
 export async function searchConversationPage(
   query: string,
   cursor?: string | null,
+  options?: ChatGptRequestOptions,
 ): Promise<ConversationPage> {
   const params = new URLSearchParams({ query });
   if (cursor) params.set('cursor', cursor);
 
-  const data = asRecord(await chatGptJson<unknown>(`/conversations/search?${params.toString()}`));
+  const data = asRecord(
+    await chatGptJson<unknown>(`/conversations/search?${params.toString()}`, {}, options),
+  );
   const items = asArray(data.items)
     .map(normalizeConversationSummary)
     .filter((item): item is ConversationSummary => item !== null);
@@ -319,13 +320,17 @@ export async function patchConversation(
   );
 }
 
-export async function listProjects(): Promise<ProjectSummary[]> {
+export async function listProjects(options?: ChatGptRequestOptions): Promise<ProjectSummary[]> {
   const params = new URLSearchParams({
     conversations_per_gizmo: '0',
     owned_only: 'true',
     limit: '50',
   });
-  const data = await chatGptJson<unknown>(`/gizmos/snorlax/sidebar?${params.toString()}`);
+  const data = await chatGptJson<unknown>(
+    `/gizmos/snorlax/sidebar?${params.toString()}`,
+    {},
+    options,
+  );
   const items = asArray(asRecord(data).items);
   return items
     .map(asRecord)

@@ -1,5 +1,8 @@
 import type { ConversationDetail } from '@/types/chatgpt';
+import { escapeHtml, renderMarkdownToSanitizedHtml } from './markdown-html';
 import { groupConversationTurns, type ToolStep } from './tool-steps';
+
+export { escapeHtml };
 
 function toolActivityHeading(count: number): string {
   return count === 1 ? 'Tool activity (1 step)' : `Tool activity (${count} steps)`;
@@ -35,7 +38,7 @@ function slug(value: string): string {
   );
 }
 
-function timestampLabel(value: number | null): string {
+export function timestampLabel(value: number | null): string {
   if (!value) return '';
   try {
     return new Date(value).toLocaleString();
@@ -67,25 +70,13 @@ export function conversationToMarkdown(detail: ConversationDetail): string {
   return lines.join('\n');
 }
 
-export function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 export function renderConversationMessagesHtml(detail: ConversationDetail): string {
   return groupConversationTurns(detail.messages)
     .map((turn) => {
       const role = turn.role === 'user' ? 'User' : 'Assistant';
       const toolBlock = renderToolStepsHtml(turn.toolSteps);
-      const paragraphs = turn.message.text
-        .split(/\n{2,}/)
-        .map((chunk) => `<p>${escapeHtml(chunk).replace(/\n/g, '<br>')}</p>`)
-        .join('\n');
-      return `<section class="message ${turn.role}">\n<h2>${role}</h2>\n${toolBlock}${paragraphs}\n</section>`;
+      const body = renderMarkdownToSanitizedHtml(turn.message.text).trim();
+      return `<section class="message ${turn.role}">\n<h2>${role}</h2>\n${toolBlock}<div class="message-body">\n${body}\n</div>\n</section>`;
     })
     .join('\n');
 }
@@ -99,9 +90,40 @@ export const EXPORT_BASE_CSS = `
          max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; color: #0f172a;
          background: #fff; line-height: 1.6; }
   h1 { font-size: 22px; }
-  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: #64748b; }
+  .conversation-meta { color: #64748b; font-size: 13px; }
+  .message > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: #64748b; }
   .message.user { border-left: 3px solid #10a37f; padding-left: 12px; }
   .message.assistant { border-left: 3px solid #0d9488; padding-left: 12px; }
+  .message-body h1, .message-body h2, .message-body h3, .message-body h4, .message-body h5, .message-body h6 {
+    margin: 14px 0 6px; line-height: 1.3; font-weight: 600; color: #0f172a;
+    text-transform: none; letter-spacing: normal;
+  }
+  .message-body h1 { font-size: 19px; }
+  .message-body h2 { font-size: 17px; }
+  .message-body h3 { font-size: 15px; }
+  .message-body h4, .message-body h5, .message-body h6 { font-size: 14px; }
+  .message-body pre {
+    margin: 10px 0; padding: 12px 14px; background: #f8fafc; border: 1px solid #e2e8f0;
+    border-radius: 6px; overflow-x: auto; font-size: 13px; line-height: 1.5;
+  }
+  .message-body code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: .9em; background: #f1f5f9; padding: 1px 4px; border-radius: 4px;
+  }
+  .message-body pre code { background: none; padding: 0; border-radius: 0; font-size: inherit; }
+  .message-body blockquote {
+    margin: 10px 0; padding: 4px 12px; border-left: 3px solid #cbd5e1;
+    color: #334155; background: #f8fafc;
+  }
+  .message-body ul, .message-body ol { margin: 8px 0; padding-left: 22px; }
+  .message-body li { margin: 4px 0; overflow-wrap: anywhere; }
+  .message-body table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+  .message-body th, .message-body td {
+    border: 1px solid #cbd5e1; padding: 6px 10px; text-align: left; vertical-align: top;
+  }
+  .message-body th { background: #f8fafc; font-weight: 600; }
+  .message-body hr { border: 0; border-top: 1px solid #e2e8f0; margin: 16px 0; }
+  .message-body a { color: #0f766e; text-decoration: underline; overflow-wrap: anywhere; }
   .tool-steps { margin: 8px 0 12px; padding: 8px 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; font-size: 13px; }
   .tool-steps summary { cursor: pointer; font-weight: 600; color: #475569; }
   .tool-steps ul { margin: 8px 0 0; padding-left: 18px; }
@@ -117,12 +139,30 @@ export const PRINT_BASE_CSS = `
     h1, h2, h3 { break-after: avoid; page-break-after: avoid; }
     .message.user { border-left-color: #111; }
     .message.assistant { border-left-color: #666; }
+    .message-body pre {
+      white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow: visible;
+      border-color: #94a3b8; background: #f8fafc; break-inside: avoid; page-break-inside: avoid;
+    }
+    .message-body code { background: none; }
+    .message-body blockquote {
+      border-left-color: #444; color: #111; background: none;
+      break-inside: avoid; page-break-inside: avoid;
+    }
+    .message-body table { break-inside: auto; }
+    .message-body thead { display: table-header-group; }
+    .message-body tr { break-inside: avoid; page-break-inside: avoid; }
+    .message-body th, .message-body td { border-color: #666; }
+    .message-body th { background: none; }
     p { orphans: 3; widows: 3; overflow-wrap: anywhere; }
     a { color: inherit; text-decoration: none; }
   }`;
 
 export function conversationToHtml(detail: ConversationDetail): string {
   const title = escapeHtml(detail.title || 'Untitled');
+  const created = timestampLabel(detail.createTime);
+  const createdLine = created
+    ? `\n<p class="conversation-meta">Created: ${escapeHtml(created)}</p>`
+    : '';
   const blocks = renderConversationMessagesHtml(detail);
 
   return `<!doctype html>
@@ -137,7 +177,7 @@ export function conversationToHtml(detail: ConversationDetail): string {
 </head>
 <body>
 <h1>${title}</h1>
-<p>Conversation: ${escapeHtml(detail.id)}</p>
+<p class="conversation-meta">Conversation: ${escapeHtml(detail.id)}</p>${createdLine}
 ${blocks}
 <footer>Exported by Anexo (open source). Not affiliated with OpenAI.</footer>
 </body>
@@ -145,12 +185,47 @@ ${blocks}
 `;
 }
 
+export const PRINT_LOAD_TIMEOUT_MS = 10_000;
+
+function shadowRootMode(): ShadowRootMode {
+  return typeof __ANEXO_E2E__ !== 'undefined' && __ANEXO_E2E__ === true ? 'open' : 'closed';
+}
+
+function createPrintContainer(): { mount: ParentNode; host: HTMLDivElement | null } | null {
+  const container = document.body;
+  if (!container) return null;
+
+  const host = document.createElement('div');
+  host.setAttribute('aria-hidden', 'true');
+  host.style.position = 'fixed';
+  host.style.right = '0';
+  host.style.bottom = '0';
+  host.style.width = '0';
+  host.style.height = '0';
+  host.style.overflow = 'hidden';
+  host.style.visibility = 'hidden';
+  host.style.pointerEvents = 'none';
+
+  if (typeof host.attachShadow === 'function') {
+    const shadow = host.attachShadow({ mode: shadowRootMode() });
+    return { mount: shadow, host };
+  }
+
+  return { mount: container, host: null };
+}
+
 /**
- * Renders an HTML document inside a hidden, sandboxed iframe (`srcdoc`), triggers
- * `contentWindow.print()`, and removes the iframe afterwards.
+ * Renders an HTML document inside a hidden, sandboxed iframe (`srcdoc`) isolated
+ * within a closed ShadowRoot, triggers `contentWindow.print()`, and removes both
+ * the iframe and its shadow host afterwards.
  */
 export function printHtmlDocument(html: string): Promise<boolean> {
   if (typeof document === 'undefined' || !document.body) {
+    return Promise.resolve(false);
+  }
+
+  const target = createPrintContainer();
+  if (!target) {
     return Promise.resolve(false);
   }
 
@@ -168,21 +243,32 @@ export function printHtmlDocument(html: string): Promise<boolean> {
 
     let settled = false;
     let fallbackTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+    let loadTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+
+    const clearLoadTimer = () => {
+      if (loadTimer !== null) {
+        globalThis.clearTimeout(loadTimer);
+        loadTimer = null;
+      }
+    };
 
     const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
+      clearLoadTimer();
       if (fallbackTimer !== null) {
         globalThis.clearTimeout(fallbackTimer);
         fallbackTimer = null;
       }
       iframe.remove();
+      target.host?.remove();
       resolve(ok);
     };
 
     iframe.addEventListener(
       'load',
       () => {
+        clearLoadTimer();
         const win = iframe.contentWindow;
         if (!win || typeof win.print !== 'function') {
           finish(false);
@@ -204,8 +290,13 @@ export function printHtmlDocument(html: string): Promise<boolean> {
 
     iframe.addEventListener('error', () => finish(false), { once: true });
 
+    loadTimer = globalThis.setTimeout(() => finish(false), PRINT_LOAD_TIMEOUT_MS);
+
     iframe.srcdoc = html;
-    document.body.appendChild(iframe);
+    target.mount.appendChild(iframe);
+    if (target.host) {
+      document.body.appendChild(target.host);
+    }
   });
 }
 

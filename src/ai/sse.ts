@@ -1,3 +1,7 @@
+import { asRecord } from '@/domain/record';
+import { AiError } from './errors';
+import { AI_RUNTIME_LIMITS } from './types';
+
 export const SSE_DONE = '[DONE]';
 
 /**
@@ -7,6 +11,11 @@ export const SSE_DONE = '[DONE]';
 export class SseDecoder {
   private buffer = '';
   private readonly decoder = new TextDecoder();
+  private readonly maxBufferChars: number;
+
+  constructor(maxBufferChars: number = AI_RUNTIME_LIMITS.maxSseFrameChars) {
+    this.maxBufferChars = maxBufferChars;
+  }
 
   push(chunk: Uint8Array): string[] {
     this.buffer += this.decoder.decode(chunk, { stream: true });
@@ -27,10 +36,22 @@ export class SseDecoder {
     }
     const normalized = source.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     const parts = normalized.split('\n\n');
-    this.buffer = final ? '' : (parts.pop() ?? '') + pendingCarriageReturn;
+    const remainder = final ? '' : (parts.pop() ?? '') + pendingCarriageReturn;
+
+    if (remainder.length > this.maxBufferChars) {
+      this.buffer = '';
+      throw new AiError('parse_error', 'The provider stream exceeded the maximum SSE frame size.');
+    }
 
     const events: string[] = [];
     for (const part of parts) {
+      if (part.length > this.maxBufferChars) {
+        this.buffer = '';
+        throw new AiError(
+          'parse_error',
+          'The provider stream exceeded the maximum SSE frame size.',
+        );
+      }
       const data = part
         .split('\n')
         .filter((line) => line.startsWith('data:'))
@@ -38,12 +59,10 @@ export class SseDecoder {
         .join('\n');
       if (data.length > 0) events.push(data);
     }
+
+    this.buffer = remainder;
     return events;
   }
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 }
 
 function contentToText(value: unknown): string {
