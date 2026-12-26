@@ -25,10 +25,11 @@ const PROJECTS_STALE_MS = 5 * 60_000;
 export function useProjects(enabled = true) {
   return useQuery<ProjectSummary[]>({
     queryKey: conversationKeys.projects,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       try {
-        return await listProjects();
-      } catch {
+        return await listProjects({ signal });
+      } catch (error) {
+        if (signal.aborted) throw error;
         return [];
       }
     },
@@ -41,7 +42,8 @@ export function useProjects(enabled = true) {
 export function useConversationIndex(enabled: boolean) {
   return useInfiniteQuery({
     queryKey: conversationKeys.index,
-    queryFn: ({ pageParam }) => listConversationPage({ offset: pageParam, limit: PAGE_SIZE }),
+    queryFn: ({ pageParam, signal }) =>
+      listConversationPage({ offset: pageParam, limit: PAGE_SIZE }, { signal }),
     initialPageParam: 0,
     getNextPageParam: (lastPage) => {
       if (lastPage.items.length === 0) return undefined;
@@ -69,7 +71,7 @@ export function useConversationSearch(query: string) {
   const trimmed = query.trim();
   return useInfiniteQuery({
     queryKey: conversationKeys.search(trimmed),
-    queryFn: ({ pageParam }) => searchConversationPage(trimmed, pageParam),
+    queryFn: ({ pageParam, signal }) => searchConversationPage(trimmed, pageParam, { signal }),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.cursor ?? undefined,
     enabled: trimmed.length > 0,
@@ -165,7 +167,7 @@ export function useConversationDelete() {
         (data) => removeFromPages(data, id),
       );
       client.setQueriesData<InfiniteData<ConversationPage>>(
-        { queryKey: ['conversations', 'search'] },
+        { queryKey: conversationKeys.searches },
         (data) => removeFromPages(data, id),
       );
       client.removeQueries({ queryKey: conversationKeys.detail(id) });
@@ -190,15 +192,19 @@ export function useConversationPatch() {
     }) => (signal ? patchConversation(id, patch, { signal }) : patchConversation(id, patch)),
     onMutate: async ({ id, patch, signal }) => {
       if (signal?.aborted) return undefined;
-      await client.cancelQueries({ queryKey: conversationKeys.all });
+      const detailKey = conversationKeys.detail(id);
+      await Promise.all([
+        client.cancelQueries({ queryKey: conversationKeys.index }),
+        client.cancelQueries({ queryKey: conversationKeys.searches }),
+        client.cancelQueries({ queryKey: detailKey }),
+      ]);
       if (signal?.aborted) return undefined;
       const previousIndex = client.getQueriesData<InfiniteData<ConversationPage>>({
         queryKey: conversationKeys.index,
       });
       const previousSearch = client.getQueriesData<InfiniteData<ConversationPage>>({
-        queryKey: ['conversations', 'search'],
+        queryKey: conversationKeys.searches,
       });
-      const detailKey = conversationKeys.detail(id);
       const previousDetail = client.getQueryData<ConversationDetail | null>(detailKey);
 
       client.setQueriesData<InfiniteData<ConversationPage>>(
@@ -206,7 +212,7 @@ export function useConversationPatch() {
         (data) => patchPages(data, id, patch),
       );
       client.setQueriesData<InfiniteData<ConversationPage>>(
-        { queryKey: ['conversations', 'search'] },
+        { queryKey: conversationKeys.searches },
         (data) => patchPages(data, id, patch),
       );
       const nextTitle = patch.title;
@@ -224,8 +230,13 @@ export function useConversationPatch() {
         client.setQueryData(context.detailKey, context.previousDetail);
       }
     },
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: conversationKeys.all });
+    onSuccess: (_data, { patch }) => {
+      if (patch.isArchived === false) {
+        void client.invalidateQueries({ queryKey: conversationKeys.index });
+        void client.invalidateQueries({ queryKey: conversationKeys.searches });
+      }
+      // Like delete, rename/star/archive updates are applied in place; let staleTime reconcile
+      // naturally so bulk queues and AI plans avoid redundant GET refetches and list-lag flicker.
     },
   });
 }
