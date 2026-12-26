@@ -352,3 +352,62 @@ describe('mergeDatabases settings and flags isolation', () => {
     expect(merged.flags).toEqual(local.flags);
   });
 });
+
+describe('mergeDatabases prototype-pollution guards', () => {
+  it('skips __proto__, constructor, and prototype keys in previewDatabaseMerge and mergeDatabases', () => {
+    const local = createDefaultDb(1000);
+    local.folders.f1 = makeFolder('f1', { name: 'Local F1' });
+    local.conversationFolders.c1 = 'f1';
+
+    const incoming = createDefaultDb(2000);
+    incoming.folders = JSON.parse(
+      JSON.stringify({
+        f2: makeFolder('f2', { name: 'Valid F2' }),
+      }).replace(
+        '{',
+        `{"__proto__":${JSON.stringify(makeFolder('p1', { name: 'Polluted' }))},"constructor":${JSON.stringify(makeFolder('p2'))},"prototype":${JSON.stringify(makeFolder('p3'))},`,
+      ),
+    ) as typeof incoming.folders;
+
+    incoming.conversationFolders = JSON.parse(
+      '{"__proto__":"f1","constructor":"f1","prototype":"f1","c2":"f2","cBad":"__proto__"}',
+    ) as Record<string, string>;
+
+    incoming.bookmarks = JSON.parse(
+      `{"__proto__":${JSON.stringify(makeBookmark('bBad'))},"b1":${JSON.stringify(makeBookmark('b1'))}}`,
+    ) as typeof incoming.bookmarks;
+
+    const preview = previewDatabaseMerge(local, incoming);
+    expect(preview.folders).toEqual({ added: 1, conflicts: 0, unchanged: 0, totalIncoming: 1 });
+    expect(preview.conversationFolders).toEqual({
+      added: 1,
+      conflicts: 0,
+      unchanged: 0,
+      skipped: 1,
+      totalIncoming: 2,
+    });
+    expect(preview.bookmarks).toEqual({ added: 1, conflicts: 0, unchanged: 0, totalIncoming: 1 });
+
+    const merged = mergeDatabases(local, incoming, { strategy: 'prefer-incoming' });
+    expect(Object.keys(merged.folders).sort()).toEqual(['f1', 'f2']);
+    expect(Object.hasOwn(merged.folders, '__proto__')).toBe(false);
+    expect(Object.hasOwn(merged.folders, 'constructor')).toBe(false);
+    expect(Object.hasOwn(merged.folders, 'prototype')).toBe(false);
+    expect(merged.conversationFolders).toEqual({ c1: 'f1', c2: 'f2' });
+    expect(Object.keys(merged.bookmarks)).toEqual(['b1']);
+    expect(({} as Record<string, unknown>).name).toBeUndefined();
+    expect(Object.getPrototypeOf(merged.folders)).toBe(Object.prototype);
+  });
+
+  it('clears folder parentId matching inherited Object.prototype property names', () => {
+    const local = createDefaultDb(1000);
+    const incoming = createDefaultDb(2000);
+    incoming.folders.fToString = makeFolder('fToString', { parentId: 'toString' });
+    incoming.folders.fConstructor = makeFolder('fConstructor', { parentId: 'constructor' });
+
+    const merged = mergeDatabases(local, incoming);
+
+    expect(merged.folders.fToString?.parentId).toBeNull();
+    expect(merged.folders.fConstructor?.parentId).toBeNull();
+  });
+});
