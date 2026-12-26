@@ -4,6 +4,7 @@ import { RailApp } from '@/app/rail/App';
 import type { JumpOutcome } from '@/app/rail/jump';
 import { setLocale } from '@/i18n';
 import type { StoredPendingJump } from '@/platform/handoffs';
+import { useUiStore } from '@/stores/ui-store';
 import { resetUiStore, seedDbStore } from '../helpers/test-harness';
 
 const mocks = vi.hoisted(() => ({
@@ -14,6 +15,27 @@ const mocks = vi.hoisted(() => ({
   ),
   getPendingJump: vi.fn(async (_id: string): Promise<StoredPendingJump | null> => null),
   clearPendingJump: vi.fn(async () => {}),
+  updateSettings: vi.fn(async (..._args: unknown[]) => {}),
+}));
+
+vi.mock('@/app/rail/MinimapPanel', () => ({
+  MinimapPanel: () => <div data-testid="panel-minimap">MinimapPanel</div>,
+}));
+
+vi.mock('@/app/rail/BookmarksPanel', () => ({
+  BookmarksPanel: () => <div data-testid="panel-bookmarks">BookmarksPanel</div>,
+}));
+
+vi.mock('@/app/rail/NotesPanel', () => ({
+  NotesPanel: () => <div data-testid="panel-notes">NotesPanel</div>,
+}));
+
+vi.mock('@/app/rail/FollowupsPanel', () => ({
+  FollowupsPanel: () => <div data-testid="panel-followups">FollowupsPanel</div>,
+}));
+
+vi.mock('@/app/rail/SideChatPanel', () => ({
+  SideChatPanel: () => <div data-testid="panel-sideChat">SideChatPanel</div>,
 }));
 
 vi.mock('@/chatgpt/use-current-conversation', () => ({
@@ -41,7 +63,7 @@ vi.mock('@/features/conversations/hooks', () => ({
 
 vi.mock('@/stores/actions', () => ({
   dispatchAndCommit: vi.fn(async () => {}),
-  updateSettings: vi.fn(async () => {}),
+  updateSettings: (...args: unknown[]) => mocks.updateSettings(...args),
 }));
 
 vi.mock('@/app/rail/jump', () => ({
@@ -180,6 +202,189 @@ describe('RailApp cross-chat pending jump orchestration', () => {
     expect(mocks.clearPendingJump).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('RailApp navigation and controls', () => {
+  let host: HTMLDivElement;
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    mocks.conversationId = 'conv-target';
+    mocks.detailEnabledCalls = [];
+    mocks.jumpToMessage.mockReset().mockResolvedValue('found');
+    mocks.getPendingJump.mockReset().mockResolvedValue(null);
+    mocks.clearPendingJump.mockReset().mockResolvedValue(undefined);
+    mocks.updateSettings.mockReset().mockResolvedValue(undefined);
+    setLocale('en');
+    resetUiStore();
+    seedDbStore((db) => {
+      db.settings.features.rightRail = true;
+      db.settings.ui.railOpen = false;
+      db.settings.ui.railTab = 'minimap';
+      db.settings.ui.railWidth = 340;
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    host.remove();
+  });
+
+  it('renders null and hides host when no rail tabs are available', () => {
+    seedDbStore((db) => {
+      db.settings.features.rightRail = false;
+    });
+
+    const { container } = render(<RailApp host={host} />);
+
+    expect(container.firstChild).toBeNull();
+    expect(host.style.display).toBe('none');
+  });
+
+  it('updates host width, data-open, and display when rail toggles open and closed', () => {
+    const { rerender } = render(<RailApp host={host} />);
+
+    expect(host.style.width).toBe('44px');
+    expect(host.dataset.open).toBe('false');
+    expect(host.style.display).toBe('');
+
+    act(() => {
+      seedDbStore((db) => {
+        db.settings.ui.railOpen = true;
+        db.settings.ui.railWidth = 380;
+        db.settings.ui.railTab = 'minimap';
+      });
+    });
+    rerender(<RailApp host={host} />);
+
+    expect(host.style.width).toBe('380px');
+    expect(host.dataset.open).toBe('true');
+    expect(host.style.display).toBe('');
+  });
+
+  it('toggles active tab, switches tabs, closes panel, and opens Command Center from footer', () => {
+    const { rerender } = render(<RailApp host={host} />);
+
+    // Clicking active tab while closed opens it
+    fireEvent.click(screen.getByRole('tab', { name: 'Minimap' }));
+    expect(mocks.updateSettings).toHaveBeenCalledWith({
+      ui: { railTab: 'minimap', railOpen: true },
+    });
+
+    // Render open state
+    act(() => {
+      seedDbStore((db) => {
+        db.settings.ui.railOpen = true;
+        db.settings.ui.railTab = 'minimap';
+      });
+    });
+    rerender(<RailApp host={host} />);
+
+    // Clicking active tab while open closes it
+    fireEvent.click(screen.getByRole('tab', { name: 'Minimap' }));
+    expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+      ui: { railTab: 'minimap', railOpen: false },
+    });
+
+    // Clicking a different tab switches to it and keeps rail open
+    fireEvent.click(screen.getByRole('tab', { name: 'Bookmarks' }));
+    expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+      ui: { railTab: 'bookmarks', railOpen: true },
+    });
+
+    // Close button closes the rail
+    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
+    expect(mocks.updateSettings).toHaveBeenLastCalledWith({ ui: { railOpen: false } });
+
+    // Footer Command Center button opens Command Center in UI store
+    expect(useUiStore.getState().commandCenterOpen).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Command Center' }));
+    expect(useUiStore.getState().commandCenterOpen).toBe(true);
+  });
+
+  it('renders the matching RailBody panel for every available rail tab', () => {
+    const tabs = [
+      { id: 'minimap', testId: 'panel-minimap', label: 'Minimap' },
+      { id: 'bookmarks', testId: 'panel-bookmarks', label: 'Bookmarks' },
+      { id: 'notes', testId: 'panel-notes', label: 'Notes' },
+      { id: 'followups', testId: 'panel-followups', label: 'Follow-ups' },
+      { id: 'sideChat', testId: 'panel-sideChat', label: 'Side Chat' },
+    ] as const;
+
+    const { rerender } = render(<RailApp host={host} />);
+
+    for (const tab of tabs) {
+      act(() => {
+        seedDbStore((db) => {
+          db.settings.features.rightRail = true;
+          db.settings.features.followUps = 'heuristic';
+          db.settings.ui.railOpen = true;
+          db.settings.ui.railTab = tab.id;
+        });
+      });
+      rerender(<RailApp host={host} />);
+      expect(screen.getByTestId(tab.testId)).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: tab.label })).toHaveAttribute('data-tab', tab.id);
+    }
+  });
+
+  it('handles rejected updateSettings calls safely in selectTab, close, and outside pointerdown', async () => {
+    mocks.updateSettings.mockRejectedValue(new Error('Settings write failed'));
+    seedDbStore((db) => {
+      db.settings.ui.railOpen = true;
+      db.settings.ui.railTab = 'minimap';
+    });
+
+    render(<RailApp host={host} />);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Notes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
+
+    // Outside pointerdown closes rail and swallows rejection safely
+    const outsideEl = document.createElement('div');
+    document.body.appendChild(outsideEl);
+    fireEvent.pointerDown(outsideEl);
+
+    // Pointerdown inside selection-actions does NOT close rail
+    const selectionActions = document.createElement('div');
+    selectionActions.className = 'ax-selection-actions';
+    document.body.appendChild(selectionActions);
+    fireEvent.pointerDown(selectionActions);
+
+    await waitFor(() => {
+      expect(mocks.updateSettings).toHaveBeenCalledTimes(3);
+    });
+
+    outsideEl.remove();
+    selectionActions.remove();
+  });
+
+  it('auto-dismisses the floating jump notice after timeout when rail is closed', () => {
+    vi.useFakeTimers();
+
+    render(<RailApp host={host} />);
+
+    act(() => {
+      useUiStore.setState({
+        jumpFeedback: {
+          conversationId: 'conv-target',
+          message: 'Could not locate that message.',
+          source: 'handoff',
+          nonce: 1,
+        },
+      });
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not locate that message.');
+
+    act(() => {
+      vi.advanceTimersByTime(6_000);
+    });
+
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
