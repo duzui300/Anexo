@@ -9,6 +9,7 @@ import {
   normalizeConversationDetail,
   normalizeConversationSummary,
   patchConversation,
+  searchConversationPage,
   toTimestamp,
 } from '../../src/chatgpt/conversations';
 
@@ -455,5 +456,77 @@ describe('backend calls', () => {
     });
     patchCtrl.abort();
     await expect(patchPromise).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('forwards AbortSignal in listConversationPage, searchConversationPage, and listProjects and rejects with AbortError', async () => {
+    vi.stubGlobal('location', { origin: 'https://chatgpt.com' });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/auth/session') {
+        return jsonResponse({
+          accessToken: 'session-token',
+          expires: new Date(Date.now() + 3_600_000).toISOString(),
+        });
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+        });
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Pre-aborted signals reject immediately with AbortError and never call fetch
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await expect(
+      listConversationPage({ offset: 0, limit: 20 }, { signal: preAborted.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(
+      searchConversationPage('hello', null, { signal: preAborted.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(listProjects({ signal: preAborted.signal })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // In-flight aborts propagate AbortError for listConversationPage
+    const listCtrl = new AbortController();
+    const listPromise = listConversationPage({ offset: 0, limit: 20 }, { signal: listCtrl.signal });
+    await vi.waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes('/backend-api/conversations?'),
+        ),
+      ).toBe(true);
+    });
+    listCtrl.abort();
+    await expect(listPromise).rejects.toMatchObject({ name: 'AbortError' });
+
+    // In-flight aborts propagate AbortError for searchConversationPage
+    const searchCtrl = new AbortController();
+    const searchPromise = searchConversationPage('hello', 'cur-1', { signal: searchCtrl.signal });
+    await vi.waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes('/backend-api/conversations/search?'),
+        ),
+      ).toBe(true);
+    });
+    searchCtrl.abort();
+    await expect(searchPromise).rejects.toMatchObject({ name: 'AbortError' });
+
+    // In-flight aborts propagate AbortError for listProjects
+    const projectsCtrl = new AbortController();
+    const projectsPromise = listProjects({ signal: projectsCtrl.signal });
+    await vi.waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes('/backend-api/gizmos/snorlax/sidebar?'),
+        ),
+      ).toBe(true);
+    });
+    projectsCtrl.abort();
+    await expect(projectsPromise).rejects.toMatchObject({ name: 'AbortError' });
   });
 });
