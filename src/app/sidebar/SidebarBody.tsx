@@ -8,6 +8,7 @@ import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 import { useProjects } from '@/features/conversations/hooks';
+import { useBoundedAutoPagination } from '@/features/conversations/use-bounded-auto-pagination';
 import { useConversationFeed } from '@/features/conversations/use-conversation-feed';
 import { ConversationSection } from './ConversationSection';
 import { FolderSection, type FolderSelection } from './FolderSection';
@@ -139,13 +140,28 @@ export function SidebarBody({ open }: { open: boolean }) {
     () => JSON.stringify([selected, selectedProjectId, starredOnly, search.trim()]),
     [selected, selectedProjectId, starredOnly, search],
   );
+  const hasClientFilter = starredOnly || selected !== 'all' || selectedProjectId !== null;
+  const { sentinelEnabled, autoPaused, onSentinelLoadMore, loadMoreManual, retryManual } =
+    useBoundedAutoPagination({
+      enabled: open,
+      hasFilter: hasClientFilter,
+      matchCount: filtered.length,
+      loadedCount: sourceItems.length,
+      hasNextPage,
+      isFetchingNextPage,
+      loading,
+      error,
+      resetKey: selectionResetKey,
+      onLoadMore: loadMore,
+      onRetry: retry,
+    });
   const parentName = folderForm?.parentId ? db.folders[folderForm.parentId]?.name : null;
-  const viewTotal =
-    starredOnly || selected !== 'all' || selectedProjectId !== null
-      ? filtered.length
-      : query
-        ? Math.max(searchTotal ?? 0, filtered.length)
-        : (total ?? filtered.length);
+  const sourceTotal = query ? searchTotal : total;
+  const viewTotal = hasClientFilter
+    ? filtered.length
+    : query
+      ? Math.max(searchTotal ?? 0, filtered.length)
+      : (total ?? filtered.length);
 
   return (
     <>
@@ -316,12 +332,18 @@ export function SidebarBody({ open }: { open: boolean }) {
         <ConversationSection
           items={filtered}
           total={viewTotal}
+          loadedCount={sourceItems.length}
+          totalCount={sourceTotal}
+          isFiltered={hasClientFilter}
           loading={loading}
           error={error}
           hasNextPage={hasNextPage}
           isFetchingNextPage={isFetchingNextPage}
-          onLoadMore={loadMore}
-          onRetry={retry}
+          sentinelEnabled={sentinelEnabled}
+          autoPaused={autoPaused}
+          onLoadMore={onSentinelLoadMore}
+          onManualLoadMore={loadMoreManual}
+          onRetry={retryManual}
           searchQuery={query}
           selected={selected}
           knownConversationIds={knownConversationIds}

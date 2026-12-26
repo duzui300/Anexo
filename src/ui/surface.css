@@ -852,11 +852,28 @@ textarea.ax-input {
 
 .ax-conv-sentinel {
   display: flex;
-  height: 24px;
+  min-height: 32px;
+  padding: 6px 4px;
   align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
   color: var(--ax-text-muted);
   font-size: 11px;
+}
+
+.ax-conv-partial-note,
+.ax-board__partial-note {
+  padding: 4px 8px;
+  color: var(--ax-text-muted);
+  font-size: 11px;
+}
+
+.ax-conv-partial-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }
 
 @media (prefers-reduced-motion: reduce) {

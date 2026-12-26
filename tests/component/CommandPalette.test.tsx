@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommandPalette, CommandPaletteShortcut } from '@/app/overlay/CommandPalette';
 import { PromptVariableDialog } from '@/app/overlay/PromptVariableDialog';
@@ -19,6 +19,9 @@ const mocks = vi.hoisted(() => ({
   serverFetching: false,
   request: vi.fn(async (_payload: unknown) => ({})),
   updateSettings: vi.fn(async (_patch: unknown) => {}),
+  getConversation: vi.fn(),
+  downloadText: vi.fn(),
+  printConversationAsPdf: vi.fn(),
 }));
 
 vi.mock('@/chatgpt/composer', () => ({
@@ -37,6 +40,22 @@ vi.mock('@/platform/messaging', () => ({
 vi.mock('@/stores/actions', () => ({
   updateSettings: (patch: unknown) => mocks.updateSettings(patch),
 }));
+
+vi.mock('@/chatgpt/conversations', () => ({
+  getConversation: (...args: unknown[]) => mocks.getConversation(...args),
+}));
+
+vi.mock('@/data/import-export', () => ({
+  downloadText: (...args: unknown[]) => mocks.downloadText(...args),
+}));
+
+vi.mock('@/domain/export-conversation', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    printConversationAsPdf: (...args: unknown[]) => mocks.printConversationAsPdf(...args),
+  };
+});
 
 vi.mock('@/features/conversations/hooks', () => ({
   conversationItems: (data: { pages?: { items?: ConversationSummary[] }[] } | undefined) =>
@@ -87,6 +106,9 @@ beforeEach(() => {
   mocks.serverFetching = false;
   mocks.request.mockReset().mockResolvedValue({});
   mocks.updateSettings.mockReset().mockResolvedValue(undefined);
+  mocks.getConversation.mockReset();
+  mocks.downloadText.mockReset();
+  mocks.printConversationAsPdf.mockReset().mockResolvedValue(true);
   assignMock.mockReset();
   writeTextMock.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(window, 'location', {
@@ -557,5 +579,134 @@ describe('CommandPaletteShortcut', () => {
     fireEvent.keyDown(window, { key: 'k', metaKey: true, shiftKey: true });
     expect(useUiStore.getState().paletteOpen).toBe(true);
     expect(mocks.captureComposerSelection).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('CommandPalette active conversation export commands', () => {
+  const detail = {
+    id: 'conv-42',
+    title: 'Active chat',
+    createTime: 1,
+    updateTime: 2,
+    messages: [{ id: 'm1', role: 'user' as const, text: 'Hello export', createTime: 1 }],
+  };
+
+  it('lists and executes Markdown, HTML, and PDF exports even when features.sidebar is false', async () => {
+    mocks.currentConversationId = 'conv-42';
+    mocks.getConversation.mockResolvedValue(detail);
+    mocks.printConversationAsPdf.mockResolvedValue(true);
+
+    const db = createDefaultDb(1000);
+    db.settings.features.sidebar = false;
+    db.settings.features.export = true;
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    // Markdown export
+    useUiStore.setState({ paletteOpen: true });
+    const { unmount: unmountMd } = render(<CommandPalette />);
+    fireEvent.click(screen.getByRole('option', { name: 'Export as Markdown' }));
+    await waitFor(() => {
+      expect(mocks.downloadText).toHaveBeenCalledWith(
+        expect.stringMatching(/\.md$/),
+        expect.stringContaining('Hello export'),
+        'text/markdown;charset=utf-8',
+      );
+      expect(useUiStore.getState().paletteOpen).toBe(false);
+    });
+    unmountMd();
+
+    // HTML export
+    useUiStore.setState({ paletteOpen: true });
+    const { unmount: unmountHtml } = render(<CommandPalette />);
+    fireEvent.click(screen.getByRole('option', { name: 'Export as HTML' }));
+    await waitFor(() => {
+      expect(mocks.downloadText).toHaveBeenLastCalledWith(
+        expect.stringMatching(/\.html$/),
+        expect.stringContaining('Hello export'),
+        'text/html;charset=utf-8',
+      );
+      expect(useUiStore.getState().paletteOpen).toBe(false);
+    });
+    unmountHtml();
+
+    // PDF export
+    useUiStore.setState({ paletteOpen: true });
+    render(<CommandPalette />);
+    fireEvent.click(screen.getByRole('option', { name: 'Export as PDF' }));
+    await waitFor(() => {
+      expect(mocks.printConversationAsPdf).toHaveBeenCalledWith(detail);
+      expect(useUiStore.getState().paletteOpen).toBe(false);
+    });
+  });
+
+  it('keeps palette open while exporting, prevents duplicate exports, and shows error notice on failure', async () => {
+    mocks.currentConversationId = 'conv-42';
+    let resolveFetch!: (value: typeof detail | null) => void;
+    mocks.getConversation.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+
+    const db = createDefaultDb(1000);
+    db.settings.features.sidebar = false;
+    db.settings.features.export = true;
+    useDbStore.setState({ db, hydrated: true, error: null });
+    useUiStore.setState({ paletteOpen: true });
+
+    render(<CommandPalette />);
+
+    const mdOption = screen.getByRole('option', { name: 'Export as Markdown' });
+    fireEvent.click(mdOption);
+    fireEvent.click(mdOption);
+
+    expect(mocks.getConversation).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState().paletteOpen).toBe(true);
+    expect(screen.getByText('Exporting…')).toBeInTheDocument();
+
+    // Simulate failed conversation load (null detail)
+    await act(async () => {
+      resolveFetch(null);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Could not export this conversation.')).toBeInTheDocument();
+    });
+    expect(useUiStore.getState().paletteOpen).toBe(true);
+
+    // Simulate PDF print failure
+    mocks.getConversation.mockResolvedValueOnce(detail);
+    mocks.printConversationAsPdf.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByRole('option', { name: 'Export as PDF' }));
+    await waitFor(() => {
+      expect(screen.getByText('Could not export this conversation.')).toBeInTheDocument();
+    });
+    expect(useUiStore.getState().paletteOpen).toBe(true);
+  });
+
+  it('omits export commands when features.export is false or no conversation is active', () => {
+    const db = createDefaultDb(1000);
+    db.settings.features.export = false;
+    useDbStore.setState({ db, hydrated: true, error: null });
+    mocks.currentConversationId = 'conv-42';
+
+    const { rerender } = render(<CommandPalette />);
+    expect(screen.queryByRole('option', { name: 'Export as Markdown' })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Export as HTML' })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Export as PDF' })).toBeNull();
+
+    const nextDb = createDefaultDb(2000);
+    nextDb.settings.features.export = true;
+    act(() => {
+      useDbStore.setState({ db: nextDb, hydrated: true, error: null });
+    });
+    mocks.currentConversationId = null;
+
+    rerender(<CommandPalette />);
+    expect(screen.queryByRole('option', { name: 'Export as Markdown' })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Export as HTML' })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Export as PDF' })).toBeNull();
   });
 });

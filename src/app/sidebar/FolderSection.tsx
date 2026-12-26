@@ -39,6 +39,7 @@ function FolderRow({
   folder,
   depth,
   hasChildren,
+  subfolderCount,
   collapsed,
   selected,
   count,
@@ -56,6 +57,7 @@ function FolderRow({
   folder: Folder;
   depth: number;
   hasChildren: boolean;
+  subfolderCount: number;
   collapsed: boolean;
   selected: boolean;
   count: number;
@@ -221,7 +223,16 @@ function FolderRow({
 
       {confirmingDelete ? (
         <div className="ax-folder-confirm" onClick={(event) => event.stopPropagation()}>
-          <span>{t('sidebar.deleteFolderConfirm', { name: folder.name })}</span>
+          <span>
+            {subfolderCount === 0
+              ? t('sidebar.deleteFolderConfirm', { name: folder.name })
+              : subfolderCount === 1
+                ? t('sidebar.deleteFolderConfirmWithSubfolderOne', { name: folder.name })
+                : t('sidebar.deleteFolderConfirmWithSubfolderMany', {
+                    name: folder.name,
+                    count: subfolderCount,
+                  })}
+          </span>
           <div className="ax-inline">
             <button type="button" className="ax-btn ax-btn--danger" onClick={() => void remove()}>
               {t('common.delete')}
@@ -397,6 +408,9 @@ export function FolderSection({
               folder={folder}
               depth={depth}
               hasChildren={hasChildren}
+              subfolderCount={
+                hasChildren ? Math.max(0, folderDescendantIds(db.folders, folder.id).size - 1) : 0
+              }
               collapsed={collapsed.has(folder.id)}
               selected={selected === folder.id}
               count={counts[folder.id] ?? 0}

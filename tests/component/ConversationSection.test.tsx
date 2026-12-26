@@ -472,3 +472,83 @@ describe('ConversationSection safe conversation links', () => {
     expect(links[1]).toHaveAttribute('aria-disabled', 'true');
   });
 });
+
+describe('ConversationSection partial-load and manual load-more controls', () => {
+  it('replaces false folder empty state with partial-load status and manual Load more when hasNextPage is true', () => {
+    const onManualLoadMore = vi.fn();
+    render(
+      <ConversationSection
+        items={[]}
+        total={0}
+        loadedCount={40}
+        totalCount={120}
+        isFiltered
+        loading={false}
+        error={null}
+        hasNextPage
+        isFetchingNextPage={false}
+        autoPaused
+        onLoadMore={vi.fn()}
+        onManualLoadMore={onManualLoadMore}
+        onRetry={vi.fn()}
+        searchQuery=""
+        selected="folder-1"
+        knownConversationIds={[]}
+        folders={{
+          'folder-1': {
+            id: 'folder-1',
+            name: 'Archive',
+            color: null,
+            parentId: null,
+            order: 0,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        }}
+        assignments={{}}
+        bulkEnabled
+        exportEnabled
+      />,
+    );
+
+    expect(screen.queryByText(/This folder is empty/)).toBeNull();
+    expect(
+      screen.getByText('No matching chats in the first 40 of 120 loaded conversations.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Paused automatic loading to avoid rate limits.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(onManualLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows partial count note and manual Load more button in sentinel when filtered items are loaded and more pages exist', () => {
+    const onManualLoadMore = vi.fn();
+    render(
+      <ConversationSection
+        items={[summary('c1')]}
+        total={1}
+        loadedCount={40}
+        totalCount={100}
+        isFiltered
+        loading={false}
+        error={null}
+        hasNextPage
+        isFetchingNextPage={false}
+        onLoadMore={vi.fn()}
+        onManualLoadMore={onManualLoadMore}
+        onRetry={vi.fn()}
+        searchQuery=""
+        selected="unfiled"
+        knownConversationIds={['c1']}
+        folders={{}}
+        assignments={{}}
+        bulkEnabled
+        exportEnabled
+      />,
+    );
+
+    expect(screen.getByText('Showing matches from 40 of 100 loaded chats')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(onManualLoadMore).toHaveBeenCalledTimes(1);
+  });
+});
