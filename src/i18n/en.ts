@@ -161,6 +161,7 @@ export const en = {
   'rail.notesEmpty': 'No notes yet. Add one above.',
   'rail.notesAllEmpty': 'No notes yet.',
   'rail.notesPlaceholder': 'New note…',
+  'rail.jumpFailed': 'Could not locate that message in this conversation.',
   'rail.footer': 'Anexo',
 
   'optimizer.button': 'Polish prompt',

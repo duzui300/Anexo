@@ -20,7 +20,7 @@ import { t } from '@/i18n';
 import { dispatchAndCommit, updateSettings } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
-import { jumpToMessage } from './jump';
+import { runRailJump } from './jump-controller';
 import { useActiveTurn } from './use-active-turn';
 
 const MANUAL_SCROLL_COOLDOWN_MS = 1_500;
@@ -63,10 +63,13 @@ export function MinimapPanel() {
   const settings = useSettings();
   const db = useDbStore((state) => state.db);
   const openNoteTarget = useUiStore((state) => state.openNoteTarget);
+  const jumpFeedback = useUiStore((state) => state.jumpFeedback);
+  const clearJumpFeedback = useUiStore((state) => state.clearJumpFeedback);
   const [query, setQuery] = useState('');
   const [toolsOnly, setToolsOnly] = useState(false);
   const [expandedTurns, setExpandedTurns] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
+  const minimapRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const isHoveredRef = useRef(false);
   const isFocusedRef = useRef(false);
@@ -81,6 +84,23 @@ export function MinimapPanel() {
     isHoveredRef.current = false;
     isFocusedRef.current = false;
     manualScrollUntilRef.current = 0;
+    clearJumpFeedback();
+  }, [conversationId, clearJumpFeedback]);
+
+  useEffect(() => {
+    const railBody = minimapRef.current?.closest<HTMLElement>('.ax-rail__body');
+    if (!railBody) return;
+
+    const handleRailBodyScroll = () => {
+      if (Date.now() >= programmaticScrollUntilRef.current) {
+        manualScrollUntilRef.current = Date.now() + MANUAL_SCROLL_COOLDOWN_MS;
+      }
+    };
+
+    railBody.addEventListener('scroll', handleRailBodyScroll, { passive: true });
+    return () => {
+      railBody.removeEventListener('scroll', handleRailBodyScroll);
+    };
   }, [conversationId]);
 
   const turns = useMemo(() => groupConversationTurns(detail.data?.messages ?? []), [detail.data]);
@@ -218,26 +238,37 @@ export function MinimapPanel() {
   };
 
   const handleJump = (message: ConversationMessage, index: number, role: 'user' | 'assistant') => {
+    setError(null);
     notifyJumpStart(index);
-    void Promise.resolve(
-      jumpToMessage({
+    void runRailJump({
+      target: {
         messageId: message.id,
         index,
         total: turns.length,
         preview: message.text,
         role,
-      }),
-    ).finally(() => {
-      notifyJumpEnd();
+      },
+      conversationId,
+      source: 'minimap',
+    }).then((outcome) => {
+      notifyJumpEnd(outcome);
     });
   };
+
+  const jumpError =
+    jumpFeedback &&
+    jumpFeedback.conversationId === conversationId &&
+    (jumpFeedback.source === 'minimap' || jumpFeedback.source === 'handoff')
+      ? jumpFeedback.message
+      : null;
+  const visibleError = error ?? jumpError;
 
   if (!conversationId) {
     return <div className="ax-empty">{t('rail.minimapEmpty')}</div>;
   }
 
   return (
-    <div className="ax-minimap">
+    <div ref={minimapRef} className="ax-minimap">
       <div className="ax-inline ax-rail__toolbar">
         <input
           className="ax-input"
@@ -294,7 +325,11 @@ export function MinimapPanel() {
           {detail.error instanceof Error ? detail.error.message : String(detail.error)}
         </div>
       ) : null}
-      {error ? <div className="ax-error">{error}</div> : null}
+      {visibleError ? (
+        <div className="ax-error" role="alert">
+          {visibleError}
+        </div>
+      ) : null}
 
       {!detail.isLoading && !detail.error && filtered.length === 0 ? (
         <div className="ax-empty">{t('rail.minimapHint')}</div>
@@ -318,11 +353,6 @@ export function MinimapPanel() {
         }}
         onWheel={() => {
           manualScrollUntilRef.current = Date.now() + MANUAL_SCROLL_COOLDOWN_MS;
-        }}
-        onScroll={() => {
-          if (Date.now() >= programmaticScrollUntilRef.current) {
-            manualScrollUntilRef.current = Date.now() + MANUAL_SCROLL_COOLDOWN_MS;
-          }
         }}
       >
         {filtered.map(({ message, index, role, toolSteps }) => {

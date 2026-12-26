@@ -74,7 +74,7 @@ export async function setTabPendingJump(
   return true;
 }
 
-export async function takeTabPendingJump(
+export async function getTabPendingJump(
   tabId: number,
   conversationId: unknown,
   now = Date.now(),
@@ -95,8 +95,24 @@ export async function takeTabPendingJump(
     return null;
   }
 
-  await browser.storage.session.remove(key).catch(() => {});
   return parsed.data;
+}
+
+export async function clearTabPendingJump(tabId: number): Promise<boolean> {
+  await browser.storage.session.remove(jumpKey(tabId)).catch(() => {});
+  return true;
+}
+
+export async function takeTabPendingJump(
+  tabId: number,
+  conversationId: unknown,
+  now = Date.now(),
+): Promise<StoredPendingJump | null> {
+  const pending = await getTabPendingJump(tabId, conversationId, now);
+  if (!pending) return null;
+
+  await browser.storage.session.remove(jumpKey(tabId)).catch(() => {});
+  return pending;
 }
 
 export async function setTabPendingFolder(

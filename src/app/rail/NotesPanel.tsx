@@ -9,7 +9,7 @@ import { t } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore } from '@/stores/db-store';
 import { useUiStore, type NoteTarget } from '@/stores/ui-store';
-import { jumpToMessage } from './jump';
+import { runRailJump } from './jump-controller';
 import { setPendingJump } from './pending-jump';
 
 const MAX_ANCHOR_RAW_LENGTH = 8_000;
@@ -36,6 +36,8 @@ export function NotesPanel() {
   const db = useDbStore((state) => state.db);
   const noteTarget = useUiStore((state) => state.noteTarget);
   const closeNoteTarget = useUiStore((state) => state.closeNoteTarget);
+  const jumpFeedback = useUiStore((state) => state.jumpFeedback);
+  const clearJumpFeedback = useUiStore((state) => state.clearJumpFeedback);
   const [scope, setScope] = useState<'current' | 'all'>('current');
   const [draft, setDraft] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -71,7 +73,8 @@ export function NotesPanel() {
     setEditingId(null);
     setEditText('');
     setError(null);
-  }, [conversationId, noteTarget?.messageId, noteTarget?.messageIndex]);
+    clearJumpFeedback();
+  }, [conversationId, noteTarget?.messageId, noteTarget?.messageIndex, clearJumpFeedback]);
 
   const notes = useMemo(
     () =>
@@ -135,12 +138,17 @@ export function NotesPanel() {
     const note = db.notes[noteId];
     if (!note) return;
     if (note.conversationId === conversationId) {
-      await jumpToMessage({
-        messageId: note.messageId,
-        index: note.messageIndex,
-        total: turns.length || note.messageIndex + 1,
-        preview: note.anchorText ?? '',
-        role: note.role,
+      setError(null);
+      await runRailJump({
+        target: {
+          messageId: note.messageId,
+          index: note.messageIndex,
+          total: turns.length || note.messageIndex + 1,
+          preview: note.anchorText ?? '',
+          role: note.role,
+        },
+        conversationId,
+        source: 'notes',
       });
       return;
     }
@@ -157,6 +165,14 @@ export function NotesPanel() {
     }
     window.location.assign(`/c/${note.conversationId}`);
   };
+
+  const jumpError =
+    jumpFeedback &&
+    jumpFeedback.conversationId === conversationId &&
+    (jumpFeedback.source === 'notes' || jumpFeedback.source === 'handoff')
+      ? jumpFeedback.message
+      : null;
+  const visibleError = error ?? jumpError;
 
   return (
     <div className="ax-notes">
@@ -179,7 +195,11 @@ export function NotesPanel() {
         </button>
       </div>
 
-      {error ? <div className="ax-error">{error}</div> : null}
+      {visibleError ? (
+        <div className="ax-error" role="alert">
+          {visibleError}
+        </div>
+      ) : null}
 
       {target ? (
         <div className="ax-note-editor">

@@ -7,7 +7,8 @@ import { useConversationDetail } from '@/features/conversations/hooks';
 import { t } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
-import { jumpToMessage } from './jump';
+import { useUiStore } from '@/stores/ui-store';
+import { runRailJump } from './jump-controller';
 import { setPendingJump } from './pending-jump';
 
 function dateLabel(value: number): string {
@@ -31,6 +32,8 @@ export function BookmarksPanel() {
   const detail = useConversationDetail(conversationId);
   const settings = useSettings();
   const db = useDbStore((state) => state.db);
+  const jumpFeedback = useUiStore((state) => state.jumpFeedback);
+  const clearJumpFeedback = useUiStore((state) => state.clearJumpFeedback);
   const [scope, setScope] = useState<'current' | 'all'>('current');
   const [selectedTurnKey, setSelectedTurnKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +41,8 @@ export function BookmarksPanel() {
   useEffect(() => {
     setSelectedTurnKey(null);
     setError(null);
-  }, [conversationId]);
+    clearJumpFeedback();
+  }, [conversationId, clearJumpFeedback]);
 
   const turns = useMemo(() => groupConversationTurns(detail.data?.messages ?? []), [detail.data]);
 
@@ -116,12 +120,17 @@ export function BookmarksPanel() {
     const bookmark = db.bookmarks[bookmarkId];
     if (!bookmark) return;
     if (bookmark.conversationId === conversationId) {
-      await jumpToMessage({
-        messageId: bookmark.messageId,
-        index: bookmark.messageIndex,
-        total: visibleCount || bookmark.messageIndex + 1,
-        preview: bookmark.preview,
-        role: bookmark.role,
+      setError(null);
+      await runRailJump({
+        target: {
+          messageId: bookmark.messageId,
+          index: bookmark.messageIndex,
+          total: visibleCount || bookmark.messageIndex + 1,
+          preview: bookmark.preview,
+          role: bookmark.role,
+        },
+        conversationId,
+        source: 'bookmarks',
       });
       return;
     }
@@ -148,6 +157,14 @@ export function BookmarksPanel() {
     }
   };
 
+  const jumpError =
+    jumpFeedback &&
+    jumpFeedback.conversationId === conversationId &&
+    (jumpFeedback.source === 'bookmarks' || jumpFeedback.source === 'handoff')
+      ? jumpFeedback.message
+      : null;
+  const visibleError = error ?? jumpError;
+
   return (
     <div className="ax-bookmarks">
       <div className="ax-inline ax-rail__toolbar">
@@ -169,7 +186,11 @@ export function BookmarksPanel() {
         </button>
       </div>
 
-      {error ? <div className="ax-error">{error}</div> : null}
+      {visibleError ? (
+        <div className="ax-error" role="alert">
+          {visibleError}
+        </div>
+      ) : null}
 
       {selectedTurn ? (
         <div className="ax-note-editor">
