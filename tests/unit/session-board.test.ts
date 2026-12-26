@@ -2,9 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { Folder } from '../../src/data/schema';
 import {
   countByConversationId,
+  countByProjectId,
+  deriveBoardView,
+  filterBoardConversations,
   formatRelativeTimestamp,
   listFolderPaths,
+  resolveBoardScopeTitle,
 } from '../../src/domain/session-board';
+import type { ConversationSummary, ProjectSummary } from '../../src/types/chatgpt';
 
 function makeFolder(id: string, patch: Partial<Folder> = {}): Folder {
   return {
@@ -119,5 +124,195 @@ describe('formatRelativeTimestamp', () => {
     expect(formatRelativeTimestamp(Number.NaN, 'en-US', now)).toBeNull();
     expect(formatRelativeTimestamp(now - 120_000, 'auto', now)).toBeTruthy();
     expect(formatRelativeTimestamp(now - 120_000, 'not_a_locale!!!', now)).toBeTruthy();
+  });
+});
+
+function makeConversation(
+  id: string,
+  patch: Partial<ConversationSummary> = {},
+): ConversationSummary {
+  return {
+    id,
+    title: `Chat ${id}`,
+    createTime: 100,
+    updateTime: 200,
+    isArchived: false,
+    isStarred: false,
+    gizmoId: null,
+    ...patch,
+  };
+}
+
+describe('countByProjectId', () => {
+  it('counts conversations per gizmoId and ignores unassigned chats', () => {
+    const counts = countByProjectId([
+      makeConversation('c1', { gizmoId: 'g-1' }),
+      makeConversation('c2', { gizmoId: 'g-1' }),
+      makeConversation('c3', { gizmoId: 'g-2' }),
+      makeConversation('c4', { gizmoId: null }),
+    ]);
+
+    expect(counts).toEqual({ 'g-1': 2, 'g-2': 1 });
+  });
+});
+
+describe('filterBoardConversations', () => {
+  const folders: Record<string, Folder> = {
+    work: makeFolder('work', { name: 'Work', order: 100 }),
+    sub: makeFolder('sub', { name: 'Sub', parentId: 'work', order: 100 }),
+    personal: makeFolder('personal', { name: 'Personal', order: 200 }),
+  };
+  const conversationFolders: Record<string, string> = {
+    c1: 'work',
+    c2: 'sub',
+    c3: 'personal',
+  };
+  const conversations = [
+    makeConversation('c1', { isStarred: true, gizmoId: 'g-q4' }),
+    makeConversation('c2', { isStarred: false, gizmoId: 'g-q4' }),
+    makeConversation('c3', { isStarred: true, gizmoId: 'g-docs' }),
+    makeConversation('c4', { isStarred: false, gizmoId: null }),
+  ];
+  const noteCounts = new Map([
+    ['c1', 2],
+    ['c4', 1],
+  ]);
+  const bookmarkCounts = new Map([
+    ['c1', 1],
+    ['c3', 3],
+  ]);
+
+  const base = {
+    conversations,
+    folders,
+    conversationFolders,
+    notesOnly: false,
+    bookmarksOnly: false,
+    noteCounts,
+    bookmarkCounts,
+  };
+
+  it('returns all conversations for all scope', () => {
+    expect(filterBoardConversations({ ...base, scope: 'all' }).map((c) => c.id)).toEqual([
+      'c1',
+      'c2',
+      'c3',
+      'c4',
+    ]);
+  });
+
+  it('filters starred and unfiled scopes', () => {
+    expect(filterBoardConversations({ ...base, scope: 'starred' }).map((c) => c.id)).toEqual([
+      'c1',
+      'c3',
+    ]);
+    expect(filterBoardConversations({ ...base, scope: 'unfiled' }).map((c) => c.id)).toEqual([
+      'c4',
+    ]);
+  });
+
+  it('filters folder scopes including descendant folders and project scopes by gizmoId', () => {
+    expect(
+      filterBoardConversations({ ...base, scope: { folderId: 'work' } }).map((c) => c.id),
+    ).toEqual(['c1', 'c2']);
+    expect(
+      filterBoardConversations({ ...base, scope: { folderId: 'sub' } }).map((c) => c.id),
+    ).toEqual(['c2']);
+    expect(
+      filterBoardConversations({ ...base, scope: { projectId: 'g-q4' } }).map((c) => c.id),
+    ).toEqual(['c1', 'c2']);
+  });
+
+  it('applies notesOnly and bookmarksOnly flags independently and together', () => {
+    expect(
+      filterBoardConversations({ ...base, scope: 'all', notesOnly: true }).map((c) => c.id),
+    ).toEqual(['c1', 'c4']);
+    expect(
+      filterBoardConversations({ ...base, scope: 'all', bookmarksOnly: true }).map((c) => c.id),
+    ).toEqual(['c1', 'c3']);
+    expect(
+      filterBoardConversations({
+        ...base,
+        scope: 'all',
+        notesOnly: true,
+        bookmarksOnly: true,
+      }).map((c) => c.id),
+    ).toEqual(['c1']);
+  });
+});
+
+describe('resolveBoardScopeTitle', () => {
+  const labels = {
+    all: 'All chats',
+    starred: 'Starred',
+    unfiled: 'Unfiled',
+    projects: 'Projects',
+  };
+  const folders: Record<string, Folder> = {
+    work: makeFolder('work', { name: 'Work' }),
+    sub: makeFolder('sub', { name: 'Sub', parentId: 'work' }),
+  };
+  const pathById = new Map([['sub', 'Work / Sub']]);
+  const projectsById = new Map<string, ProjectSummary>([['g-1', { id: 'g-1', name: 'Q4 Launch' }]]);
+
+  it('resolves static scopes, folder paths, fallbacks, and project titles', () => {
+    expect(resolveBoardScopeTitle('all', pathById, folders, projectsById, labels)).toBe(
+      'All chats',
+    );
+    expect(resolveBoardScopeTitle('starred', pathById, folders, projectsById, labels)).toBe(
+      'Starred',
+    );
+    expect(resolveBoardScopeTitle('unfiled', pathById, folders, projectsById, labels)).toBe(
+      'Unfiled',
+    );
+    expect(
+      resolveBoardScopeTitle({ folderId: 'sub' }, pathById, folders, projectsById, labels),
+    ).toBe('Work / Sub');
+    expect(
+      resolveBoardScopeTitle({ folderId: 'work' }, pathById, folders, projectsById, labels),
+    ).toBe('Work');
+    expect(
+      resolveBoardScopeTitle({ folderId: 'missing' }, pathById, folders, projectsById, labels),
+    ).toBe('Unfiled');
+    expect(
+      resolveBoardScopeTitle({ projectId: 'g-1' }, pathById, folders, projectsById, labels),
+    ).toBe('Q4 Launch');
+    expect(
+      resolveBoardScopeTitle({ projectId: 'missing' }, pathById, folders, projectsById, labels),
+    ).toBe('Projects');
+  });
+});
+
+describe('deriveBoardView', () => {
+  it('computes counts, filtered groups, bulk options, and scope title in one pass', () => {
+    const now = Date.now();
+    const items = [
+      makeConversation('c1', { isStarred: true, gizmoId: 'g-1', updateTime: now }),
+      makeConversation('c2', { isStarred: false, gizmoId: null, updateTime: now }),
+    ];
+    const view = deriveBoardView({
+      items,
+      sourceItems: items,
+      projects: [{ id: 'g-1', name: 'Q4 Launch' }],
+      db: {
+        folders: { f1: makeFolder('f1', { name: 'Work' }) },
+        conversationFolders: { c1: 'f1' },
+        notes: { n1: { conversationId: 'c1' } },
+        bookmarks: { b1: { conversationId: 'c1' } },
+      },
+      scope: { folderId: 'f1' },
+      notesOnly: true,
+      bookmarksOnly: false,
+      labels: { all: 'All', starred: 'Starred', unfiled: 'Unfiled', projects: 'Projects' },
+    });
+
+    expect(view.starredCount).toBe(1);
+    expect(view.unfiledCount).toBe(1);
+    expect(view.projectCounts).toEqual({ 'g-1': 1 });
+    expect(view.folderCounts).toEqual({ f1: 1 });
+    expect(view.bulkFolderOptions).toEqual([{ value: 'f1', label: 'Work' }]);
+    expect(view.visibleIds).toEqual(['c1']);
+    expect(view.groups).toHaveLength(1);
+    expect(view.scopeTitle).toBe('Work');
   });
 });
