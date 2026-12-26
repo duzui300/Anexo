@@ -59,3 +59,17 @@ export function watchDb(listener: (db: AnexoDb) => void): () => void {
   browser.storage.onChanged.addListener(handler);
   return () => browser.storage.onChanged.removeListener(handler);
 }
+
+export function watchDbUpdates(listener: (db: AnexoDb) => void): () => void {
+  const handler = (message: unknown, sender?: { id?: string }) => {
+    if (sender?.id && browser.runtime?.id && sender.id !== browser.runtime.id) return;
+    if (message === null || typeof message !== 'object') return;
+    const candidate = message as { type?: unknown; db?: unknown };
+    if (candidate.type !== 'db:updated') return;
+    if (!candidate.db || typeof candidate.db !== 'object') return;
+    listener(candidate.db as AnexoDb);
+  };
+
+  browser.runtime.onMessage.addListener(handler);
+  return () => browser.runtime.onMessage.removeListener(handler);
+}

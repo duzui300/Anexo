@@ -24,6 +24,7 @@ export interface UseDataTransferOptions {
   onDbReplaced: (next: AnexoDb) => void | Promise<void>;
   onBackupsChanged?: () => void | Promise<void>;
   onResetData: () => Promise<void>;
+  onResetWorkspace?: () => Promise<void>;
 }
 
 export interface DataTransferController {
@@ -31,6 +32,8 @@ export interface DataTransferController {
   pendingImport: PendingImport | null;
   confirmReset: boolean;
   setConfirmReset: (value: boolean) => void;
+  confirmWorkspaceReset: boolean;
+  setConfirmWorkspaceReset: (value: boolean) => void;
   restoringKey: string | null;
   deletingBackupKey: string | null;
   clearingBackups: boolean;
@@ -44,6 +47,7 @@ export interface DataTransferController {
   onDeleteBackup: (key: string) => Promise<void>;
   onClearBackups: () => Promise<void>;
   onReset: () => Promise<void>;
+  onWorkspaceReset: () => Promise<void>;
 }
 
 export function useDataTransfer({
@@ -53,8 +57,10 @@ export function useDataTransfer({
   onDbReplaced,
   onBackupsChanged,
   onResetData,
+  onResetWorkspace,
 }: UseDataTransferOptions): DataTransferController {
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmWorkspaceReset, setConfirmWorkspaceReset] = useState(false);
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
   const [backups, setBackups] = useState<BackupSummary[]>([]);
   const [restoringKey, setRestoringKey] = useState<string | null>(null);
@@ -168,6 +174,7 @@ export function useDataTransfer({
 
   const onReset = async () => {
     if (!confirmReset) {
+      setConfirmWorkspaceReset(false);
       setConfirmReset(true);
       return;
     }
@@ -181,11 +188,30 @@ export function useDataTransfer({
     }
   };
 
+  const onWorkspaceReset = async () => {
+    if (!onResetWorkspace) return;
+    if (!confirmWorkspaceReset) {
+      setConfirmReset(false);
+      setConfirmWorkspaceReset(true);
+      return;
+    }
+    try {
+      onError(null);
+      await onResetWorkspace();
+      setConfirmWorkspaceReset(false);
+      await refreshBackups();
+    } catch (resetError) {
+      onError(resetError instanceof Error ? resetError.message : String(resetError));
+    }
+  };
+
   return {
     backups,
     pendingImport,
     confirmReset,
     setConfirmReset,
+    confirmWorkspaceReset,
+    setConfirmWorkspaceReset,
     restoringKey,
     deletingBackupKey,
     clearingBackups,
@@ -199,5 +225,6 @@ export function useDataTransfer({
     onDeleteBackup,
     onClearBackups,
     onReset,
+    onWorkspaceReset,
   };
 }

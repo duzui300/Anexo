@@ -1,36 +1,30 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  getBytesInUse: vi.fn<(keys?: string | string[] | null) => Promise<number>>(),
+  request: vi.fn<(message: unknown) => Promise<number>>(),
 }));
 
-vi.mock('wxt/browser', () => ({
-  browser: {
-    storage: {
-      local: {
-        getBytesInUse: (keys?: string | string[] | null) => mocks.getBytesInUse(keys),
-      },
-    },
-  },
+vi.mock('@/platform/messaging', () => ({
+  request: (message: unknown) => mocks.request(message),
 }));
 
 import { getLocalBytesInUse } from '@/platform/storage';
 
 describe('platform storage adapter', () => {
   beforeEach(() => {
-    mocks.getBytesInUse.mockReset();
+    mocks.request.mockReset();
   });
 
-  it('delegates to browser.storage.local.getBytesInUse(null)', async () => {
-    mocks.getBytesInUse.mockResolvedValueOnce(42_195);
+  it('delegates to background storage:bytesInUse RPC', async () => {
+    mocks.request.mockResolvedValueOnce(42_195);
 
     await expect(getLocalBytesInUse()).resolves.toBe(42_195);
-    expect(mocks.getBytesInUse).toHaveBeenCalledTimes(1);
-    expect(mocks.getBytesInUse).toHaveBeenCalledWith(null);
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+    expect(mocks.request).toHaveBeenCalledWith({ type: 'storage:bytesInUse' });
   });
 
-  it('propagates errors from browser.storage.local.getBytesInUse', async () => {
-    mocks.getBytesInUse.mockRejectedValueOnce(new Error('Storage quota read failed'));
+  it('propagates errors from the storage:bytesInUse RPC', async () => {
+    mocks.request.mockRejectedValueOnce(new Error('Storage quota read failed'));
 
     await expect(getLocalBytesInUse()).rejects.toThrow('Storage quota read failed');
   });

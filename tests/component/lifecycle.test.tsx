@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   invalidateChatGptAccessToken: vi.fn(),
   getConversationId: vi.fn<() => string | null>(),
   fetchDbSnapshot: vi.fn<() => Promise<AnexoDb>>(),
-  watchDb: vi.fn<(listener: (db: AnexoDb) => void) => () => void>(),
+  watchDbUpdates: vi.fn<(listener: (db: AnexoDb) => void) => () => void>(),
   hydratePendingFolderAssignment: vi.fn<() => Promise<void>>(),
   applyTheme: vi.fn(),
   createSurface: vi.fn<(name: string) => MockSurface>(),
@@ -58,7 +58,7 @@ vi.mock('@/chatgpt/selectors', () => ({
 
 vi.mock('@/data/repository', () => ({
   fetchDbSnapshot: () => mocks.fetchDbSnapshot(),
-  watchDb: (listener: (db: AnexoDb) => void) => mocks.watchDb(listener),
+  watchDbUpdates: (listener: (db: AnexoDb) => void) => mocks.watchDbUpdates(listener),
 }));
 
 vi.mock('@/app/sidebar/pending-folder', () => ({
@@ -153,7 +153,7 @@ describe('app lifecycle boot and teardown', () => {
     mocks.getConversationId.mockReset().mockReturnValue('conv-123');
     mocks.fetchDbSnapshot.mockReset().mockResolvedValue(makeDb({ revision: 1 }));
     mocks.hydratePendingFolderAssignment.mockReset().mockResolvedValue(undefined);
-    mocks.watchDb.mockReset().mockImplementation((listener) => {
+    mocks.watchDbUpdates.mockReset().mockImplementation((listener) => {
       watchDbListener = listener;
       return watchDbUnsubscribe;
     });

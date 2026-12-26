@@ -245,13 +245,14 @@ export const en = {
   'settings.promptOptimizerDesc': 'Enable the BYOK prompt optimizer.',
   'settings.data': 'Data',
   'settings.dataDesc':
-    'Anexo stores everything locally. Clearing workspace data here resets folders, bookmarks, notes, prompts, and non-AI settings while keeping your AI provider settings and API keys. For a full reset, use the Options page.',
+    'Anexo stores everything locally. Export a JSON copy here, or open the Options page to import data, manage automatic backups, or reset your workspace.',
+  'settings.manageDataInOptions': 'Manage data in Options',
   'settings.exportData': 'Export data',
   'settings.importData': 'Import data',
   'settings.resetData': 'Clear all data',
   'settings.resetWorkspace': 'Clear workspace data',
   'settings.resetWorkspaceConfirm':
-    'Clears workspace data and non-AI settings only (an automatic backup is saved first). AI settings and API keys stay intact — use Options for a full reset.',
+    'Clears workspace data and non-AI settings only (an automatic backup is saved first). AI settings and API keys stay intact.',
   'settings.storage': 'Storage',
   'settings.ai': 'AI provider',
   'settings.aiDesc': 'Bring your own OpenAI-compatible endpoint. Configure it in the options page.',
@@ -399,7 +400,7 @@ export const en = {
   'options.test': 'Test connection',
   'options.dataTitle': 'Data',
   'options.dataDesc':
-    'Everything is stored locally with chrome.storage. Clearing all data also removes automatic backups, AI settings, stored API keys, and optional host permissions, and cannot be undone without a manual JSON export.',
+    'Everything is stored locally with chrome.storage. Clearing workspace data keeps AI settings and API keys intact; clearing all data also removes automatic backups, AI settings, stored API keys, and optional host permissions, and cannot be undone without a manual JSON export.',
   'options.resetConfirm':
     'This permanently removes all workspace data, AI settings, API keys, host permissions, and automatic backups, and cannot be undone without a manual JSON export.',
   'options.aboutTitle': 'About',

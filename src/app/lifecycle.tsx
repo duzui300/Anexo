@@ -3,7 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { browser } from 'wxt/browser';
 import { invalidateChatGptAccessToken } from '@/chatgpt/auth';
 import { getConversationId } from '@/chatgpt/selectors';
-import { fetchDbSnapshot, watchDb } from '@/data/repository';
+import { fetchDbSnapshot, watchDbUpdates } from '@/data/repository';
 import { conversationQueryClient } from '@/features/conversations/query-client';
 import type { Theme } from '@/data/schema';
 import { getLocale, setLocale } from '@/i18n';
@@ -81,7 +81,7 @@ export async function boot(ctx?: BootContext): Promise<void> {
       for (const surface of surfaces) surface.root.lang = getLocale();
     };
 
-    const unsubscribeDb = watchDb((db) => {
+    const unsubscribeDb = watchDbUpdates((db) => {
       if (db.revision < useDbStore.getState().db.revision) return;
       setLocale(db.settings.locale);
       useDbStore.getState().setDb(db);

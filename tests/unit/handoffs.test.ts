@@ -100,6 +100,7 @@ vi.mock('wxt/browser', () => ({
 }));
 
 vi.mock('@/data/db-service', () => ({
+  ensureTrustedLocalAccess: vi.fn(async () => {}),
   initDb: vi.fn(async () => createDefaultDb(1000)),
   getDb: vi.fn(async () => createDefaultDb(1000)),
   dispatchCommand: vi.fn(async () => createDefaultDb(1000)),

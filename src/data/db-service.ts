@@ -1,10 +1,12 @@
 import { browser } from 'wxt/browser';
 import { log } from '@/platform/logger';
 import {
+  REQUIRED_HOST_ORIGINS,
   reconcileOptionalHostPermissions,
   revokeAllOptionalHostPermissions,
 } from '@/platform/permissions';
 import { clearApiKey } from '@/platform/secrets';
+import type { DbUpdatedMessage } from '@/types/messages';
 import { applyCommand, type DbCommand } from './commands';
 import { createDefaultDb, DEFAULT_SETTINGS } from './defaults';
 import { BACKUP_PREFIX, DB_KEY, LEGACY_SESSION_AI_HISTORY_KEY, MAX_BACKUPS } from './keys';
@@ -23,7 +25,32 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
+export async function ensureTrustedLocalAccess(): Promise<void> {
+  await browser.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
+}
+
+async function broadcastDbUpdate(db: AnexoDb): Promise<void> {
+  if (!browser.tabs?.query || !browser.tabs?.sendMessage) return;
+  try {
+    const tabs = await browser.tabs.query({ url: [...REQUIRED_HOST_ORIGINS] });
+    const message: DbUpdatedMessage = { type: 'db:updated', db };
+    await Promise.all(
+      tabs
+        .map((tab) => tab.id)
+        .filter((id): id is number => typeof id === 'number')
+        .map((tabId) =>
+          browser.tabs.sendMessage(tabId, message).catch(() => {
+            // Ignore tabs where the content script has not mounted yet.
+          }),
+        ),
+    );
+  } catch (error) {
+    log.warn('Failed to broadcast Anexo data update to tabs', error);
+  }
+}
+
 async function readStored(): Promise<{ db: AnexoDb; existed: boolean }> {
+  await ensureTrustedLocalAccess();
   const stored = await browser.storage.local.get(DB_KEY);
   const raw = stored[DB_KEY];
   try {
@@ -90,6 +117,7 @@ async function removeLegacySessionAiHistory(): Promise<void> {
 
 export async function initDb(): Promise<AnexoDb> {
   return enqueue(async () => {
+    await ensureTrustedLocalAccess();
     const { db, existed } = await readStored();
     if (!existed) {
       await browser.storage.local.set({ [DB_KEY]: db });
@@ -117,6 +145,7 @@ export interface BackupSummary {
 
 export async function dispatchCommand(command: DbCommand): Promise<AnexoDb> {
   return enqueue(async () => {
+    await ensureTrustedLocalAccess();
     const current = cached ?? (await readStored()).db;
     if (
       command.kind === 'db/merge' ||
@@ -139,12 +168,14 @@ export async function dispatchCommand(command: DbCommand): Promise<AnexoDb> {
     } else if (command.kind === 'settings/patch' || command.kind === 'db/replace') {
       await reconcileOptionalHostPermissions(validated.settings.ai);
     }
+    await broadcastDbUpdate(validated);
     return validated;
   });
 }
 
 export async function listBackups(): Promise<BackupSummary[]> {
   return enqueue(async () => {
+    await ensureTrustedLocalAccess();
     const all = await browser.storage.local.get(null);
     const summaries: BackupSummary[] = [];
 
@@ -195,6 +226,7 @@ export async function listBackups(): Promise<BackupSummary[]> {
 
 export async function restoreBackup(key: string): Promise<AnexoDb> {
   return enqueue(async () => {
+    await ensureTrustedLocalAccess();
     if (!key.startsWith(BACKUP_PREFIX)) {
       throw new Error('Invalid backup key');
     }
@@ -219,12 +251,14 @@ export async function restoreBackup(key: string): Promise<AnexoDb> {
     const validated = DbSchema.parse(restored);
     await browser.storage.local.set({ [DB_KEY]: validated });
     cached = validated;
+    await broadcastDbUpdate(validated);
     return validated;
   });
 }
 
 export async function deleteBackup(key: string): Promise<void> {
   return enqueue(async () => {
+    await ensureTrustedLocalAccess();
     if (!key.startsWith(BACKUP_PREFIX)) {
       throw new Error('Invalid backup key');
     }
@@ -234,6 +268,7 @@ export async function deleteBackup(key: string): Promise<void> {
 
 export async function clearBackups(): Promise<void> {
   return enqueue(async () => {
+    await ensureTrustedLocalAccess();
     await removeAllBackups();
   });
 }

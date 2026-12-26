@@ -8,6 +8,7 @@ const REQUEST_TYPES = new Set<RuntimeRequest['type']>([
   'db:backups:restore',
   'db:backups:delete',
   'db:backups:clear',
+  'storage:bytesInUse',
   'ui:openCommandCenter',
   'ui:openOptions',
   'ai:test',

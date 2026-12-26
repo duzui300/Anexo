@@ -439,6 +439,18 @@ describe('OptionsPage', () => {
       expect(mocks.clearDbBackups).toHaveBeenCalledTimes(1);
     });
 
+    // Two-step workspace reset dispatches db/resetWorkspace
+    fireEvent.click(screen.getByRole('button', { name: 'Clear workspace data' }));
+    expect(screen.getByRole('note')).toHaveTextContent(/AI settings and API keys stay intact/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mocks.dispatchDbCommand).not.toHaveBeenCalledWith({ kind: 'db/resetWorkspace' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear workspace data' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => {
+      expect(mocks.dispatchDbCommand).toHaveBeenCalledWith({ kind: 'db/resetWorkspace' });
+    });
+
     // Two-step full reset dispatches db/reset
     fireEvent.click(screen.getByRole('button', { name: 'Clear all data' }));
     expect(screen.getByRole('alert')).toBeInTheDocument();

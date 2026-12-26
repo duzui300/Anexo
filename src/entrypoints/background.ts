@@ -6,12 +6,12 @@ import {
   clearBackups,
   deleteBackup,
   dispatchCommand,
+  ensureTrustedLocalAccess,
   getDb,
   initDb,
   listBackups,
   restoreBackup,
 } from '@/data/db-service';
-import type { Settings } from '@/data/schema';
 import {
   clearTabHandoffs,
   clearTabPendingFolder,
@@ -43,16 +43,6 @@ function touchesAiSettings(command: DbCommand): boolean {
   return false;
 }
 
-function containsDbReplace(command: DbCommand): boolean {
-  if (command.kind === 'db/replace') {
-    return true;
-  }
-  if (command.kind === 'batch') {
-    return command.commands.some(containsDbReplace);
-  }
-  return false;
-}
-
 function containsDbReset(command: DbCommand): boolean {
   if (command.kind === 'db/reset') {
     return true;
@@ -63,34 +53,30 @@ function containsDbReset(command: DbCommand): boolean {
   return false;
 }
 
-function preserveAiSettings(command: DbCommand, aiSettings: Settings['ai']): DbCommand {
-  if (command.kind === 'db/replace') {
-    return {
-      kind: 'db/replace',
-      db: {
-        ...command.db,
-        settings: {
-          ...command.db.settings,
-          ai: structuredClone(aiSettings),
-        },
-      },
-    };
+function containsDestructiveDataCommand(command: DbCommand): boolean {
+  if (
+    command.kind === 'db/resetWorkspace' ||
+    command.kind === 'db/replace' ||
+    command.kind === 'db/merge'
+  ) {
+    return true;
   }
   if (command.kind === 'batch') {
-    return {
-      kind: 'batch',
-      commands: command.commands.map((item) => preserveAiSettings(item, aiSettings)),
-    };
+    return command.commands.some(containsDestructiveDataCommand);
   }
-  return command;
+  return false;
 }
 
 export default defineBackground(() => {
+  void ensureTrustedLocalAccess().catch((error) =>
+    log.error('Failed to restrict Anexo local storage access', error),
+  );
   void initDb().catch((error) => log.error('Failed to initialize Anexo data', error));
   registerAiPort();
 
   browser.runtime.onInstalled.addListener(async (details) => {
     try {
+      await ensureTrustedLocalAccess();
       await initDb();
     } catch (error) {
       log.error('Failed to initialize Anexo data on install', error);
@@ -101,31 +87,54 @@ export default defineBackground(() => {
     }
   });
 
+  browser.runtime.onStartup?.addListener(async () => {
+    try {
+      await ensureTrustedLocalAccess();
+      await initDb();
+    } catch (error) {
+      log.error('Failed to initialize Anexo data on browser startup', error);
+    }
+  });
+
   registerRequestHandler(async (message, sender) => {
     switch (message.type) {
       case 'db:snapshot':
         return getDb();
       case 'db:backups:list':
+        if (!isExtensionPageSender(sender)) {
+          throw new Error('Backup management is only allowed from extension pages');
+        }
         return listBackups();
       case 'db:backups:restore':
+        if (!isExtensionPageSender(sender)) {
+          throw new Error('Backup management is only allowed from extension pages');
+        }
         return restoreBackup(message.key);
       case 'db:backups:delete':
+        if (!isExtensionPageSender(sender)) {
+          throw new Error('Backup management is only allowed from extension pages');
+        }
         await deleteBackup(message.key);
         return true;
       case 'db:backups:clear':
+        if (!isExtensionPageSender(sender)) {
+          throw new Error('Backup management is only allowed from extension pages');
+        }
         await clearBackups();
         return true;
+      case 'storage:bytesInUse':
+        await ensureTrustedLocalAccess();
+        return browser.storage.local.getBytesInUse(null);
       case 'db:command': {
         if (!isExtensionPageSender(sender)) {
           if (containsDbReset(message.command)) {
             throw new Error('Full database reset is only allowed from extension pages');
           }
+          if (containsDestructiveDataCommand(message.command)) {
+            throw new Error('Data import and reset commands are only allowed from extension pages');
+          }
           if (touchesAiSettings(message.command)) {
             throw new Error('AI settings can only be modified from extension pages');
-          }
-          if (containsDbReplace(message.command)) {
-            const current = await getDb();
-            return dispatchCommand(preserveAiSettings(message.command, current.settings.ai));
           }
         }
         return dispatchCommand(message.command);

@@ -144,6 +144,10 @@ export function OptionsPage() {
       setKeyInput('');
       await refreshGrantedOrigins();
     },
+    onResetWorkspace: async () => {
+      const next = await dispatchDbCommand({ kind: 'db/resetWorkspace' });
+      await syncDbState(next);
+    },
   });
 
   const formOrigin = form ? normalizeSecretOrigin(form.baseUrl) : null;
@@ -610,6 +614,8 @@ export function OptionsPage() {
             <DataManagementSection
               transfer={transfer}
               exportDisabled={!db}
+              workspaceResetLabel={t('settings.resetWorkspace')}
+              workspaceResetConfirmText={t('settings.resetWorkspaceConfirm')}
               resetLabel={t('settings.resetData')}
               resetConfirmText={t('options.resetConfirm')}
               resetConfirmRole="alert"
