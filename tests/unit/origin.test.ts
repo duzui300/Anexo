@@ -39,26 +39,12 @@ describe('chatgpt origin and path validation', () => {
       'http://127.0.0.1:4173',
       'null',
       '',
-    ])('rejects disallowed origin %s when __ANEXO_E2E__ is absent or false', (origin) => {
+    ])('rejects disallowed origin %s', (origin) => {
       expect(isAllowedChatGptOrigin(origin)).toBe(false);
       stubOrigin(origin);
       expect(() => getChatGptOrigin()).toThrow(/Disallowed ChatGPT origin/);
       expect(() => buildChatGptSessionUrl()).toThrow(/Disallowed ChatGPT origin/);
       expect(() => buildChatGptBackendUrl('/conversations')).toThrow(/Disallowed ChatGPT origin/);
-    });
-
-    it('allows E2E localhost origins only when __ANEXO_E2E__ is true', () => {
-      vi.stubGlobal('__ANEXO_E2E__', true);
-      expect(isAllowedChatGptOrigin('http://localhost:4173')).toBe(true);
-      expect(isAllowedChatGptOrigin('http://127.0.0.1:4173')).toBe(true);
-      expect(isAllowedChatGptOrigin('http://localhost:3000')).toBe(false);
-      expect(isAllowedChatGptOrigin('https://evil.example')).toBe(false);
-
-      stubOrigin('http://127.0.0.1:4173');
-      expect(buildChatGptSessionUrl()).toBe('http://127.0.0.1:4173/api/auth/session');
-      expect(buildChatGptBackendUrl('/conversations')).toBe(
-        'http://127.0.0.1:4173/backend-api/conversations',
-      );
     });
 
     it('ignores mutated document.baseURI when building absolute URLs', () => {

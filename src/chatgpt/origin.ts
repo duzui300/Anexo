@@ -2,15 +2,9 @@ import { isValidConversationId } from '@/data/schema';
 
 const CANONICAL_CHATGPT_ORIGIN = 'https://chatgpt.com';
 const PRODUCTION_CHATGPT_ORIGINS = new Set([CANONICAL_CHATGPT_ORIGIN, 'https://chat.openai.com']);
-const E2E_CHATGPT_ORIGINS = new Set(['http://localhost:4173', 'http://127.0.0.1:4173']);
-
-function isE2eBuild(): boolean {
-  return typeof __ANEXO_E2E__ !== 'undefined' && __ANEXO_E2E__ === true;
-}
 
 export function isAllowedChatGptOrigin(origin: string): boolean {
-  if (PRODUCTION_CHATGPT_ORIGINS.has(origin)) return true;
-  return isE2eBuild() && E2E_CHATGPT_ORIGINS.has(origin);
+  return PRODUCTION_CHATGPT_ORIGINS.has(origin);
 }
 
 export function getChatGptOrigin(): string {

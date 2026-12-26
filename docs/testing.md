@@ -16,7 +16,7 @@ npm run check           # format, typecheck, lint, coverage, build, and scan (no
 ```
 
 `npm run check` runs `test:coverage`, which enforces the thresholds in `vitest.config.ts`
-(statements 77, branches 66, functions 74, lines 80). `npm run test` skips coverage for a faster
+(statements 88, branches 78, functions 86, lines 90). `npm run test` skips coverage for a faster
 local loop.
 
 ## Unit tests (Vitest)
@@ -56,14 +56,14 @@ export actions, import preview, host permissions, and empty/loading/error states
 
 ## End-to-end tests (Playwright)
 
-Build a test extension with `E2E=1 npm run build`; localhost mock hosts are added to the content
-script matches and localhost is allowed for the mock AI provider. The suite is split into feature
-specs under `tests/e2e` with shared fixtures in `tests/e2e/fixtures.ts`.
+Build a test extension with `E2E=1 npm run build`; E2E builds allow `http://127.0.0.1/*` for
+`scripts/mock-openai-server.mjs`, while `tests/e2e/fixtures.ts` intercepts `https://chatgpt.com/**`
+directly. The suite is split into feature specs under `tests/e2e` with shared fixtures in
+`tests/e2e/fixtures.ts`.
 
 Fixtures:
 
 - `tests/fixtures/chatgpt/page.html` — mock ChatGPT UI with old and new selectors
-- `scripts/mock-chatgpt-server.mjs` — mock `/backend-api/*`
 - `scripts/mock-openai-server.mjs` — SSE provider with `mock-ok`, `mock-optimizer`,
   `mock-followups`, `mock-401`, `mock-429`, `mock-slow`, `mock-abort`
 
