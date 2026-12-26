@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Sparkles } from 'lucide-react';
-import { getComposerText } from '@/chatgpt/composer';
+import {
+  captureComposerSelection,
+  capturePromptTrigger,
+  getComposerText,
+} from '@/chatgpt/composer';
 import { getComposer } from '@/chatgpt/selectors';
 import { t } from '@/i18n';
 import { useSettings } from '@/stores/db-store';
@@ -83,13 +87,45 @@ export function ComposerTools() {
   useEffect(() => {
     if (!promptsEnabled) return;
 
-    const onInput = (event: Event) => {
-      if (event.target !== getComposer()) return;
-      if (getComposerText().trim() === '//') openPromptPalette();
+    let composing = false;
+
+    const isComposerTarget = (target: EventTarget | null, composer: HTMLElement | null) =>
+      Boolean(
+        composer && target instanceof Node && (target === composer || composer.contains(target)),
+      );
+
+    const onCompositionStart = (event: Event) => {
+      if (isComposerTarget(event.target, getComposer())) composing = true;
     };
 
+    const onCompositionEnd = (event: Event) => {
+      if (isComposerTarget(event.target, getComposer())) composing = false;
+    };
+
+    const onInput = (event: Event) => {
+      if (composing || (event instanceof InputEvent && event.isComposing)) return;
+      const composer = getComposer();
+      if (!isComposerTarget(event.target, composer) || !composer) return;
+      if (capturePromptTrigger(composer)) openPromptPalette();
+    };
+
+    const onFocusOut = (event: FocusEvent) => {
+      if (useUiStore.getState().promptPaletteOpen) return;
+      const composer = getComposer();
+      if (!isComposerTarget(event.target, composer) || !composer) return;
+      captureComposerSelection(composer);
+    };
+
+    window.addEventListener('compositionstart', onCompositionStart, true);
+    window.addEventListener('compositionend', onCompositionEnd, true);
     window.addEventListener('input', onInput, true);
-    return () => window.removeEventListener('input', onInput, true);
+    window.addEventListener('focusout', onFocusOut, true);
+    return () => {
+      window.removeEventListener('compositionstart', onCompositionStart, true);
+      window.removeEventListener('compositionend', onCompositionEnd, true);
+      window.removeEventListener('input', onInput, true);
+      window.removeEventListener('focusout', onFocusOut, true);
+    };
   }, [promptsEnabled, openPromptPalette]);
 
   if (!optimizerEnabled || !position) return null;

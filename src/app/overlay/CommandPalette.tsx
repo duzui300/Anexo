@@ -18,7 +18,7 @@ import {
   StickyNote,
   type LucideIcon,
 } from 'lucide-react';
-import { setComposerText } from '@/chatgpt/composer';
+import { captureComposerSelection, insertComposerText } from '@/chatgpt/composer';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { UiSettings } from '@/data/schema';
 import { mergeConversationSummaries } from '@/domain/conversation-list';
@@ -284,7 +284,7 @@ export function CommandPalette() {
           openPromptVariables(prompt);
           return;
         }
-        if (setComposerText(prompt.content)) return;
+        if (insertComposerText(prompt.content)) return;
         setNotice(t('palette.noComposer'));
         return false;
       },
@@ -477,6 +477,7 @@ export function CommandPaletteShortcut() {
       if (!(event.ctrlKey || event.metaKey) || !event.shiftKey) return;
       if (event.key.toLowerCase() !== 'k') return;
       event.preventDefault();
+      captureComposerSelection();
       openPalette();
     };
 

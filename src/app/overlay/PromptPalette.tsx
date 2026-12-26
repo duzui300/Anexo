@@ -1,8 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CornerDownLeft, Search } from 'lucide-react';
-import { setComposerText } from '@/chatgpt/composer';
+import {
+  clearComposerSelection,
+  insertComposerText,
+  restoreComposerFocus,
+} from '@/chatgpt/composer';
 import { getComposer } from '@/chatgpt/selectors';
 import type { Prompt } from '@/data/schema';
+import { rankByQuery } from '@/domain/command-search';
 import { extractPromptVariables } from '@/domain/prompt-variables';
 import { t } from '@/i18n';
 import { useDbStore, useSettings } from '@/stores/db-store';
@@ -26,6 +31,7 @@ export function PromptPalette() {
   const [bottomInset, setBottomInset] = useState(96);
   const [maxHeight, setMaxHeight] = useState(560);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const firstVarRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -53,6 +59,7 @@ export function PromptPalette() {
         return;
       }
       close();
+      restoreComposerFocus();
     };
     document.addEventListener('keydown', onKeyDown, true);
     return () => document.removeEventListener('keydown', onKeyDown, true);
@@ -84,15 +91,14 @@ export function PromptPalette() {
 
   const items = useMemo(() => {
     if (!settings.features.promptLibrary) return [];
-    const needle = query.trim().toLowerCase();
-    return Object.values(prompts)
-      .filter(
-        (prompt) =>
-          !needle ||
-          prompt.label.toLowerCase().includes(needle) ||
-          prompt.content.toLowerCase().includes(needle),
-      )
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+    const ordered = Object.values(prompts)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map((prompt) => ({
+        prompt,
+        label: prompt.label,
+        hint: prompt.content,
+      }));
+    return rankByQuery(ordered, query).map((entry) => entry.prompt);
   }, [prompts, query, settings.features.promptLibrary]);
 
   useEffect(() => {
@@ -103,13 +109,20 @@ export function PromptPalette() {
     if (active >= items.length) setActive(Math.max(0, items.length - 1));
   }, [items.length, active]);
 
+  useEffect(() => {
+    if (!open || selectedPrompt) return;
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-prompt-index="${active}"]`)
+      ?.scrollIntoView?.({ block: 'nearest' });
+  }, [active, open, selectedPrompt]);
+
   if (!open) return null;
 
   const choose = (prompt: Prompt) => {
     setNotice(null);
     const variables = extractPromptVariables(prompt.content);
     if (variables.length === 0) {
-      if (setComposerText(prompt.content)) {
+      if (insertComposerText(prompt.content)) {
         close();
       } else {
         setNotice(t('palette.noComposer'));
@@ -127,7 +140,7 @@ export function PromptPalette() {
   };
 
   const submitRendered = (rendered: string) => {
-    if (setComposerText(rendered)) {
+    if (insertComposerText(rendered)) {
       setNotice(null);
       close();
       return;
@@ -135,11 +148,16 @@ export function PromptPalette() {
     setNotice(t('palette.noComposer'));
   };
 
+  const dismiss = () => {
+    clearComposerSelection();
+    close();
+  };
+
   return (
     <div
       className="ax-backdrop ax-prompt-backdrop"
       style={{ paddingBottom: bottomInset }}
-      onClick={close}
+      onClick={dismiss}
     >
       <div
         className="ax-prompt-palette"
@@ -182,6 +200,13 @@ export function PromptPalette() {
               <input
                 ref={inputRef}
                 className="ax-input"
+                role="combobox"
+                aria-expanded="true"
+                aria-controls="ax-prompt-palette-list"
+                aria-autocomplete="list"
+                aria-activedescendant={
+                  items[active] ? `ax-prompt-palette-item-${items[active]!.id}` : undefined
+                }
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={t('prompts.palettePlaceholder')}
@@ -195,6 +220,16 @@ export function PromptPalette() {
                   if (event.key === 'ArrowUp') {
                     event.preventDefault();
                     setActive((current) => Math.max(0, current - 1));
+                    return;
+                  }
+                  if (event.key === 'Home') {
+                    event.preventDefault();
+                    setActive(0);
+                    return;
+                  }
+                  if (event.key === 'End') {
+                    event.preventDefault();
+                    setActive(Math.max(0, items.length - 1));
                     return;
                   }
                   if (event.key === 'Enter') {
@@ -217,7 +252,7 @@ export function PromptPalette() {
                   className="ax-btn"
                   style={{ marginTop: 8 }}
                   onClick={() => {
-                    close();
+                    dismiss();
                     openCommandCenter('library');
                   }}
                 >
@@ -225,13 +260,21 @@ export function PromptPalette() {
                 </button>
               </div>
             ) : (
-              <div className="ax-prompt-palette__list" role="listbox">
+              <div
+                ref={listRef}
+                id="ax-prompt-palette-list"
+                className="ax-prompt-palette__list"
+                role="listbox"
+              >
                 {items.map((prompt, index) => (
                   <button
                     key={prompt.id}
+                    id={`ax-prompt-palette-item-${prompt.id}`}
                     type="button"
                     role="option"
+                    tabIndex={-1}
                     aria-selected={index === active}
+                    data-prompt-index={index}
                     className="ax-prompt-palette__item"
                     data-active={index === active}
                     onMouseEnter={() => setActive(index)}

@@ -11,7 +11,8 @@ import { useDialogFocus } from '@/ui/use-dialog-focus';
 import { resetUiStore } from '../helpers/test-harness';
 
 const mocks = vi.hoisted(() => ({
-  setComposerText: vi.fn((_text: string) => true),
+  insertComposerText: vi.fn((_text: string) => true),
+  captureComposerSelection: vi.fn(() => true),
   currentConversationId: null as string | null,
   indexItems: [] as ConversationSummary[],
   serverItems: [] as ConversationSummary[],
@@ -21,7 +22,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/chatgpt/composer', () => ({
-  setComposerText: (text: string) => mocks.setComposerText(text),
+  insertComposerText: (text: string) => mocks.insertComposerText(text),
+  captureComposerSelection: () => mocks.captureComposerSelection(),
 }));
 
 vi.mock('@/chatgpt/use-current-conversation', () => ({
@@ -77,7 +79,8 @@ const assignMock = vi.fn();
 const writeTextMock = vi.fn(async () => {});
 
 beforeEach(() => {
-  mocks.setComposerText.mockReset().mockReturnValue(true);
+  mocks.insertComposerText.mockReset().mockReturnValue(true);
+  mocks.captureComposerSelection.mockReset().mockReturnValue(true);
   mocks.currentConversationId = null;
   mocks.indexItems = [];
   mocks.serverItems = [];
@@ -249,7 +252,7 @@ describe('CommandPalette stacked modal coordination', () => {
     fireEvent.change(search, { target: { value: 'Diagnose error' } });
     fireEvent.click(screen.getByRole('option', { name: /Diagnose error/ }));
 
-    expect(mocks.setComposerText).not.toHaveBeenCalled();
+    expect(mocks.insertComposerText).not.toHaveBeenCalled();
     expect(useUiStore.getState().paletteOpen).toBe(false);
     expect(useUiStore.getState().pendingPrompt?.id).toBe('diag');
 
@@ -263,7 +266,7 @@ describe('CommandPalette stacked modal coordination', () => {
     fireEvent.change(errorTextarea, { target: { value: 'TypeError: boom\n  at app.ts:12' } });
     fireEvent.keyDown(errorTextarea, { key: 'Enter', metaKey: true });
 
-    expect(mocks.setComposerText).toHaveBeenCalledWith(
+    expect(mocks.insertComposerText).toHaveBeenCalledWith(
       'Diagnose this TypeScript failure:\n\nTypeError: boom\n  at app.ts:12',
     );
     expect(useUiStore.getState().pendingPrompt).toBeNull();
@@ -288,13 +291,13 @@ describe('CommandPalette stacked modal coordination', () => {
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Plain greeting' } });
     fireEvent.click(screen.getByRole('option', { name: /Plain greeting/ }));
 
-    expect(mocks.setComposerText).toHaveBeenCalledWith('Hello from Quick Switch.');
+    expect(mocks.insertComposerText).toHaveBeenCalledWith('Hello from Quick Switch.');
     expect(useUiStore.getState().pendingPrompt).toBeNull();
     expect(useUiStore.getState().paletteOpen).toBe(false);
   });
 
   it('shows no-composer notice and stays open when prompt insertion fails', () => {
-    mocks.setComposerText.mockReturnValue(false);
+    mocks.insertComposerText.mockReturnValue(false);
     const db = createDefaultDb(1000);
     db.settings.features.promptLibrary = true;
     db.prompts.plain = {
@@ -520,9 +523,11 @@ describe('CommandPaletteShortcut', () => {
 
     fireEvent.keyDown(window, { key: 'K', ctrlKey: true, shiftKey: true });
     expect(useUiStore.getState().paletteOpen).toBe(true);
+    expect(mocks.captureComposerSelection).toHaveBeenCalledTimes(1);
 
     useUiStore.setState({ paletteOpen: false });
     fireEvent.keyDown(window, { key: 'k', metaKey: true, shiftKey: true });
     expect(useUiStore.getState().paletteOpen).toBe(true);
+    expect(mocks.captureComposerSelection).toHaveBeenCalledTimes(2);
   });
 });
