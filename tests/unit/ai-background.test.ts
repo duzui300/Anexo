@@ -50,6 +50,7 @@ vi.mock('@/ai/client', () => ({
 
 import {
   AI_REQUEST_LIMITS,
+  AI_RUNTIME_LIMITS,
   isSemanticRequest,
   registerAiPort,
   SESSION_AGENT_LIMITS,
@@ -68,11 +69,16 @@ interface PendingCall {
 function installPort() {
   const posted: AiServerMessage[] = [];
   let onMessage: ((message: unknown) => void) | null = null;
+  let onDisconnect: (() => void) | null = null;
   const port = {
     name: 'anexo-ai',
     sender: { id: 'test-extension', url: 'https://chatgpt.com/' },
     onMessage: { addListener: (listener: (message: unknown) => void) => (onMessage = listener) },
-    onDisconnect: { addListener: vi.fn() },
+    onDisconnect: {
+      addListener: (listener: () => void) => {
+        onDisconnect = listener;
+      },
+    },
     postMessage: (message: AiServerMessage) => posted.push(message),
     disconnect: vi.fn(),
   };
@@ -80,6 +86,7 @@ function installPort() {
   return {
     posted,
     send: (message: unknown) => onMessage?.(message),
+    triggerDisconnect: () => onDisconnect?.(),
   };
 }
 
@@ -117,6 +124,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.clearAllTimers();
 });
 
@@ -695,5 +703,154 @@ describe('origin-bound API key resolution in background', () => {
         apiKeyOrigin: 'http://127.0.0.1:11435',
       }),
     );
+  });
+});
+
+describe('registerAiPort concurrency and start-rate limits', () => {
+  it('enforces the per-port concurrency cap fail-fast before resolving credentials or calling completeChat', async () => {
+    const calls = installCompleteChatMock();
+    const port = installPort();
+
+    for (let i = 0; i < AI_RUNTIME_LIMITS.maxConcurrentPerPort; i += 1) {
+      port.send({ type: 'start', requestId: `req-${i}`, request: optimizerRequest });
+    }
+    await flush();
+    expect(calls).toHaveLength(AI_RUNTIME_LIMITS.maxConcurrentPerPort);
+
+    mocks.getDb.mockClear();
+    mocks.getApiKey.mockClear();
+
+    port.send({ type: 'start', requestId: 'req-overflow', request: optimizerRequest });
+    await flush();
+
+    expect(calls).toHaveLength(AI_RUNTIME_LIMITS.maxConcurrentPerPort);
+    expect(mocks.getDb).not.toHaveBeenCalled();
+    expect(mocks.getApiKey).not.toHaveBeenCalled();
+    expect(port.posted).toContainEqual(
+      expect.objectContaining({
+        type: 'error',
+        requestId: 'req-overflow',
+        code: 'rate_limited',
+      }),
+    );
+
+    // Completing one request frees a per-port slot immediately.
+    calls[0]!.resolve({ text: 'done-0', usage: null });
+    await flush();
+
+    port.send({ type: 'start', requestId: 'req-after-complete', request: optimizerRequest });
+    await flush();
+    expect(calls).toHaveLength(AI_RUNTIME_LIMITS.maxConcurrentPerPort + 1);
+  });
+
+  it('enforces the global concurrency cap across multiple ports and releases slots on disconnect and cancel', async () => {
+    const calls = installCompleteChatMock();
+    const ports = Array.from({ length: AI_RUNTIME_LIMITS.maxConcurrentGlobal + 1 }, () =>
+      installPort(),
+    );
+
+    for (let i = 0; i < AI_RUNTIME_LIMITS.maxConcurrentGlobal; i += 1) {
+      ports[i]!.send({ type: 'start', requestId: `g-${i}`, request: sideChatRequest });
+    }
+    await flush();
+    expect(calls).toHaveLength(AI_RUNTIME_LIMITS.maxConcurrentGlobal);
+
+    mocks.getDb.mockClear();
+    mocks.getApiKey.mockClear();
+
+    const extraPort = ports[AI_RUNTIME_LIMITS.maxConcurrentGlobal]!;
+    extraPort.send({ type: 'start', requestId: 'g-overflow', request: sideChatRequest });
+    await flush();
+
+    expect(calls).toHaveLength(AI_RUNTIME_LIMITS.maxConcurrentGlobal);
+    expect(mocks.getDb).not.toHaveBeenCalled();
+    expect(mocks.getApiKey).not.toHaveBeenCalled();
+    expect(extraPort.posted).toContainEqual(
+      expect.objectContaining({
+        type: 'error',
+        requestId: 'g-overflow',
+        code: 'rate_limited',
+      }),
+    );
+
+    // Disconnecting a port immediately frees its global slot without waiting for microtasks.
+    ports[0]!.triggerDisconnect();
+    expect(calls[0]!.options.signal.aborted).toBe(true);
+
+    extraPort.send({ type: 'start', requestId: 'g-after-disconnect', request: sideChatRequest });
+    await flush();
+    expect(calls).toHaveLength(AI_RUNTIME_LIMITS.maxConcurrentGlobal + 1);
+
+    // Explicit cancel also frees the slot immediately.
+    ports[1]!.send({ type: 'cancel', requestId: 'g-1' });
+    expect(calls[1]!.options.signal.aborted).toBe(true);
+
+    ports[1]!.send({ type: 'start', requestId: 'g-after-cancel', request: optimizerRequest });
+    await flush();
+    expect(calls).toHaveLength(AI_RUNTIME_LIMITS.maxConcurrentGlobal + 2);
+  });
+
+  it('releases slots when resolveProvider throws early', async () => {
+    const calls = installCompleteChatMock();
+    const port = installPort();
+
+    mocks.getDb.mockRejectedValueOnce(new Error('DB temporarily unavailable'));
+    port.send({ type: 'start', requestId: 'early-fail', request: optimizerRequest });
+    await flush();
+
+    expect(port.posted).toContainEqual(
+      expect.objectContaining({
+        type: 'error',
+        requestId: 'early-fail',
+        code: 'network',
+      }),
+    );
+
+    // Full per-port capacity should still be available after early failure.
+    for (let i = 0; i < AI_RUNTIME_LIMITS.maxConcurrentPerPort; i += 1) {
+      port.send({ type: 'start', requestId: `ok-${i}`, request: optimizerRequest });
+    }
+    await flush();
+    expect(calls).toHaveLength(AI_RUNTIME_LIMITS.maxConcurrentPerPort);
+  });
+
+  it('enforces the rolling start-rate window and allows new requests once the window advances', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+
+    const calls = installCompleteChatMock();
+    const port = installPort();
+
+    for (let i = 0; i < AI_RUNTIME_LIMITS.maxStartsPerWindow; i += 1) {
+      port.send({ type: 'start', requestId: `burst-${i}`, request: optimizerRequest });
+      await flush();
+      calls[calls.length - 1]!.resolve({ text: `ok-${i}`, usage: null });
+      await flush();
+    }
+    expect(calls).toHaveLength(AI_RUNTIME_LIMITS.maxStartsPerWindow);
+
+    mocks.getDb.mockClear();
+    mocks.getApiKey.mockClear();
+
+    port.send({ type: 'start', requestId: 'burst-blocked', request: optimizerRequest });
+    await flush();
+
+    expect(calls).toHaveLength(AI_RUNTIME_LIMITS.maxStartsPerWindow);
+    expect(mocks.getDb).not.toHaveBeenCalled();
+    expect(mocks.getApiKey).not.toHaveBeenCalled();
+    expect(port.posted).toContainEqual(
+      expect.objectContaining({
+        type: 'error',
+        requestId: 'burst-blocked',
+        code: 'rate_limited',
+      }),
+    );
+
+    // Advance past the rolling window so old timestamps expire.
+    vi.advanceTimersByTime(AI_RUNTIME_LIMITS.rateWindowMs + 1);
+
+    port.send({ type: 'start', requestId: 'burst-recovered', request: optimizerRequest });
+    await flush();
+    expect(calls).toHaveLength(AI_RUNTIME_LIMITS.maxStartsPerWindow + 1);
   });
 });

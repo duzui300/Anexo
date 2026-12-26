@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { AiError } from '../../src/ai/errors';
 import { extractEnhanced } from '../../src/ai/prompts/optimizer';
 import { parseFollowups } from '../../src/ai/prompts/followups';
 import { extractChatChunk, parseSseJson, SseDecoder } from '../../src/ai/sse';
+import { AI_RUNTIME_LIMITS } from '../../src/ai/types';
 
 const encoder = new TextEncoder();
 
@@ -35,6 +37,46 @@ describe('SseDecoder', () => {
   it('preserves the [DONE] marker', () => {
     const decoder = new SseDecoder();
     expect(decoder.push(encoder.encode('data: [DONE]\n\n'))).toEqual(['[DONE]']);
+  });
+
+  it('throws a typed AiError and clears the buffer when incomplete frames exceed the cap', () => {
+    const decoder = new SseDecoder(32);
+    expect(decoder.push(encoder.encode('data: 0123456789'))).toEqual([]);
+    expect(decoder.push(encoder.encode('0123456789'))).toEqual([]);
+
+    let thrown: unknown = null;
+    try {
+      decoder.push(encoder.encode('0123456789abcdef'));
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(AiError);
+    expect(thrown).toMatchObject({
+      code: 'parse_error',
+      message: 'The provider stream exceeded the maximum SSE frame size.',
+    });
+
+    // Buffer was cleared on overflow so subsequent valid frames are decoded cleanly.
+    expect(decoder.push(encoder.encode('data: ok\n\n'))).toEqual(['ok']);
+  });
+
+  it('rejects a completed frame exceeding maxBufferChars while allowing many small frames in one chunk', () => {
+    const decoder = new SseDecoder(40);
+    const multiFrameChunk = Array.from({ length: 10 }, (_, i) => `data: item-${i}\n\n`).join('');
+    expect(multiFrameChunk.length).toBeGreaterThan(40);
+    expect(decoder.push(encoder.encode(multiFrameChunk))).toEqual(
+      Array.from({ length: 10 }, (_, i) => `item-${i}`),
+    );
+
+    expect(() => decoder.push(encoder.encode(`data: ${'x'.repeat(50)}\n\n`))).toThrow(AiError);
+  });
+
+  it('enforces the default AI_RUNTIME_LIMITS.maxSseFrameChars cap', () => {
+    const decoder = new SseDecoder();
+    const half = Math.floor(AI_RUNTIME_LIMITS.maxSseFrameChars / 2);
+    expect(decoder.push(encoder.encode('a'.repeat(half)))).toEqual([]);
+    expect(() => decoder.push(encoder.encode('b'.repeat(half + 2)))).toThrow(AiError);
   });
 });
 
