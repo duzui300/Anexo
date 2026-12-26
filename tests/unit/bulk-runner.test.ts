@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ChatGptApiError } from '@/chatgpt/client';
-import { retryFailedBulkItems, runBulkQueue, type BulkProgress } from '@/domain/bulk-runner';
+import {
+  isRateLimitError,
+  retryFailedBulkItems,
+  runBulkQueue,
+  type BulkProgress,
+} from '@/domain/bulk-runner';
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
@@ -262,5 +267,109 @@ describe('runBulkQueue', () => {
       pausedReason: null,
       status: 'completed',
     });
+  });
+
+  it('pauses and retries on structural rate-limit errors without depending on ChatGptApiError', async () => {
+    const attempts: Record<string, number> = {};
+    const snapshots: BulkProgress[] = [];
+
+    const handle = runBulkQueue({
+      ids: ['c1', 'c2'],
+      runItem: async (id) => {
+        attempts[id] = (attempts[id] ?? 0) + 1;
+        if (id === 'c1' && attempts[id] === 1) {
+          throw Object.assign(new Error('Rate limited'), { status: 429 });
+        }
+        if (id === 'c2' && attempts[id] === 1) {
+          throw { isRateLimit: true };
+        }
+      },
+      onProgress: (progress) => snapshots.push(progress),
+    });
+
+    await vi.waitFor(() => {
+      expect(snapshots.at(-1)?.status).toBe('paused');
+    });
+    expect(snapshots.at(-1)?.remainingIds).toEqual(['c1', 'c2']);
+    handle.resume();
+
+    await vi.waitFor(() => {
+      expect(snapshots.at(-1)?.status).toBe('paused');
+      expect(snapshots.at(-1)?.completed).toBe(1);
+    });
+    expect(snapshots.at(-1)?.remainingIds).toEqual(['c2']);
+    handle.resume();
+
+    const result = await handle.promise;
+    expect(attempts).toEqual({ c1: 2, c2: 2 });
+    expect(result).toEqual({
+      completed: 2,
+      total: 2,
+      succeededIds: ['c1', 'c2'],
+      failedIds: [],
+      remainingIds: [],
+      pausedReason: null,
+      status: 'completed',
+    });
+  });
+
+  it('supports a custom isRateLimitError predicate and treats non-rate-limit errors as failures', async () => {
+    const attempts: Record<string, number> = {};
+    const snapshots: BulkProgress[] = [];
+
+    const handle = runBulkQueue({
+      ids: ['c1', 'c2', 'c3'],
+      isRateLimitError: (error) => error instanceof Error && error.message === 'SLOW_DOWN',
+      runItem: async (id) => {
+        attempts[id] = (attempts[id] ?? 0) + 1;
+        if (id === 'c1' && attempts[id] === 1) {
+          throw new Error('SLOW_DOWN');
+        }
+        if (id === 'c2') {
+          throw new ChatGptApiError(429, 'Ignored by custom predicate');
+        }
+        if (id === 'c3') {
+          throw new Error('Unexpected failure');
+        }
+      },
+      onProgress: (progress) => snapshots.push(progress),
+    });
+
+    await vi.waitFor(() => {
+      expect(snapshots.at(-1)?.status).toBe('paused');
+    });
+    handle.resume();
+
+    const result = await handle.promise;
+    expect(attempts).toEqual({ c1: 2, c2: 1, c3: 1 });
+    expect(result).toEqual({
+      completed: 3,
+      total: 3,
+      succeededIds: ['c1'],
+      failedIds: ['c2', 'c3'],
+      remainingIds: [],
+      pausedReason: null,
+      status: 'completed',
+    });
+  });
+});
+
+describe('isRateLimitError', () => {
+  it('detects ChatGptApiError(429) and structural rate-limit errors', () => {
+    expect(isRateLimitError(new ChatGptApiError(429, 'Too Many Requests'))).toBe(true);
+    expect(isRateLimitError({ status: 429 })).toBe(true);
+    expect(isRateLimitError(Object.assign(new Error('429'), { status: 429 }))).toBe(true);
+    expect(isRateLimitError({ isRateLimit: true })).toBe(true);
+  });
+
+  it('returns false for non-rate-limit errors and non-objects', () => {
+    expect(isRateLimitError(new ChatGptApiError(500, 'Server error'))).toBe(false);
+    expect(isRateLimitError(new Error('Generic error'))).toBe(false);
+    expect(isRateLimitError({ status: 400, isRateLimit: false })).toBe(false);
+    expect(isRateLimitError({ status: '429' })).toBe(false);
+    expect(isRateLimitError(null)).toBe(false);
+    expect(isRateLimitError(undefined)).toBe(false);
+    expect(isRateLimitError(429)).toBe(false);
+    expect(isRateLimitError('429')).toBe(false);
   });
 });

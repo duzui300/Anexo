@@ -1429,15 +1429,6 @@ textarea.ax-input {
   line-height: 1.55;
 }
 
-.ax-settings-subhead {
-  margin: 20px 0 0;
-  border-top: 1px dashed var(--ax-border);
-  padding-top: 16px;
-  font-family: var(--ax-font-serif);
-  font-size: var(--ax-text-md);
-  font-weight: 600;
-}
-
 .ax-settings-actions {
   margin-top: 12px;
   flex-wrap: wrap;
