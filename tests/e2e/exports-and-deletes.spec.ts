@@ -85,36 +85,68 @@ test('exports single and bulk conversations as PDF via hidden print iframe', asy
     expression: `(() => {
       const records = [];
       globalThis.__anexoPrintCalls = records;
-      document.addEventListener(
-        'load',
-        (event) => {
-          const target = event.target;
-          if (!(target instanceof HTMLIFrameElement)) return;
-          if (target.getAttribute('aria-hidden') !== 'true') return;
-          const win = target.contentWindow;
-          if (!win) return;
-          const entry = { html: target.srcdoc, printed: false };
-          records.push(entry);
-          Object.defineProperty(win, 'print', {
-            configurable: true,
-            value: () => {
-              entry.printed = true;
-              win.dispatchEvent(new Event('afterprint'));
-            },
-          });
-        },
-        true,
-      );
+      const handleIframeLoad = (iframe, inShadowRoot) => {
+        const win = iframe.contentWindow;
+        if (!win) return;
+        const entry = {
+          html: iframe.srcdoc,
+          printed: false,
+          inShadowRoot,
+          lightDomIframeCount: document.querySelectorAll('iframe[aria-hidden="true"]').length,
+        };
+        records.push(entry);
+        Object.defineProperty(win, 'print', {
+          configurable: true,
+          value: () => {
+            entry.printed = true;
+            win.dispatchEvent(new Event('afterprint'));
+          },
+        });
+      };
+
+      const observer = new MutationObserver((mutations) => {
+        for (const mutation of mutations) {
+          for (const node of mutation.addedNodes) {
+            if (!(node instanceof HTMLElement)) continue;
+            if (node.shadowRoot) {
+              node.shadowRoot.addEventListener(
+                'load',
+                (event) => {
+                  const target = event.target;
+                  if (
+                    target instanceof HTMLIFrameElement &&
+                    target.getAttribute('aria-hidden') === 'true'
+                  ) {
+                    handleIframeLoad(target, true);
+                  }
+                },
+                true,
+              );
+            }
+          }
+        }
+      });
+      observer.observe(document.body, { childList: true });
+      globalThis.__anexoPrintObserver = observer;
     })()`,
   });
 
-  const readPrintCalls = async (): Promise<Array<{ html: string; printed: boolean }>> => {
+  const readPrintCalls = async (): Promise<
+    Array<{ html: string; printed: boolean; inShadowRoot: boolean; lightDomIframeCount: number }>
+  > => {
     const result = await cdp.send('Runtime.evaluate', {
       contextId: extensionContextId!,
       expression: 'globalThis.__anexoPrintCalls ?? []',
       returnByValue: true,
     });
-    return (result.result.value as Array<{ html: string; printed: boolean }>) ?? [];
+    return (
+      (result.result.value as Array<{
+        html: string;
+        printed: boolean;
+        inShadowRoot: boolean;
+        lightDomIframeCount: number;
+      }>) ?? []
+    );
   };
 
   // 1. Single conversation Export PDF from the row menu.
@@ -128,9 +160,13 @@ test('exports single and bulk conversations as PDF via hidden print iframe', asy
   await expect.poll(async () => (await readPrintCalls()).length).toBe(1);
   const [singleCall] = await readPrintCalls();
   expect(singleCall?.printed).toBe(true);
+  expect(singleCall?.inShadowRoot).toBe(true);
+  expect(singleCall?.lightDomIframeCount).toBe(0);
   expect(singleCall?.html).toContain('Designing a local-first bookmark system');
   expect(singleCall?.html).toContain('How should I design bookmarks that survive DOM changes?');
+  expect(singleCall?.html).toContain('<div class="message-body">');
   await expect(page.locator('iframe[aria-hidden="true"]')).toHaveCount(0);
+  await expect(page.locator('body > div[aria-hidden="true"]')).toHaveCount(0);
 
   // 2. Bulk Export PDF for both selected conversations.
   await sidebar.locator('button[title="Select"]').click();
@@ -142,9 +178,13 @@ test('exports single and bulk conversations as PDF via hidden print iframe', asy
   const callsAfterBulk = await readPrintCalls();
   const bulkCall = callsAfterBulk[1];
   expect(bulkCall?.printed).toBe(true);
+  expect(bulkCall?.inShadowRoot).toBe(true);
+  expect(bulkCall?.lightDomIframeCount).toBe(0);
   expect(bulkCall?.html).toContain('Designing a local-first bookmark system');
   expect(bulkCall?.html).toContain('Chrome MV3 service worker notes');
+  expect(bulkCall?.html).toContain('<div class="message-body">');
   await expect(page.locator('iframe[aria-hidden="true"]')).toHaveCount(0);
+  await expect(page.locator('body > div[aria-hidden="true"]')).toHaveCount(0);
 
   await cdp.detach();
   await page.close();

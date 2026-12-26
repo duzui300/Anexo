@@ -6,7 +6,7 @@ import {
   buildConversationZip,
   printBulkConversationsAsPdf,
 } from '@/domain/export-bulk';
-import { EXPORTED_HTML_CSP } from '@/domain/export-conversation';
+import { EXPORTED_HTML_CSP, timestampLabel } from '@/domain/export-conversation';
 import type { ConversationDetail } from '@/types/chatgpt';
 
 const first: ConversationDetail = {
@@ -120,10 +120,52 @@ describe('buildBulkPrintableHtml and printBulkConversationsAsPdf', () => {
     expect(html).toContain('@page');
     expect(html).not.toContain('<script>');
     expect(html).not.toContain('<img ');
+    expect(html).not.toContain('onerror');
     expect(html).not.toContain('secret system prompt');
     expect(html).toContain('Bob&#39;s &lt;script&gt;alert(1)&lt;/script&gt; Notes');
-    expect(html).toContain('Check &lt;img onerror=&quot;x&quot;&gt; &amp; &#39;quotes&#39;');
+    expect(html).toContain("Check  &amp; 'quotes'");
     expect(html).toContain('conv-&#39;&lt;x&gt;');
+  });
+
+  it('renders GFM Markdown and creation timestamps in bulk printable HTML and ZIP HTML files', () => {
+    const timestamped: ConversationDetail = {
+      id: 'conv-md',
+      title: 'Markdown Thread',
+      createTime: Date.UTC(2026, 9, 10, 15, 30, 0),
+      updateTime: null,
+      messages: [
+        {
+          id: 'm1',
+          role: 'assistant',
+          text: '## Summary\n\n```js\n  const ok = true;\n```\n\n| Col | Val |\n| --- | --- |\n| A | 1 |',
+          createTime: null,
+        },
+      ],
+    };
+
+    const html = buildBulkPrintableHtml([timestamped, first], new Date('2026-10-24T00:00:00Z'));
+    expect(html).toContain('.toc > h2 {');
+    expect(html).toContain(`Created: ${timestampLabel(timestamped.createTime)}`);
+    expect(html).toContain('<div class="message-body">');
+    expect(html).toContain('<h2>Summary</h2>');
+    expect(html).toContain('<pre><code>  const ok = true;\n</code></pre>');
+    expect(html).toContain('<table>');
+
+    // Only the conversation with createTime should emit a Created: line.
+    const createdMatches = html.match(/Created:/g) ?? [];
+    expect(createdMatches).toHaveLength(1);
+
+    const zip = buildConversationZip([timestamped], new Date('2026-10-24T00:00:00Z'), {
+      includePrintableHtml: true,
+    });
+    const files = unzipSync(zip.bytes);
+    const singleHtmlName = Object.keys(files).find(
+      (name) => name.endsWith('.html') && name !== 'print-all.html',
+    );
+    expect(singleHtmlName).toBeDefined();
+    const singleHtml = strFromU8(files[singleHtmlName!]!);
+    expect(singleHtml).toContain('<pre><code>  const ok = true;\n</code></pre>');
+    expect(singleHtml).toContain(`Created: ${timestampLabel(timestamped.createTime)}`);
   });
 
   it('includes the restrictive Content-Security-Policy meta tag in bulk printable HTML', () => {
@@ -194,22 +236,36 @@ describe('buildBulkPrintableHtml and printBulkConversationsAsPdf', () => {
     expect(document.querySelectorAll('iframe')).toHaveLength(0);
   });
 
-  it('prints combined bulk HTML via hidden sandboxed iframe and cleans up', async () => {
+  it('prints combined bulk HTML via hidden sandboxed iframe in a closed ShadowRoot and cleans up', async () => {
     const printMock = vi.fn();
+    let capturedShadow: ShadowRoot | null = null;
+    const origAttachShadow = Element.prototype.attachShadow;
+    vi.spyOn(Element.prototype, 'attachShadow').mockImplementation(function (
+      this: Element,
+      init: ShadowRootInit,
+    ) {
+      const shadow = origAttachShadow.call(this, init);
+      capturedShadow = shadow;
+      return shadow;
+    });
+
     const originalAppend = document.body.appendChild.bind(document.body);
     let capturedSrcdoc = '';
 
     vi.spyOn(document.body, 'appendChild').mockImplementation((node) => {
       const result = originalAppend(node);
-      if (node instanceof HTMLIFrameElement) {
-        capturedSrcdoc = node.srcdoc;
-        Object.defineProperty(node, 'contentWindow', {
-          configurable: true,
-          value: {
-            print: printMock,
-          },
-        });
-        node.dispatchEvent(new Event('load'));
+      if (node instanceof Element && capturedShadow) {
+        const iframe = capturedShadow.querySelector('iframe');
+        if (iframe instanceof HTMLIFrameElement) {
+          capturedSrcdoc = iframe.srcdoc;
+          Object.defineProperty(iframe, 'contentWindow', {
+            configurable: true,
+            value: {
+              print: printMock,
+            },
+          });
+          iframe.dispatchEvent(new Event('load'));
+        }
       }
       return result;
     });
@@ -217,10 +273,13 @@ describe('buildBulkPrintableHtml and printBulkConversationsAsPdf', () => {
     const ok = await printBulkConversationsAsPdf([first, second], new Date('2026-10-24T00:00:00Z'));
 
     expect(ok).toBe(true);
+    const shadow = capturedShadow as ShadowRoot | null;
+    expect(shadow?.mode).toBe('closed');
     expect(printMock).toHaveBeenCalledTimes(1);
     expect(capturedSrcdoc).toContain('Alpha');
     expect(capturedSrcdoc).toContain('Beta');
     expect(capturedSrcdoc).toContain('page-break-before: always');
     expect(document.querySelectorAll('iframe')).toHaveLength(0);
+    expect(document.body.childNodes).toHaveLength(0);
   });
 });

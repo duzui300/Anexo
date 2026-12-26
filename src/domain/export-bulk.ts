@@ -10,6 +10,7 @@ import {
   escapeHtml,
   printHtmlDocument,
   renderConversationMessagesHtml,
+  timestampLabel,
 } from './export-conversation';
 
 export interface BulkExportResult {
@@ -59,11 +60,15 @@ export function buildBulkPrintableHtml(
   const sections = details
     .map((detail, index) => {
       const title = escapeHtml(detail.title || 'Untitled');
+      const created = timestampLabel(detail.createTime);
+      const createdLine = created
+        ? `\n<p class="conversation-meta">Created: ${escapeHtml(created)}</p>`
+        : '';
       const blocks = renderConversationMessagesHtml(detail);
       return `<article id="conversation-${index + 1}" class="conversation-section">
 <header class="conversation-header">
 <h1>${title}</h1>
-<p class="conversation-meta">Conversation: ${escapeHtml(detail.id)}</p>
+<p class="conversation-meta">Conversation: ${escapeHtml(detail.id)}</p>${createdLine}
 </header>
 ${blocks}
 </article>`;
@@ -80,6 +85,7 @@ ${blocks}
 <style>${EXPORT_BASE_CSS}
   .export-meta, .conversation-meta, .toc-id { color: #64748b; font-size: 13px; }
   .toc { margin: 20px 0 32px; padding: 16px 20px; border: 1px solid #e2e8f0; border-radius: 8px; }
+  .toc > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: #64748b; }
   .toc ol { margin: 8px 0 0; padding-left: 20px; }
   .toc li { margin: 4px 0; }
   .conversation-section { margin-top: 32px; padding-top: 16px; border-top: 1px solid #e2e8f0;
