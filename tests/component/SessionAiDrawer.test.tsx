@@ -754,3 +754,89 @@ describe('SessionAiDrawer inspect consent card', () => {
     expect(screen.getByRole('button', { name: '收起' })).toBeInTheDocument();
   });
 });
+
+describe('SessionAiDrawer AI-disable and clearHistory cleanup', () => {
+  it('cancels active stream, clears store and local state, and drops retry ref when AI is disabled', async () => {
+    const cancelSpy = vi.fn();
+    let capturedCallbacks: {
+      onDelta?: (delta: string) => void;
+      onDone?: (full: string) => void;
+      onError?: (code: string, message: string) => void;
+    } | null = null;
+    mocks.startAiRequest.mockImplementation((_req: unknown, callbacks: unknown) => {
+      capturedCallbacks = callbacks as typeof capturedCallbacks;
+      return { cancel: cancelSpy };
+    });
+
+    renderDrawer();
+
+    const textarea = screen.getByRole('textbox');
+    fireEvent.change(textarea, { target: { value: 'Organize private chats' } });
+    fireEvent.submit(textarea.closest('form')!);
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(1);
+    expect(useSessionAiStore.getState().messages).toHaveLength(1);
+
+    // Draft new text in the composer while streaming.
+    fireEvent.change(textarea, { target: { value: 'Unsent draft' } });
+
+    // Disable AI in settings.
+    act(() => {
+      const next = structuredClone(useDbStore.getState().db);
+      next.settings.ai.enabled = false;
+      next.revision += 1;
+      useDbStore.getState().setDb(next);
+    });
+
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(useSessionAiStore.getState().messages).toEqual([]);
+    expect(useSessionAiStore.getState().checkedByTurn).toEqual({});
+    expect(screen.getByRole('button', { name: 'Open AI settings' })).toBeInTheDocument();
+
+    // Late stream completion after disable must be ignored.
+    await act(async () => {
+      capturedCallbacks?.onDone?.('Late private assistant output');
+      await Promise.resolve();
+    });
+    expect(useSessionAiStore.getState().messages).toEqual([]);
+
+    // Re-enabling AI shows an empty drawer with cleared composer and no retry button.
+    act(() => {
+      const next = structuredClone(useDbStore.getState().db);
+      next.settings.ai.enabled = true;
+      next.revision += 1;
+      useDbStore.getState().setDb(next);
+    });
+
+    expect(screen.queryByText('Organize private chats')).toBeNull();
+    expect(screen.queryByText('Late private assistant output')).toBeNull();
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('clears lastInstructionRef inside clearHistory so retry cannot replay cleared requests', async () => {
+    const cancelSpy = vi.fn();
+    let capturedCallbacks: {
+      onError?: (code: string, message: string) => void;
+    } | null = null;
+    mocks.startAiRequest.mockImplementation((_req: unknown, callbacks: unknown) => {
+      capturedCallbacks = callbacks as typeof capturedCallbacks;
+      return { cancel: cancelSpy };
+    });
+
+    renderDrawer();
+
+    const textarea = screen.getByRole('textbox');
+    fireEvent.change(textarea, { target: { value: 'First instruction' } });
+    fireEvent.submit(textarea.closest('form')!);
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      capturedCallbacks?.onError?.('upstream_error', 'Temporary failure');
+    });
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear AI history' }));
+    expect(useSessionAiStore.getState().messages).toEqual([]);
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+});

@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FollowupsPanel } from '@/app/rail/FollowupsPanel';
+import { clearFollowupsCache, FollowupsPanel } from '@/app/rail/FollowupsPanel';
 import { createDefaultDb } from '@/data/defaults';
 import { useDbStore } from '@/stores/db-store';
 
@@ -290,5 +290,112 @@ describe('FollowupsPanel AI streaming, fallbacks, and LRU cache', () => {
     const retryButtons = screen.getAllByRole('button', { name: 'Try again' });
     fireEvent.click(retryButtons[retryButtons.length - 1]!);
     expect(mocks.pending).toHaveLength(2);
+  });
+
+  it('clears the module-level cache when clearFollowupsCache() is called', async () => {
+    mocks.conversationIdForCache = 'clear-cache-chat';
+    render(<FollowupsPanel />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest follow-ups' }));
+    await resolveLatestContext([{ role: 'assistant', content: 'Cached answer' }]);
+    await act(async () => {
+      mocks.aiCallbacks?.onDone?.(JSON.stringify({ items: ['Cached suggestion'] }));
+    });
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(1);
+
+    // Repeating hits the cache without starting a new request.
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await resolveLatestContext([{ role: 'assistant', content: 'Cached answer' }]);
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(1);
+
+    // Clearing the cache forces a fresh AI request for the same answer.
+    clearFollowupsCache();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await resolveLatestContext([{ role: 'assistant', content: 'Cached answer' }]);
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancels active stream, clears rendered items, and empties cache when AI is disabled', async () => {
+    mocks.conversationIdForCache = 'disable-ai-chat';
+    render(<FollowupsPanel />);
+
+    // Populate cache and items first.
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest follow-ups' }));
+    await resolveLatestContext([{ role: 'assistant', content: 'Private answer' }]);
+    await act(async () => {
+      mocks.aiCallbacks?.onDone?.(JSON.stringify({ items: ['Private suggestion'] }));
+    });
+    expect(screen.getByRole('button', { name: 'Private suggestion' })).toBeInTheDocument();
+
+    // Start a second stream and disable AI mid-stream.
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await resolveLatestContext([{ role: 'assistant', content: 'Second private answer' }]);
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(2);
+
+    act(() => {
+      const next = structuredClone(useDbStore.getState().db);
+      next.settings.ai.enabled = false;
+      next.revision += 1;
+      useDbStore.getState().setDb(next);
+    });
+
+    expect(mocks.cancelAiRequest).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Private suggestion' })).toBeNull();
+
+    // Re-enabling AI starts empty and misses the cleared cache for the first answer.
+    act(() => {
+      const next = structuredClone(useDbStore.getState().db);
+      next.settings.ai.enabled = true;
+      next.revision += 1;
+      useDbStore.getState().setDb(next);
+    });
+
+    expect(screen.queryByRole('button', { name: 'Private suggestion' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest follow-ups' }));
+    await resolveLatestContext([{ role: 'assistant', content: 'Private answer' }]);
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(3);
+  });
+
+  it('cancels active stream and empties cache when followUps mode is set to off', async () => {
+    mocks.conversationIdForCache = 'mode-off-chat';
+    render(<FollowupsPanel />);
+
+    // Populate cache first.
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest follow-ups' }));
+    await resolveLatestContext([{ role: 'assistant', content: 'Stored answer' }]);
+    await act(async () => {
+      mocks.aiCallbacks?.onDone?.(JSON.stringify({ items: ['Stored suggestion'] }));
+    });
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(1);
+
+    // Start an in-flight stream and switch mode to off.
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await resolveLatestContext([{ role: 'assistant', content: 'In-flight answer' }]);
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(2);
+
+    act(() => {
+      const next = structuredClone(useDbStore.getState().db);
+      next.settings.features.followUps = 'off';
+      next.revision += 1;
+      useDbStore.getState().setDb(next);
+    });
+
+    expect(mocks.cancelAiRequest).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByText('Follow-up suggestions are turned off in the Command Center.'),
+    ).toBeInTheDocument();
+
+    // Switching back to AI mode starts empty and misses the cleared cache.
+    act(() => {
+      const next = structuredClone(useDbStore.getState().db);
+      next.settings.features.followUps = 'ai';
+      next.revision += 1;
+      useDbStore.getState().setDb(next);
+    });
+
+    expect(screen.queryByRole('button', { name: 'Stored suggestion' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest follow-ups' }));
+    await resolveLatestContext([{ role: 'assistant', content: 'Stored answer' }]);
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(3);
   });
 });

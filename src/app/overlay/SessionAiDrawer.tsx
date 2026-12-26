@@ -65,7 +65,9 @@ function SessionAiDrawerInner({
 }: SessionAiDrawerProps) {
   const db = useDbStore((state) => state.db);
   const settings = useSettings();
+  const aiEnabled = settings.ai.enabled;
   const stream = useAiStream();
+  const cancel = stream.cancel;
 
   const messages = useSessionAiStore((state) => state.messages);
   const checkedByTurn = useSessionAiStore((state) => state.checkedByTurn);
@@ -112,6 +114,18 @@ function SessionAiDrawerInner({
   );
 
   useEffect(() => {
+    if (aiEnabled) return;
+    cancel();
+    pendingRef.current = false;
+    lastInstructionRef.current = null;
+    clearSessionAi();
+    setInput('');
+    setConfirmDeleteTurn(null);
+    setUndoSnapshot(null);
+    setExpandedPreviews({});
+  }, [aiEnabled, cancel, clearSessionAi]);
+
+  useEffect(() => {
     if (stream.status !== 'done' || !pendingRef.current) return;
     pendingRef.current = false;
     appendAssistantOutput(stream.text);
@@ -156,6 +170,7 @@ function SessionAiDrawerInner({
   const clearHistory = () => {
     stream.cancel();
     pendingRef.current = false;
+    lastInstructionRef.current = null;
     clearSessionAi();
     setConfirmDeleteTurn(null);
     setUndoSnapshot(null);

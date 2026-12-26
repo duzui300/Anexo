@@ -37,9 +37,14 @@ function recall(key: string): string[] | null {
   return items;
 }
 
+export function clearFollowupsCache(): void {
+  cache.clear();
+}
+
 export function FollowupsPanel() {
   const settings = useSettings();
   const mode = settings.features.followUps;
+  const aiEnabled = settings.ai.enabled;
   const conversationId = useCurrentConversationId();
   const stream = useAiStream();
   const [items, setItems] = useState<string[]>([]);
@@ -74,6 +79,21 @@ export function FollowupsPanel() {
     keyRef.current = '';
     handledRef.current = '';
   }, [cancel, conversationId]);
+
+  useEffect(() => {
+    if (mode !== 'off' && aiEnabled) return;
+    runIdRef.current += 1;
+    cancel();
+    setPreparing(false);
+    setItems([]);
+    setSource(null);
+    setNotice(null);
+    setError(null);
+    answerRef.current = '';
+    keyRef.current = '';
+    handledRef.current = '';
+    clearFollowupsCache();
+  }, [aiEnabled, cancel, mode]);
 
   useEffect(() => {
     if (stream.status !== 'done' || !answerRef.current) return;

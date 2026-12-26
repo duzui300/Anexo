@@ -980,4 +980,36 @@ describe('db-service trusted local storage access and tab broadcasts', () => {
       db: restored,
     });
   });
+
+  it('broadcasts reason: "reset" on db/reset and reason: "resetWorkspace" on db/resetWorkspace', async () => {
+    await initDb();
+    mocks.tabs.query.mockResolvedValue([{ id: 404 }, { id: 505 }]);
+
+    const workspaceReset = await dispatchCommand({ kind: 'db/resetWorkspace' });
+    expect(mocks.tabs.sendMessage).toHaveBeenCalledTimes(2);
+    expect(mocks.tabs.sendMessage).toHaveBeenNthCalledWith(1, 404, {
+      type: 'db:updated',
+      db: workspaceReset,
+      reason: 'resetWorkspace',
+    });
+    expect(mocks.tabs.sendMessage).toHaveBeenNthCalledWith(2, 505, {
+      type: 'db:updated',
+      db: workspaceReset,
+      reason: 'resetWorkspace',
+    });
+
+    mocks.tabs.sendMessage.mockClear();
+    const fullReset = await dispatchCommand({ kind: 'db/reset' });
+    expect(mocks.tabs.sendMessage).toHaveBeenCalledTimes(2);
+    expect(mocks.tabs.sendMessage).toHaveBeenNthCalledWith(1, 404, {
+      type: 'db:updated',
+      db: fullReset,
+      reason: 'reset',
+    });
+    expect(mocks.tabs.sendMessage).toHaveBeenNthCalledWith(2, 505, {
+      type: 'db:updated',
+      db: fullReset,
+      reason: 'reset',
+    });
+  });
 });
