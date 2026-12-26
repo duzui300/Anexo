@@ -20,18 +20,46 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
+const MAX_PLAIN_NEEDLE_RAW_LENGTH = 1_000;
+
+/** Replace `<...>` tags with spaces in linear time without regex backtracking. */
+function stripHtmlTags(text: string): string {
+  const out: string[] = [];
+  let i = 0;
+
+  while (i < text.length) {
+    const open = text.indexOf('<', i);
+    if (open === -1) {
+      out.push(text.slice(i));
+      break;
+    }
+    if (open > i) out.push(text.slice(i, open));
+
+    const close = text.indexOf('>', open + 1);
+    if (close === -1) {
+      out.push(text.slice(open));
+      break;
+    }
+
+    out.push(close === open + 1 ? '<>' : ' ');
+    i = close + 1;
+  }
+
+  return out.join('');
+}
+
 /** Strip the markdown syntax ChatGPT removes when it renders a message. */
 function searchable(text: string): string {
   return normalizeSearchText(
-    stripMarkdownToPlainText(text)
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/[#>*_`~|]/g, ' '),
+    stripHtmlTags(stripMarkdownToPlainText(text)).replace(/[#>*_`~|]/g, ' '),
   );
 }
 
 /** A normalized needle that can still be located in the rendered text. */
 function plainNeedle(text: string): string | null {
-  const plain = normalizeSearchText(stripMarkdownToPlainText(text).replace(/[>|]/g, ' '));
+  const plain = normalizeSearchText(
+    stripMarkdownToPlainText(text.slice(0, MAX_PLAIN_NEEDLE_RAW_LENGTH)).replace(/[>|]/g, ' '),
+  );
   return plain.length >= 16 ? plain.slice(0, 100) : null;
 }
 

@@ -25,9 +25,11 @@ import { useActiveTurn } from './use-active-turn';
 
 const MANUAL_SCROLL_COOLDOWN_MS = 1_500;
 const PROGRAMMATIC_SCROLL_GUARD_MS = 400;
+const MAX_ANCHOR_RAW_LENGTH = 8_000;
 
 function preview(text: string, length = 140): string {
   return text
+    .slice(0, Math.max(length * 4, 1_000))
     .replace(/```[a-z]*\n?/gi, '')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/[*_>`]/g, '')
@@ -207,7 +209,10 @@ export function MinimapPanel() {
       messageId: message.id || null,
       messageIndex: index,
       role: roleOf(message),
-      anchorText: stripMarkdownToPlainText(message.text).slice(0, 2_000),
+      anchorText: stripMarkdownToPlainText(message.text.slice(0, MAX_ANCHOR_RAW_LENGTH)).slice(
+        0,
+        2_000,
+      ),
     });
     void updateSettings({ ui: { railTab: 'notes', railOpen: true } }).catch(() => {});
   };

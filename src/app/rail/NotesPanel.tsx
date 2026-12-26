@@ -12,8 +12,14 @@ import { useUiStore, type NoteTarget } from '@/stores/ui-store';
 import { jumpToMessage } from './jump';
 import { setPendingJump } from './pending-jump';
 
+const MAX_ANCHOR_RAW_LENGTH = 8_000;
+
 function preview(text: string, length = 160): string {
-  return text.replace(/\s+/g, ' ').trim().slice(0, length);
+  return text
+    .slice(0, Math.max(length * 4, 1_000))
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, length);
 }
 
 function dateLabel(value: number): string {
@@ -54,7 +60,9 @@ export function NotesPanel() {
       messageId: lastTurn.message.id || null,
       messageIndex: lastTurn.index,
       role: lastTurn.role,
-      anchorText: stripMarkdownToPlainText(lastTurn.message.text).slice(0, 2_000),
+      anchorText: stripMarkdownToPlainText(
+        lastTurn.message.text.slice(0, MAX_ANCHOR_RAW_LENGTH),
+      ).slice(0, 2_000),
     };
   }, [noteTarget, conversationId, turns, detail.data]);
 

@@ -551,5 +551,29 @@ describe('jumpToMessage', () => {
       expect(scrollIntoViewMock.mock.instances[0]).toBe(targetParagraph);
       expect(targetParagraph.style.outline).toBe('2px solid #8b9d77');
     });
+
+    it('handles large pathological Markdown and unclosed angle-bracket previews without stalling', async () => {
+      const malformedTail = `${'!['.repeat(10_000)}${'<a'.repeat(10_000)}${' '.repeat(10_000)}`;
+      const uniquePrefix = 'Unique leading sentence for bounded plainNeedle matching';
+      document.body.innerHTML = `
+        <article data-turn-key="t-redos">
+          <div data-chatgpt-selection-message-id="m-redos">
+            <p>${uniquePrefix}</p>
+          </div>
+        </article>
+      `;
+
+      const start = performance.now();
+      const result = await jumpToMessage({
+        index: 0,
+        total: 1,
+        role: 'assistant',
+        preview: `${uniquePrefix} ${malformedTail}`,
+      });
+      const elapsedMs = performance.now() - start;
+
+      expect(result).toBe(false);
+      expect(elapsedMs).toBeLessThan(250);
+    });
   });
 });
