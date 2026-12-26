@@ -32,7 +32,7 @@ update tests for behavior changes. Keep the bundle small: no UI kits, AI SDKs, o
 
 ChatGPT changes its DOM regularly. When a surface breaks:
 
-1. Add or update the selector/fallback in `src/chatgpt/selectors.ts`.
+1. Add or update the selector/fallback in `src/chatgpt/selectors/`.
 2. Add a fixture case in `tests/fixtures/dom/` (legacy and new UI).
 3. Add an e2e assertion for the surface.
 4. Keep the capability probe honest: if a capability is missing, hide the surface instead of
