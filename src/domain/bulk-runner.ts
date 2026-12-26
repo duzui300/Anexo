@@ -1,8 +1,11 @@
-import { ChatGptApiError } from '@/chatgpt/client';
-
 export type BulkRunStatus = 'idle' | 'running' | 'paused' | 'stopped' | 'completed';
 
 export type BulkPauseReason = 'rate_limit' | null;
+
+export interface RateLimitErrorLike {
+  status?: number;
+  isRateLimit?: boolean;
+}
 
 export interface BulkProgress {
   completed: number;
@@ -19,6 +22,7 @@ export interface BulkRunnerOptions {
   runItem: (id: string, signal: AbortSignal) => Promise<void>;
   onProgress?: (progress: BulkProgress) => void;
   signal?: AbortSignal;
+  isRateLimitError?: (error: unknown) => boolean;
 }
 
 export interface BulkRunHandle {
@@ -32,14 +36,17 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';
 }
 
-function isRateLimitError(error: unknown): boolean {
-  return error instanceof ChatGptApiError && error.status === 429;
+export function isRateLimitError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const candidate = error as RateLimitErrorLike;
+  return candidate.status === 429 || candidate.isRateLimit === true;
 }
 
 export function runBulkQueue(options: BulkRunnerOptions): BulkRunHandle {
   const queue = [...new Set(options.ids)];
   const total = queue.length;
   const controller = new AbortController();
+  const checkRateLimitError = options.isRateLimitError ?? isRateLimitError;
 
   let index = 0;
   let completed = 0;
@@ -150,7 +157,7 @@ export function runBulkQueue(options: BulkRunnerOptions): BulkRunHandle {
             return emit();
           }
 
-          if (isRateLimitError(error)) {
+          if (checkRateLimitError(error)) {
             if (controller.signal.aborted) {
               status = 'stopped';
               pausedReason = null;
