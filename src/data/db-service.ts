@@ -7,7 +7,7 @@ import {
   revokeAllOptionalHostPermissions,
 } from '@/platform/permissions';
 import { clearApiKey } from '@/platform/secrets';
-import type { DbUpdatedMessage } from '@/types/messages';
+import type { DbUpdatedMessage, DbUpdateReason } from '@/types/messages';
 import { applyCommand, type DbCommand } from './commands';
 import { createDefaultDb, DEFAULT_SETTINGS } from './defaults';
 import { BACKUP_PREFIX, DB_KEY, LEGACY_SESSION_AI_HISTORY_KEY, MAX_BACKUPS } from './keys';
@@ -30,11 +30,13 @@ export async function ensureTrustedLocalAccess(): Promise<void> {
   await browser.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
 }
 
-async function broadcastDbUpdate(db: AnexoDb): Promise<void> {
+async function broadcastDbUpdate(db: AnexoDb, reason?: DbUpdateReason): Promise<void> {
   if (!browser.tabs?.query || !browser.tabs?.sendMessage) return;
   try {
     const tabs = await browser.tabs.query({ url: [...REQUIRED_HOST_ORIGINS] });
-    const message: DbUpdatedMessage = { type: 'db:updated', db };
+    const message: DbUpdatedMessage = reason
+      ? { type: 'db:updated', db, reason }
+      : { type: 'db:updated', db };
     await Promise.all(
       tabs
         .map((tab) => tab.id)
@@ -172,7 +174,13 @@ export async function dispatchCommand(command: DbCommand): Promise<AnexoDb> {
     } else if (command.kind === 'settings/patch' || command.kind === 'db/replace') {
       await reconcileOptionalHostPermissions(validated.settings.ai);
     }
-    await broadcastDbUpdate(validated);
+    const reason: DbUpdateReason | undefined =
+      command.kind === 'db/reset'
+        ? 'reset'
+        : command.kind === 'db/resetWorkspace'
+          ? 'resetWorkspace'
+          : undefined;
+    await broadcastDbUpdate(validated, reason);
     return validated;
   });
 }

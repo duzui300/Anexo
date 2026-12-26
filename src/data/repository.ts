@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import type { RuntimeResult } from '@/types/messages';
+import type { DbUpdateReason, RuntimeResult } from '@/types/messages';
 import type { DbCommand } from './commands';
 import type { BackupSummary } from './db-service';
 import { DB_KEY } from './keys';
@@ -60,14 +60,28 @@ export function watchDb(listener: (db: AnexoDb) => void): () => void {
   return () => browser.storage.onChanged.removeListener(handler);
 }
 
-export function watchDbUpdates(listener: (db: AnexoDb) => void): () => void {
+export interface DbUpdateMeta {
+  reason?: DbUpdateReason;
+}
+
+export function watchDbUpdates(listener: (db: AnexoDb, meta?: DbUpdateMeta) => void): () => void {
   const handler = (message: unknown, sender?: { id?: string }) => {
     if (sender?.id && browser.runtime?.id && sender.id !== browser.runtime.id) return;
     if (message === null || typeof message !== 'object') return;
-    const candidate = message as { type?: unknown; db?: unknown };
+    const candidate = message as { type?: unknown; db?: unknown; reason?: unknown };
     if (candidate.type !== 'db:updated') return;
     if (!candidate.db || typeof candidate.db !== 'object') return;
-    listener(candidate.db as AnexoDb);
+    const reason: DbUpdateReason | undefined =
+      candidate.reason === 'update' ||
+      candidate.reason === 'reset' ||
+      candidate.reason === 'resetWorkspace'
+        ? candidate.reason
+        : undefined;
+    if (reason !== undefined) {
+      listener(candidate.db as AnexoDb, { reason });
+    } else {
+      listener(candidate.db as AnexoDb);
+    }
   };
 
   browser.runtime.onMessage.addListener(handler);

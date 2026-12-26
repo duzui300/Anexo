@@ -272,5 +272,29 @@ describe('repository adapter', () => {
       expect(mocks.removeRuntimeListener).toHaveBeenCalledTimes(1);
       expect(mocks.removeRuntimeListener).toHaveBeenCalledWith(handler);
     });
+
+    it('forwards valid reason metadata as an optional second argument and ignores invalid reasons', () => {
+      const listener = vi.fn();
+      const unsubscribe = watchDbUpdates(listener);
+      const handler = mocks.addRuntimeListener.mock.calls[0]?.[0];
+      const nextDb: AnexoDb = { ...createDefaultDb(), revision: 9 };
+
+      handler?.({ type: 'db:updated', db: nextDb, reason: 'reset' }, { id: 'anexo-ext-id' });
+      expect(listener).toHaveBeenLastCalledWith(nextDb, { reason: 'reset' });
+
+      handler?.(
+        { type: 'db:updated', db: nextDb, reason: 'resetWorkspace' },
+        { id: 'anexo-ext-id' },
+      );
+      expect(listener).toHaveBeenLastCalledWith(nextDb, { reason: 'resetWorkspace' });
+
+      handler?.({ type: 'db:updated', db: nextDb, reason: 'update' }, { id: 'anexo-ext-id' });
+      expect(listener).toHaveBeenLastCalledWith(nextDb, { reason: 'update' });
+
+      handler?.({ type: 'db:updated', db: nextDb, reason: 'unknown' }, { id: 'anexo-ext-id' });
+      expect(listener).toHaveBeenLastCalledWith(nextDb);
+
+      unsubscribe();
+    });
   });
 });

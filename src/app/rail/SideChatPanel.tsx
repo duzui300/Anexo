@@ -69,6 +69,17 @@ export function SideChatPanel() {
   }, [cancel, clearMessages, conversationId]);
 
   useEffect(() => {
+    if (enabled) return;
+    runIdRef.current += 1;
+    setPreparing(false);
+    setQuestion('');
+    clearMessages();
+    lastRequestRef.current = null;
+    pendingRef.current = false;
+    cancel();
+  }, [cancel, clearMessages, enabled]);
+
+  useEffect(() => {
     if (stream.status === 'done' && pendingRef.current) {
       const content = stream.text.trim();
       if (content) addMessage({ role: 'assistant', content });

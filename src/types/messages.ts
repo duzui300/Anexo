@@ -22,9 +22,12 @@ export type RuntimeRequest =
   | { type: 'handoff:takePendingFolder'; conversationId: string }
   | { type: 'handoff:clearPendingFolder' };
 
+export type DbUpdateReason = 'update' | 'reset' | 'resetWorkspace';
+
 export interface DbUpdatedMessage {
   type: 'db:updated';
   db: AnexoDb;
+  reason?: DbUpdateReason;
 }
 
 export type RuntimeResult<T> = { ok: true; data: T } | { ok: false; error: string };

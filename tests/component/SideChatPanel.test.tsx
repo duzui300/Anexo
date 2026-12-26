@@ -150,4 +150,57 @@ describe('SideChatPanel', () => {
       ).toBeLessThanOrEqual(AI_REQUEST_LIMITS.sideChat.maxHistoryTotalChars);
     }
   });
+
+  it('cancels active stream, clears store and composer, and drops retry state when AI is disabled', async () => {
+    mocks.currentConversationId = 'sidechat-disable';
+    render(<SideChatPanel />);
+
+    fireEvent.change(screen.getByLabelText('Ask about this chat…'), {
+      target: { value: 'Secret question' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTitle('Send'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByTitle('Stop')).toBeInTheDocument();
+    expect(useSideChatStore.getState().messages).toHaveLength(1);
+
+    // Type a draft question before disabling AI.
+    fireEvent.change(screen.getByLabelText('Ask about this chat…'), {
+      target: { value: 'Draft text' },
+    });
+
+    // Disable AI in settings.
+    act(() => {
+      const next = structuredClone(useDbStore.getState().db);
+      next.settings.ai.enabled = false;
+      next.revision += 1;
+      useDbStore.getState().setDb(next);
+    });
+
+    expect(mocks.cancel).toHaveBeenCalledTimes(1);
+    expect(useSideChatStore.getState().messages).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Open AI settings' })).toBeInTheDocument();
+
+    // Late stream completion after disable must be discarded.
+    await act(async () => {
+      mocks.handlers?.onDone('Late private reply');
+      await Promise.resolve();
+    });
+    expect(useSideChatStore.getState().messages).toEqual([]);
+
+    // Re-enabling AI in the same tab shows an empty panel with cleared draft and no retry error.
+    act(() => {
+      const next = structuredClone(useDbStore.getState().db);
+      next.settings.ai.enabled = true;
+      next.revision += 1;
+      useDbStore.getState().setDb(next);
+    });
+
+    expect(screen.queryByText('Secret question')).toBeNull();
+    expect(screen.queryByText('Late private reply')).toBeNull();
+    expect(screen.getByLabelText('Ask about this chat…')).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
 });
