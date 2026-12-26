@@ -185,4 +185,52 @@ describe('useConversationFeed', () => {
     expect(mocks.searchState.fetchNextPage).toHaveBeenCalledTimes(1);
     expect(mocks.searchState.refetch).toHaveBeenCalledTimes(1);
   });
+
+  it('uses the newest loaded page total and never reports less than loaded items', () => {
+    const { result, rerender } = renderHook(
+      ({ query }: { query: string }) =>
+        useConversationFeed({ query, enabled: true, debounceMode: 'immediate' }),
+      { initialProps: { query: '' } },
+    );
+
+    // A stale first-page total is replaced once a later page reports the real total.
+    mocks.indexState.data = {
+      pages: [
+        { items: [summary('c1', 'Alpha')], total: 41 },
+        { items: [summary('c2', 'Beta')], total: 236 },
+      ],
+    };
+    rerender({ query: '' });
+    expect(result.current.total).toBe(236);
+
+    // Even if every page reports a total smaller than the loaded set, the count tracks loaded items.
+    mocks.indexState.data = {
+      pages: [
+        { items: [summary('c1', 'Alpha')], total: 1 },
+        { items: [summary('c2', 'Beta')], total: 1 },
+      ],
+    };
+    rerender({ query: '' });
+    expect(result.current.total).toBe(2);
+
+    // Null totals stay null rather than inventing a total.
+    mocks.indexState.data = {
+      pages: [{ items: [summary('c1', 'Alpha')], total: null }],
+    };
+    rerender({ query: '' });
+    expect(result.current.total).toBeNull();
+
+    // Search totals follow the same rule: newest non-null total, clamped to loaded search items.
+    mocks.searchState.data = {
+      pages: [
+        { items: [summary('c3', 'Gamma')], total: 10 },
+        { items: [summary('c4', 'Delta')], total: null },
+      ],
+    };
+    rerender({ query: 'gamma' });
+    act(() => {
+      vi.advanceTimersByTime(220);
+    });
+    expect(result.current.searchTotal).toBe(10);
+  });
 });
