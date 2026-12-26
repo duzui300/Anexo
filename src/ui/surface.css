@@ -763,6 +763,10 @@ textarea.ax-input {
   font-size: var(--ax-text-sm);
 }
 
+.ax-conv-menu > * {
+  flex-shrink: 0;
+}
+
 .ax-conv-menu[data-placement='above'] {
   transform: translateY(-100%);
 }

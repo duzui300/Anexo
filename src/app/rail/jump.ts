@@ -195,11 +195,12 @@ function findTarget(target: JumpTarget): JumpHit | null {
   if (target.messageId) {
     const byId = findMessageElementById(target.messageId);
     if (byId) {
-      const previewText = target.preview?.trim();
+      const matchOptions = matchOptionsFor(target);
+      const previewText = matchOptions ? target.preview?.trim() : undefined;
       return {
         element: byId,
         text: previewText || undefined,
-        matchOptions: matchOptionsFor(target),
+        matchOptions,
       };
     }
     // ChatGPT renders some consecutive assistant messages as one node and keeps

@@ -673,5 +673,42 @@ describe('jumpToMessage', () => {
       expect(scrollIntoViewMock.mock.instances[0]).toBe(secondParagraph);
       expect(secondParagraph.style.outline).toBe('2px solid #8b9d77');
     });
+
+    it('flashes the message container for messageId jumps with preview when no anchor disambiguation options are set', async () => {
+      const { messageEl } = appendTranscriptTurn(document.body, {
+        turnKey: 'turn-plain-preview',
+        selectionMessageId: 'msg-plain-preview',
+        html: '<p id="inner-p">How should I structure local-first bookmarks?</p>',
+      });
+      const innerParagraph = document.getElementById('inner-p')!;
+      Range.prototype.getBoundingClientRect = vi.fn(
+        () =>
+          ({
+            top: 200,
+            left: 0,
+            right: 320,
+            bottom: 224,
+            width: 320,
+            height: 24,
+            x: 0,
+            y: 200,
+            toJSON: () => ({}),
+          }) as DOMRect,
+      );
+
+      const result = await jumpToMessage({
+        messageId: 'msg-plain-preview',
+        index: 0,
+        total: 1,
+        role: 'user',
+        preview: 'How should I structure local-first bookmarks?',
+      });
+
+      expect(result).toBe('found');
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(messageEl);
+      expect(messageEl.style.outline).toBe('2px solid #8b9d77');
+      expect(innerParagraph.style.outline).toBe('');
+    });
   });
 });
