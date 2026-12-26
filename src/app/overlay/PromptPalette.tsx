@@ -8,16 +8,13 @@ import {
 import { getComposer } from '@/chatgpt/selectors';
 import type { Prompt } from '@/data/schema';
 import { rankByQuery } from '@/domain/command-search';
+import { previewText } from '@/domain/preview-text';
 import { extractPromptVariables } from '@/domain/prompt-variables';
 import { t } from '@/i18n';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 import { useDialogFocus } from '@/ui/use-dialog-focus';
 import { PromptVariableForm } from './PromptVariableForm';
-
-function preview(text: string, length = 140): string {
-  return text.replace(/\s+/g, ' ').trim().slice(0, length);
-}
 
 function PromptPaletteInner({ onClose }: { onClose: () => void }) {
   const openCommandCenter = useUiStore((state) => state.openCommandCenter);
@@ -264,7 +261,9 @@ function PromptPaletteInner({ onClose }: { onClose: () => void }) {
                     onClick={() => choose(prompt)}
                   >
                     <span className="ax-prompt-palette__label">{prompt.label}</span>
-                    <span className="ax-prompt-palette__preview">{preview(prompt.content)}</span>
+                    <span className="ax-prompt-palette__preview">
+                      {previewText(prompt.content, 140)}
+                    </span>
                     {index === active ? (
                       <span className="ax-prompt-palette__enter">
                         <CornerDownLeft size={12} />

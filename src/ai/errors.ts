@@ -13,6 +13,10 @@ export type AiErrorCode =
   | 'provider_error'
   | 'parse_error';
 
+export function isAiSettingsError(code: string | undefined): boolean {
+  return code === 'not_configured' || code === 'host_permission_required';
+}
+
 export class AiError extends Error {
   readonly code: AiErrorCode;
   readonly status: number | undefined;

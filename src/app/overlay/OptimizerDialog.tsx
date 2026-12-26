@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RotateCcw, Sparkles, X } from 'lucide-react';
+import { isAiSettingsError } from '@/ai/errors';
 import { extractEnhanced } from '@/ai/prompts/optimizer';
 import { clipSemanticRequest } from '@/ai/types';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { getComposerText, setComposerText } from '@/chatgpt/composer';
 import { getConversationContextForChat } from '@/chatgpt/context';
 import { t } from '@/i18n';
-import { request } from '@/platform/messaging';
+import { openOptionsPage } from '@/platform/messaging';
 import { useUiStore } from '@/stores/ui-store';
 import { useDialogFocus } from '@/ui/use-dialog-focus';
-
-function settingsError(code: string | undefined): boolean {
-  return code === 'not_configured' || code === 'host_permission_required';
-}
 
 function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: () => void }) {
   const stream = useAiStream();
@@ -129,12 +126,8 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
         {stream.error ? (
           <div className="ax-optimizer__error">
             <span>{stream.error.message}</span>
-            {settingsError(stream.error.code) ? (
-              <button
-                type="button"
-                className="ax-btn"
-                onClick={() => void request({ type: 'ui:openOptions' }).catch(() => {})}
-              >
+            {isAiSettingsError(stream.error.code) ? (
+              <button type="button" className="ax-btn" onClick={openOptionsPage}>
                 {t('optimizer.openSettings')}
               </button>
             ) : null}

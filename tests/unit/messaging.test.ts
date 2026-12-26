@@ -31,6 +31,7 @@ const { EXTENSION_ID, EXTENSION_ORIGIN, mocks } = vi.hoisted(() => {
       registerAiPort: vi.fn(),
       testAiConnection: vi.fn(),
       openOptionsPage: vi.fn(),
+      sendMessage: vi.fn(),
     },
   };
 });
@@ -56,6 +57,7 @@ vi.mock('wxt/browser', () => ({
         },
       },
       openOptionsPage: (...args: unknown[]) => mocks.openOptionsPage(...args),
+      sendMessage: (...args: unknown[]) => mocks.sendMessage(...args),
     },
     storage: {
       local: {
@@ -92,7 +94,7 @@ vi.mock('@/ai/background', () => ({
 }));
 
 import background from '@/entrypoints/background';
-import { isExtensionPageSender, isTrustedSender } from '@/platform/messaging';
+import { isExtensionPageSender, isTrustedSender, openOptionsPage } from '@/platform/messaging';
 
 const extensionSender: SenderInfo = {
   id: EXTENSION_ID,
@@ -136,6 +138,7 @@ beforeEach(() => {
   mocks.registerAiPort.mockReset();
   mocks.testAiConnection.mockReset();
   mocks.openOptionsPage.mockReset();
+  mocks.sendMessage.mockReset().mockResolvedValue({ ok: true, data: true });
 
   const db = createDefaultDb(1000);
   db.settings.ai.enabled = true;
@@ -552,5 +555,20 @@ describe('background sender privilege enforcement', () => {
     const clearResult = await sendRuntimeMessage({ type: 'db:backups:clear' }, extensionSender);
     expect(clearResult).toEqual({ ok: true, data: true });
     expect(mocks.clearBackups).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('openOptionsPage', () => {
+  it('sends a ui:openOptions runtime request', async () => {
+    openOptionsPage();
+    await Promise.resolve();
+    expect(mocks.sendMessage).toHaveBeenCalledWith({ type: 'ui:openOptions' });
+  });
+
+  it('swallows runtime sendMessage rejections without throwing', async () => {
+    mocks.sendMessage.mockRejectedValueOnce(new Error('Background unavailable'));
+    expect(() => openOptionsPage()).not.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mocks.sendMessage).toHaveBeenCalledWith({ type: 'ui:openOptions' });
   });
 });

@@ -271,6 +271,58 @@ describe('normalizeConversationDetail', () => {
       text: 'Here is the tier comparison.',
     });
   });
+
+  it('summarizes structured parts with content_type identically with or without asset_pointer', () => {
+    const detail = normalizeConversationDetail({
+      id: 'conv-assets',
+      title: 'Assets',
+      current_node: 'n3',
+      mapping: {
+        n1: {
+          parent: null,
+          children: ['n2'],
+          message: {
+            id: 'm1',
+            author: { role: 'assistant' },
+            content: {
+              content_type: 'multimodal_text',
+              parts: [{ content_type: 'image_asset_pointer', asset_pointer: 'file-service://abc' }],
+            },
+          },
+        },
+        n2: {
+          parent: 'n1',
+          children: ['n3'],
+          message: {
+            id: 'm2',
+            author: { role: 'assistant' },
+            content: {
+              content_type: 'multimodal_text',
+              parts: [{ content_type: 'image_asset_pointer' }],
+            },
+          },
+        },
+        n3: {
+          parent: 'n2',
+          children: [],
+          message: {
+            id: 'm3',
+            author: { role: 'assistant' },
+            content: {
+              content_type: 'multimodal_text',
+              parts: [{ asset_pointer: 'file-service://raw-only' }],
+            },
+          },
+        },
+      },
+    });
+
+    expect(detail?.messages.map((message) => message.text)).toEqual([
+      '[image_asset_pointer]',
+      '[image_asset_pointer]',
+      '{"asset_pointer":"file-service://raw-only"}',
+    ]);
+  });
 });
 
 describe('backend calls', () => {

@@ -1015,8 +1015,7 @@ textarea.ax-input {
   background: var(--ax-border);
 }
 
-.ax-folder-row,
-.ax-conversation-row {
+.ax-folder-row {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -1027,8 +1026,7 @@ textarea.ax-input {
   font-size: var(--ax-text-md);
 }
 
-.ax-folder-row:hover,
-.ax-conversation-row:hover {
+.ax-folder-row:hover {
   background: var(--ax-hover);
 }
 
@@ -1209,12 +1207,6 @@ textarea.ax-input {
   letter-spacing: -0.015em;
 }
 
-.ax-rail__tabs {
-  display: flex;
-  gap: 6px;
-  padding: 0 12px 10px;
-}
-
 .ax-subtab {
   flex: 1;
   border: 1px solid var(--ax-border);
@@ -1270,22 +1262,6 @@ textarea.ax-input {
   font-size: var(--ax-text-sm);
   font-style: italic;
   font-weight: 500;
-}
-
-.ax-card-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.ax-item-card {
-  border: 1px solid var(--ax-border);
-  border-radius: 15px 11px 14px 10px;
-  padding: 10px 11px;
-  background: var(--ax-surface-sunken);
-  color: var(--ax-text);
-  font-size: var(--ax-text-sm);
-  line-height: 1.45;
 }
 
 /* Overlay / command center ----------------------------------------------- */
@@ -3989,17 +3965,6 @@ textarea.ax-input {
   color: var(--ax-danger, #a65b45);
   font-size: 10px;
   font-weight: 600;
-  line-height: 1.45;
-}
-
-.ax-rail__hint {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--ax-text-subtle);
-  font-family: var(--ax-font-serif);
-  font-size: 11px;
-  font-style: italic;
   line-height: 1.45;
 }
 

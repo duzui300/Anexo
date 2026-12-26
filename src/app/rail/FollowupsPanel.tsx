@@ -9,7 +9,7 @@ import { getConversationId } from '@/chatgpt/selectors';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { heuristicFollowups } from '@/domain/followup-heuristic';
 import { t } from '@/i18n';
-import { request } from '@/platform/messaging';
+import { openOptionsPage } from '@/platform/messaging';
 import { useSettings } from '@/stores/db-store';
 
 const CACHE_LIMIT = 50;
@@ -256,11 +256,7 @@ export function FollowupsPanel() {
       ) : null}
 
       {mode === 'ai' && !settings.ai.enabled ? (
-        <button
-          type="button"
-          className="ax-btn ax-btn--ghost"
-          onClick={() => void request({ type: 'ui:openOptions' }).catch(() => {})}
-        >
+        <button type="button" className="ax-btn ax-btn--ghost" onClick={openOptionsPage}>
           {t('sidechat.openSettings')}
         </button>
       ) : null}

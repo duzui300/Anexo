@@ -39,7 +39,7 @@ import {
 } from '@/features/conversations/hooks';
 import { useDebouncedValue } from '@/features/conversations/use-debounced-value';
 import { t, type MessageKey } from '@/i18n';
-import { request } from '@/platform/messaging';
+import { openOptionsPage } from '@/platform/messaging';
 import { updateSettings } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
@@ -156,9 +156,7 @@ export function CommandPalette() {
       id: 'action-options',
       label: t('palette.openSettings'),
       icon: KeyRound,
-      run: () => {
-        void request({ type: 'ui:openOptions' }).catch(() => {});
-      },
+      run: openOptionsPage,
     });
     push({
       id: 'action-new-chat',

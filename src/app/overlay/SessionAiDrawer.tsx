@@ -21,7 +21,7 @@ import {
 } from '@/app/overlay/SessionAiTurnCard';
 import { getConversation, type ConversationPatch } from '@/chatgpt/conversations';
 import { t } from '@/i18n';
-import { request } from '@/platform/messaging';
+import { openOptionsPage } from '@/platform/messaging';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useSessionAiStore, type SessionAiTurn } from '@/stores/session-ai-store';
@@ -135,7 +135,7 @@ function SessionAiDrawerInner({
     endRef.current?.scrollIntoView({ block: 'nearest' });
   }, [messages.length, stream.text]);
 
-  const openSettings = () => void request({ type: 'ui:openOptions' }).catch(() => {});
+  const openSettings = openOptionsPage;
 
   const startTurn = (instruction: string, inspected?: string) => {
     lastInstructionRef.current = { instruction, inspected };

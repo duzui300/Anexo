@@ -5,6 +5,7 @@ import { stripMarkdownToPlainText } from '@/chatgpt/text-range';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { newId } from '@/domain/id';
+import { previewText } from '@/domain/preview-text';
 import { groupConversationTurns } from '@/domain/tool-steps';
 import { t } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
@@ -14,14 +15,6 @@ import { runRailJump } from './jump-controller';
 import { setPendingJump } from './pending-jump';
 
 const MAX_ANCHOR_RAW_LENGTH = 8_000;
-
-function preview(text: string, length = 160): string {
-  return text
-    .slice(0, Math.max(length * 4, 1_000))
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, length);
-}
 
 function dateLabel(value: number): string {
   try {
@@ -234,7 +227,7 @@ export function NotesPanel() {
         <div className="ax-note-editor">
           <div className="ax-note-editor__anchor">
             <span>{t('rail.noteOnMessage', { index: String(target.messageIndex + 1) })}</span>
-            <span>{preview(target.anchorText ?? target.previewText ?? '', 120)}</span>
+            <span>{previewText(target.anchorText ?? target.previewText ?? '', 120)}</span>
           </div>
           <textarea
             className="ax-input ax-note-editor__input"
@@ -316,13 +309,13 @@ export function NotesPanel() {
                   className="ax-outline-row__main ax-outline-row__main--stacked"
                   onClick={() => void open(note.id)}
                 >
-                  <span className="ax-outline-row__text">{preview(note.text, 240)}</span>
+                  <span className="ax-outline-row__text">{previewText(note.text, 240)}</span>
                   <span className="ax-outline-row__meta">
                     {note.conversationTitle || t('rail.untitled')} · #{note.messageIndex + 1} ·{' '}
                     {dateLabel(note.updatedAt)}
                   </span>
                   {note.anchorText ? (
-                    <span className="ax-note-row__anchor">{preview(note.anchorText, 90)}</span>
+                    <span className="ax-note-row__anchor">{previewText(note.anchorText, 90)}</span>
                   ) : null}
                   {note.orphaned ? (
                     <span className="ax-note-row__orphaned" title={t('rail.noteOrphanedHint')}>
