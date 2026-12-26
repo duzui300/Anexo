@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as selectorsBarrel from '../../src/chatgpt/selectors';
 import {
   TURN_SELECTOR,
   escapeCssAttribute,
@@ -9,6 +10,8 @@ import {
   findMessageHost,
   findThreadScrollContainer,
   findTurnContainer,
+  getAssistantContent,
+  getComposer,
   getConversationId,
   getConversationTurns,
   getJumpTextCandidates,
@@ -21,6 +24,7 @@ import {
   getTurnIndex,
   hasMessageIdAttributes,
   indexMessageElementsById,
+  isVisible,
   probeCapabilities,
 } from '../../src/chatgpt/selectors';
 
@@ -427,5 +431,92 @@ describe('consolidated DOM query adapters', () => {
     const tooShort = document.getElementById('too-short')!;
     Object.defineProperty(tooShort, 'clientHeight', { value: 240 });
     expect(findThreadScrollContainer()).toBeNull();
+  });
+});
+
+describe('dom, layout, messages, capabilities, and barrel surface', () => {
+  it('isVisible returns true only for elements with non-zero width and height', () => {
+    document.body.innerHTML = '<div id="shown"></div><div id="hidden"></div>';
+    const shown = document.getElementById('shown')!;
+    const hidden = document.getElementById('hidden')!;
+    vi.spyOn(shown, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 40));
+    vi.spyOn(hidden, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 0, 40));
+
+    expect(isVisible(shown)).toBe(true);
+    expect(isVisible(hidden)).toBe(false);
+  });
+
+  it('getComposer returns the first visible composer input and skips hidden matches', () => {
+    document.body.innerHTML = `
+      <textarea id="prompt-textarea"></textarea>
+      <div data-testid="composer-text-input"></div>
+    `;
+    const hiddenPrompt = document.getElementById('prompt-textarea')!;
+    const visibleComposer = document.querySelector<HTMLElement>(
+      '[data-testid="composer-text-input"]',
+    )!;
+    vi.spyOn(hiddenPrompt, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 0, 0));
+    vi.spyOn(visibleComposer, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 48));
+
+    expect(getComposer()).toBe(visibleComposer);
+  });
+
+  it('getAssistantContent resolves supported content containers and returns null when absent', () => {
+    document.body.innerHTML = `
+      <div id="with-markdown"><div class="markdown">Markdown</div></div>
+      <div id="with-content"><div data-message-content>Content</div></div>
+      <div id="empty"><p>Plain</p></div>
+    `;
+    expect(getAssistantContent(document.getElementById('with-markdown')!)?.textContent).toBe(
+      'Markdown',
+    );
+    expect(getAssistantContent(document.getElementById('with-content')!)?.textContent).toBe(
+      'Content',
+    );
+    expect(getAssistantContent(document.getElementById('empty')!)).toBeNull();
+  });
+
+  it('getJumpTextCandidates falls back to turn elements when no assistant nodes exist', () => {
+    document.body.innerHTML = `
+      <section data-turn-key="u1">
+        <div data-user-message-bubble="true">Only user prompt</div>
+      </section>
+      <section data-turn-key="u2">
+        <p>Turn without bubble</p>
+      </section>
+    `;
+    const candidates = getJumpTextCandidates();
+    expect(candidates).toHaveLength(2);
+    expect(candidates[0]?.isUser).toBe(true);
+    expect(candidates[1]?.isUser).toBe(false);
+  });
+
+  it('probeCapabilities detects streaming via visible stop button or streaming class, plus toolbar and composer', () => {
+    document.body.innerHTML = `
+      <textarea id="prompt-textarea"></textarea>
+      <div class="turn-actions"></div>
+      <button data-testid="stop-button">Stop</button>
+    `;
+    const composer = document.getElementById('prompt-textarea')!;
+    const stopButton = document.querySelector<HTMLElement>('[data-testid="stop-button"]')!;
+    vi.spyOn(composer, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 40));
+    vi.spyOn(stopButton, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 32, 32));
+
+    const capsWithStop = probeCapabilities();
+    expect(capsWithStop.composer).toBe(true);
+    expect(capsWithStop.toolbar).toBe(true);
+    expect(capsWithStop.streaming).toBe(true);
+    expect(capsWithStop.sidebar).toBe(false);
+
+    vi.spyOn(stopButton, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 0, 0));
+    expect(probeCapabilities().streaming).toBe(false);
+
+    document.body.innerHTML = '<div class="result-streaming">...</div>';
+    expect(probeCapabilities().streaming).toBe(true);
+  });
+
+  it('does not export internal helpers getHistoryRoot or getStopButton from the barrel', () => {
+    expect('getHistoryRoot' in selectorsBarrel).toBe(false);
+    expect('getStopButton' in selectorsBarrel).toBe(false);
   });
 });
