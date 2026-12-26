@@ -12,15 +12,14 @@ import { extractPromptVariables } from '@/domain/prompt-variables';
 import { t } from '@/i18n';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
+import { useDialogFocus } from '@/ui/use-dialog-focus';
 import { PromptVariableForm } from './PromptVariableForm';
 
 function preview(text: string, length = 140): string {
   return text.replace(/\s+/g, ' ').trim().slice(0, length);
 }
 
-export function PromptPalette() {
-  const open = useUiStore((state) => state.promptPaletteOpen);
-  const close = useUiStore((state) => state.closePromptPalette);
+function PromptPaletteInner({ onClose }: { onClose: () => void }) {
   const openCommandCenter = useUiStore((state) => state.openCommandCenter);
   const prompts = useDbStore((state) => state.db.prompts);
   const settings = useSettings();
@@ -30,43 +29,34 @@ export function PromptPalette() {
   const [notice, setNotice] = useState<string | null>(null);
   const [bottomInset, setBottomInset] = useState(96);
   const [maxHeight, setMaxHeight] = useState(560);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const firstVarRef = useRef<HTMLElement | null>(null);
+  const initialCommandCenterOpenRef = useRef(useUiStore.getState().commandCenterOpen);
 
-  useEffect(() => {
-    if (!open) {
-      setSelectedPrompt(null);
-      setNotice(null);
-      return;
-    }
-    setQuery('');
-    setActive(0);
+  const goBack = () => {
     setSelectedPrompt(null);
     setNotice(null);
     window.setTimeout(() => inputRef.current?.focus(), 0);
-  }, [open]);
+  };
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      if (selectedPrompt) {
-        setSelectedPrompt(null);
-        setNotice(null);
-        window.setTimeout(() => inputRef.current?.focus(), 0);
-        return;
-      }
-      close();
+  useDialogFocus(
+    dialogRef,
+    () => {
+      onClose();
       restoreComposerFocus();
-    };
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [close, open, selectedPrompt]);
+    },
+    inputRef,
+    () => {
+      if (!selectedPrompt) return false;
+      goBack();
+      return true;
+    },
+    () => !(!initialCommandCenterOpenRef.current && useUiStore.getState().commandCenterOpen),
+  );
 
   useEffect(() => {
-    if (!open) return;
     const update = () => {
       const composer = getComposer();
       const top = composer?.getBoundingClientRect().top;
@@ -87,7 +77,7 @@ export function PromptPalette() {
       window.removeEventListener('resize', update);
       window.removeEventListener('scroll', update, true);
     };
-  }, [open]);
+  }, []);
 
   const items = useMemo(() => {
     if (!settings.features.promptLibrary) return [];
@@ -110,20 +100,18 @@ export function PromptPalette() {
   }, [items.length, active]);
 
   useEffect(() => {
-    if (!open || selectedPrompt) return;
+    if (selectedPrompt) return;
     listRef.current
       ?.querySelector<HTMLElement>(`[data-prompt-index="${active}"]`)
       ?.scrollIntoView?.({ block: 'nearest' });
-  }, [active, open, selectedPrompt]);
-
-  if (!open) return null;
+  }, [active, selectedPrompt]);
 
   const choose = (prompt: Prompt) => {
     setNotice(null);
     const variables = extractPromptVariables(prompt.content);
     if (variables.length === 0) {
       if (insertComposerText(prompt.content)) {
-        close();
+        onClose();
       } else {
         setNotice(t('palette.noComposer'));
       }
@@ -133,16 +121,10 @@ export function PromptPalette() {
     window.setTimeout(() => firstVarRef.current?.focus(), 0);
   };
 
-  const goBack = () => {
-    setSelectedPrompt(null);
-    setNotice(null);
-    window.setTimeout(() => inputRef.current?.focus(), 0);
-  };
-
   const submitRendered = (rendered: string) => {
     if (insertComposerText(rendered)) {
       setNotice(null);
-      close();
+      onClose();
       return;
     }
     setNotice(t('palette.noComposer'));
@@ -150,7 +132,7 @@ export function PromptPalette() {
 
   const dismiss = () => {
     clearComposerSelection();
-    close();
+    onClose();
   };
 
   return (
@@ -160,6 +142,7 @@ export function PromptPalette() {
       onClick={dismiss}
     >
       <div
+        ref={dialogRef}
         className="ax-prompt-palette"
         role="dialog"
         aria-modal="true"
@@ -300,4 +283,12 @@ export function PromptPalette() {
       </div>
     </div>
   );
+}
+
+export function PromptPalette() {
+  const open = useUiStore((state) => state.promptPaletteOpen);
+  const close = useUiStore((state) => state.closePromptPalette);
+
+  if (!open) return null;
+  return <PromptPaletteInner onClose={close} />;
 }

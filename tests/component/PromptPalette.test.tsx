@@ -1,8 +1,24 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useRef } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PromptPalette } from '@/app/overlay/PromptPalette';
 import { useUiStore } from '@/stores/ui-store';
+import { useDialogFocus } from '@/ui/use-dialog-focus';
 import { makePrompt, resetUiStore, seedDbStore } from '../helpers/test-harness';
+
+function BaseModal({ onClose }: { onClose: () => void }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  useDialogFocus(dialogRef, onClose, triggerRef);
+
+  return (
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Base modal">
+      <button ref={triggerRef} type="button">
+        Base action
+      </button>
+    </div>
+  );
+}
 
 const mocks = vi.hoisted(() => ({
   insertComposerText: vi.fn((_text: string) => true),
@@ -300,5 +316,108 @@ describe('PromptPalette', () => {
       `Review TypeScript:\n\n${multilineCode}`,
     );
     expect(useUiStore.getState().promptPaletteOpen).toBe(false);
+  });
+
+  it('focuses search input on open, traps Tab in search and variable views, and restores focus on close', async () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Open prompt palette';
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    seedDbStore((db) => {
+      db.prompts.pVar = makePrompt({
+        id: 'pVar',
+        label: 'Release Notes',
+        content: 'Write release notes for {{product:Anexo}} version {{version}}.',
+        updatedAt: 3_000,
+      });
+    });
+
+    render(<PromptPalette />);
+
+    const searchInput = screen.getByRole('combobox', { name: 'Search prompts…' });
+    expect(document.activeElement).toBe(searchInput);
+
+    // Shift+Tab from first focusable element wraps to last focusable element inside the dialog, and Tab wraps back
+    const optionButton = screen.getByRole('option', { name: /Release Notes/ });
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(optionButton);
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(searchInput);
+
+    // Enter variable-form view and verify Tab wrap-around across form controls
+    fireEvent.click(screen.getByRole('option', { name: /Release Notes/ }));
+    const backButtons = screen.getAllByRole('button', { name: 'Back' });
+    const firstBackButton = backButtons[0]!;
+    const lastBackButton = backButtons[backButtons.length - 1]!;
+
+    firstBackButton.focus();
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(lastBackButton);
+
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(firstBackButton);
+
+    // First Escape steps back to search view and refocuses the search input
+    fireEvent.keyDown(window, { key: 'Escape' });
+    const restoredSearchInput = screen.getByRole('combobox', { name: 'Search prompts…' });
+    await waitFor(() => expect(document.activeElement).toBe(restoredSearchInput));
+    expect(useUiStore.getState().promptPaletteOpen).toBe(true);
+
+    // Second Escape closes the palette and restores prior focus
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useUiStore.getState().promptPaletteOpen).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.remove();
+  });
+
+  it('skips focus restoration when transitioning to CommandCenter from empty state', () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Open prompt palette';
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    render(<PromptPalette />);
+
+    const searchInput = screen.getByRole('combobox', { name: 'Search prompts…' });
+    const openLibraryButton = screen.getByRole('button', { name: 'Open Command Center' });
+
+    // Tab wraps between search input and empty-state button
+    searchInput.focus();
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(openLibraryButton);
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(searchInput);
+
+    fireEvent.click(openLibraryButton);
+    expect(useUiStore.getState().promptPaletteOpen).toBe(false);
+    expect(useUiStore.getState().commandCenterOpen).toBe(true);
+    expect(document.activeElement).not.toBe(trigger);
+
+    trigger.remove();
+  });
+
+  it('closes only PromptPalette on Escape when stacked above another useDialogFocus modal and restores focus to it', () => {
+    const closeBase = vi.fn();
+
+    render(
+      <>
+        <BaseModal onClose={closeBase} />
+        <PromptPalette />
+      </>,
+    );
+
+    const baseButton = screen.getByRole('button', { name: 'Base action' });
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Search prompts…' }));
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useUiStore.getState().promptPaletteOpen).toBe(false);
+    expect(closeBase).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(baseButton);
+
+    // Next Escape dismisses the underlying modal
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(closeBase).toHaveBeenCalledTimes(1);
   });
 });
