@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures';
+import { DEFAULT_CHATGPT_URL, expect, test } from './fixtures';
 
 test('opens the right rail and reports capabilities', async ({ openChatGptPage }) => {
   const page = await openChatGptPage();
@@ -374,4 +374,132 @@ test('groups tool steps in the minimap, filters toolsOnly, and bookmarks a group
   );
 
   await page.close();
+});
+
+test('registers block-aware CSS.highlights note ranges and clears them on note delete', async ({
+  openChatGptPage,
+}) => {
+  const page = await openChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+
+  // Create a multi-block selection spanning <h2> and the first <p> inside msg-assistant-1.
+  await page.evaluate(() => {
+    const heading = document.querySelector('[data-message-id="msg-assistant-1"] .markdown h2');
+    const paragraph = document.querySelector('[data-message-id="msg-assistant-1"] .markdown p');
+    if (!heading?.firstChild || !paragraph?.firstChild) {
+      throw new Error('Expected heading and paragraph text nodes in msg-assistant-1');
+    }
+    const range = document.createRange();
+    range.setStart(heading.firstChild, 0);
+    range.setEnd(paragraph.firstChild, Math.min(30, paragraph.firstChild.textContent?.length ?? 0));
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+    paragraph.dispatchEvent(
+      new MouseEvent('mouseup', { bubbles: true, clientX: 300, clientY: 300 }),
+    );
+  });
+
+  const toolbar = page.locator('#anexo-overlay-host .ax-selection-actions');
+  await expect(toolbar).toBeVisible();
+  await toolbar.getByRole('button', { name: 'Note' }).click();
+
+  const notes = page.locator('#anexo-rail-host .ax-notes');
+  await expect(notes).toBeVisible();
+  await notes.locator('.ax-note-editor__input').fill('Multi-block anchored note.');
+  await notes.getByRole('button', { name: 'Add note' }).click();
+  await expect(notes.locator('.ax-note-row')).toHaveCount(1);
+
+  // Verify the highlight stylesheet and CSS.highlights entry are registered.
+  await expect(page.locator('style[data-anexo-highlight-style]')).toHaveCount(1);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const registry = (CSS as unknown as { highlights?: Map<string, Set<AbstractRange>> })
+          .highlights;
+        const highlight = registry?.get('anexo-note-anchor');
+        if (!highlight) return { size: 0, text: '' };
+        const ranges = Array.from(highlight);
+        const first = ranges[0];
+        const text = first instanceof Range ? first.toString() : '';
+        return { size: ranges.length, text };
+      }),
+    )
+    .toEqual({
+      size: 1,
+      text: expect.stringContaining('Anchor to stable identifiers'),
+    });
+
+  // Delete the note and confirm the highlight and style element are cleared.
+  await notes
+    .locator('.ax-note-row')
+    .first()
+    .getByRole('button', { name: 'Delete', exact: true })
+    .click();
+  await expect(notes.locator('.ax-note-row')).toHaveCount(0);
+  await expect(page.locator('style[data-anexo-highlight-style]')).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const registry = (CSS as unknown as { highlights?: Map<string, Set<AbstractRange>> })
+          .highlights;
+        return registry?.get('anexo-note-anchor')?.size ?? 0;
+      }),
+    )
+    .toBe(0);
+
+  await page.close();
+});
+
+test('auto-follows the active turn in the minimap while scrolling a long (?many=1) thread', async ({
+  openChatGptPage,
+  chatGptMock,
+}) => {
+  chatGptMock.setIncludeManyTurns(true);
+  try {
+    const page = await openChatGptPage({ url: `${DEFAULT_CHATGPT_URL}&many=1` });
+    await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+
+    const minimapTab = page.locator('#anexo-rail-host .ax-whisker-tab').nth(0);
+    const minimap = page.locator('#anexo-rail-host .ax-minimap');
+    await minimapTab.click();
+    await expect(minimap).toBeVisible();
+
+    await minimap.getByRole('button', { name: 'All', exact: true }).click();
+    await expect(minimap.locator('.ax-outline-row')).toHaveCount(28, { timeout: 15_000 });
+
+    const activeRow = minimap.locator('.ax-outline-row[aria-current="location"]');
+    await expect(activeRow).toHaveCount(1, { timeout: 10_000 });
+
+    // Scroll the thread container to a deep turn (generated-assistant-15 -> Long-conversation note 8).
+    await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>('#thread');
+      const target = document.querySelector<HTMLElement>(
+        '[data-message-id="generated-assistant-15"]',
+      );
+      if (!scroller || !target) throw new Error('Missing #thread or generated-assistant-15');
+      const scrollerRect = scroller.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      scroller.scrollTop += targetRect.top - scrollerRect.top - scrollerRect.height * 0.15;
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+
+    await expect(activeRow).toContainText('Long-conversation note 8', { timeout: 10_000 });
+
+    // Scroll back to the top of the thread and confirm the active row follows back up
+    // (the 20% upper reading band lands on turn 2: "Anchor to stable identifiers").
+    await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>('#thread');
+      if (!scroller) throw new Error('Missing #thread');
+      scroller.scrollTop = 0;
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+
+    await expect(activeRow).toContainText('Anchor to stable identifiers', { timeout: 10_000 });
+
+    await page.close();
+  } finally {
+    chatGptMock.setIncludeManyTurns(false);
+  }
 });

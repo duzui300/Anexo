@@ -225,3 +225,139 @@ test('deletes conversations on ChatGPT as well as locally', async ({
 
   await page.close();
 });
+
+test('stops an in-flight bulk action cleanly via AbortSignal', async ({
+  openChatGptPage,
+  chatGptMock,
+}) => {
+  const gate: { release: (() => void) | null } = { release: null };
+  const firstPatchStarted = new Promise<void>((resolve) => {
+    chatGptMock.setPatchInterceptor(async (id) => {
+      if (id === 'conv-anexo-1') {
+        resolve();
+        await new Promise<void>((unblock) => {
+          gate.release = unblock;
+        });
+      }
+      return null;
+    });
+  });
+
+  const page = await openChatGptPage();
+  const sidebar = page.locator('#anexo-sidebar-host');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(2, { timeout: 20_000 });
+
+  await sidebar.locator('button[title="Select"]').click();
+  await sidebar.locator('.ax-conv-check input').nth(0).check();
+  await sidebar.locator('.ax-conv-check input').nth(1).check();
+
+  const bulk = sidebar.locator('.ax-bulk-bar');
+  await bulk.getByRole('button', { name: 'Archive', exact: true }).click();
+  await firstPatchStarted;
+
+  const notice = bulk.locator('.ax-bulk-bar__notice');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText('Processing 0 / 2');
+
+  const stopButton = notice.getByRole('button', { name: 'Stop', exact: true });
+  await expect(stopButton).toBeVisible();
+  await stopButton.click();
+
+  // Release the held first request; the runner must not proceed to conv-anexo-2.
+  gate.release?.();
+
+  await expect(notice).toContainText('Stopped at 0 / 2.');
+  expect(chatGptMock.patchAttempts.some((entry) => entry.id === 'conv-anexo-2')).toBe(false);
+
+  chatGptMock.setPatchInterceptor(null);
+  await page.close();
+});
+
+test('pauses bulk operation on HTTP 429 and resumes cleanly to completion', async ({
+  openChatGptPage,
+  chatGptMock,
+}) => {
+  let rateLimitOnce = true;
+  chatGptMock.setPatchInterceptor((id) => {
+    if (id === 'conv-anexo-2' && rateLimitOnce) {
+      rateLimitOnce = false;
+      return { status: 429, body: { detail: 'Too Many Requests' } };
+    }
+    return null;
+  });
+
+  const page = await openChatGptPage();
+  const sidebar = page.locator('#anexo-sidebar-host');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(2, { timeout: 20_000 });
+
+  await sidebar.locator('button[title="Select"]').click();
+  await sidebar.locator('.ax-conv-check input').nth(0).check();
+  await sidebar.locator('.ax-conv-check input').nth(1).check();
+
+  const bulk = sidebar.locator('.ax-bulk-bar');
+  await bulk.getByRole('button', { name: 'Archive', exact: true }).click();
+
+  const notice = bulk.locator('.ax-bulk-bar__notice');
+  await expect(notice).toBeVisible();
+  const resumeButton = notice.getByRole('button', { name: 'Resume', exact: true });
+  await expect(resumeButton).toBeVisible();
+  await expect(notice).toContainText('1 / 2');
+
+  await resumeButton.click();
+
+  await expect(notice).toHaveCount(0);
+  await expect(bulk).toContainText('0 selected');
+  expect(chatGptMock.patchedConversations.map((entry) => entry.id)).toEqual([
+    'conv-anexo-1',
+    'conv-anexo-2',
+  ]);
+
+  chatGptMock.setPatchInterceptor(null);
+  await page.close();
+});
+
+test('retains failed conversation IDs on partial bulk failure and retries them', async ({
+  openChatGptPage,
+  chatGptMock,
+}) => {
+  let failSecondOnce = true;
+  chatGptMock.setPatchInterceptor((id) => {
+    if (id === 'conv-anexo-2' && failSecondOnce) {
+      failSecondOnce = false;
+      return { status: 500, body: { detail: 'Transient server error' } };
+    }
+    return null;
+  });
+
+  const page = await openChatGptPage();
+  const sidebar = page.locator('#anexo-sidebar-host');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(2, { timeout: 20_000 });
+
+  await sidebar.locator('button[title="Select"]').click();
+  const checkboxes = sidebar.locator('.ax-conv-check input');
+  await checkboxes.nth(0).check();
+  await checkboxes.nth(1).check();
+
+  const bulk = sidebar.locator('.ax-bulk-bar');
+  await bulk.getByRole('button', { name: 'Star', exact: true }).click();
+
+  const notice = bulk.locator('.ax-bulk-bar__notice');
+  await expect(notice).toContainText('1 conversations failed.');
+  await expect(bulk).toContainText('1 selected');
+  await expect(checkboxes.nth(0)).not.toBeChecked();
+  await expect(checkboxes.nth(1)).toBeChecked();
+
+  const retryButton = notice.getByRole('button', { name: 'Retry failed (1)' });
+  await expect(retryButton).toBeVisible();
+  await retryButton.click();
+
+  await expect(notice).toHaveCount(0);
+  await expect(bulk).toContainText('0 selected');
+  expect(chatGptMock.patchedConversations.map((entry) => entry.id)).toEqual([
+    'conv-anexo-1',
+    'conv-anexo-2',
+  ]);
+
+  chatGptMock.setPatchInterceptor(null);
+  await page.close();
+});

@@ -51,9 +51,29 @@ function loadFixtureHtml(): Promise<string> {
   return cachedFixtureHtmlPromise;
 }
 
+export interface ChatGptRouteOverride {
+  status: number;
+  body?: unknown;
+}
+
+export type ChatGptPatchInterceptor = (
+  id: string,
+  body: Record<string, unknown>,
+) => Promise<ChatGptRouteOverride | null> | ChatGptRouteOverride | null;
+
+export type ChatGptDeleteInterceptor = (
+  id: string,
+) => Promise<ChatGptRouteOverride | null> | ChatGptRouteOverride | null;
+
 export interface ChatGptMockState {
   getConversationAuth: () => string | null;
   deletedConversationIds: Set<string>;
+  fetchedConversationIds: string[];
+  patchedConversations: Array<{ id: string; body: Record<string, unknown> }>;
+  patchAttempts: Array<{ id: string; body: Record<string, unknown> }>;
+  setIncludeManyTurns: (enabled: boolean) => void;
+  setPatchInterceptor: (interceptor: ChatGptPatchInterceptor | null) => void;
+  setDeleteInterceptor: (interceptor: ChatGptDeleteInterceptor | null) => void;
 }
 
 export interface ConfigureByokOptions {
@@ -77,10 +97,84 @@ export interface AnexoFixtures {
   dispatchDbCommand: (command: Record<string, unknown>) => Promise<void>;
 }
 
+function buildManyTurnsConv1Detail(): Record<string, unknown> {
+  const nodes: Array<{ id: string; messageId: string; role: 'user' | 'assistant'; text: string }> =
+    [
+      {
+        id: 'n0',
+        messageId: 'msg-user-1',
+        role: 'user',
+        text: 'How should I design bookmarks that survive DOM changes?',
+      },
+      {
+        id: 'n1',
+        messageId: 'msg-assistant-1',
+        role: 'assistant',
+        text: 'Anchor to stable identifiers.\n\nStore a conversation ID plus a stable message ID.',
+      },
+      {
+        id: 'n2',
+        messageId: 'msg-user-2',
+        role: 'user',
+        text: 'What about note highlights?',
+      },
+      {
+        id: 'n3',
+        messageId: 'msg-assistant-2',
+        role: 'assistant',
+        text: 'Use the CSS Custom Highlight API.',
+      },
+    ];
+
+  for (let i = 0; i < 24; i += 1) {
+    const role = i % 2 === 0 ? 'user' : 'assistant';
+    const messageId = `generated-${role}-${i}`;
+    const text =
+      role === 'user'
+        ? `Follow-up question ${i / 2 + 1}: how does this behave when the conversation is long?`
+        : `Long-conversation note ${(i + 1) / 2}: Virtualization replaces nodes, so anchors must resolve by stable IDs.`;
+    nodes.push({ id: `g${i}`, messageId, role, text });
+  }
+
+  const mapping: Record<string, unknown> = {};
+  for (let idx = 0; idx < nodes.length; idx += 1) {
+    const node = nodes[idx]!;
+    const prev = idx > 0 ? nodes[idx - 1]!.id : null;
+    const next = idx + 1 < nodes.length ? [nodes[idx + 1]!.id] : [];
+    mapping[node.id] = {
+      id: node.id,
+      parent: prev,
+      children: next,
+      message: {
+        id: node.messageId,
+        author: { role: node.role },
+        create_time: new Date(Date.parse('2026-10-01T09:12:00.000Z') + idx * 60_000).toISOString(),
+        content: { parts: [node.text] },
+      },
+    };
+  }
+
+  return {
+    id: 'conv-anexo-1',
+    title: 'Designing a local-first bookmark system',
+    create_time: '2026-10-01T09:12:00.000Z',
+    update_time: '2026-10-23T18:40:00.000Z',
+    current_node: nodes[nodes.length - 1]!.id,
+    mapping,
+  };
+}
+
 async function installChatGptRoutes(target: BrowserContext): Promise<ChatGptMockState> {
   const fixtureHtml = await loadFixtureHtml();
   let conversationAuth: string | null = null;
   const deletedConversationIds = new Set<string>();
+  const fetchedConversationIds: string[] = [];
+  const patchedConversations: Array<{ id: string; body: Record<string, unknown> }> = [];
+  const patchAttempts: Array<{ id: string; body: Record<string, unknown> }> = [];
+  const conversationOverrides = new Map<string, Record<string, unknown>>();
+  let includeManyTurns = false;
+  let patchInterceptor: ChatGptPatchInterceptor | null = null;
+  let deleteInterceptor: ChatGptDeleteInterceptor | null = null;
 
   await target.route('https://chatgpt.com/**', async (route) => {
     const url = new URL(route.request().url());
@@ -99,7 +193,12 @@ async function installChatGptRoutes(target: BrowserContext): Promise<ChatGptMock
 
     if (url.pathname === '/backend-api/conversations') {
       conversationAuth = route.request().headers()['authorization'] ?? null;
-      const items = CONVERSATIONS.filter((item) => !deletedConversationIds.has(item.id));
+      const items = CONVERSATIONS.filter((item) => !deletedConversationIds.has(item.id)).map(
+        (item) => ({
+          ...item,
+          ...(conversationOverrides.get(item.id) ?? {}),
+        }),
+      );
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -135,8 +234,24 @@ async function installChatGptRoutes(target: BrowserContext): Promise<ChatGptMock
       route.request().method() === 'DELETE' &&
       url.pathname.startsWith('/backend-api/conversation/id/')
     ) {
-      deletedConversationIds.add(decodeURIComponent(url.pathname.split('/').pop() ?? ''));
-      await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+      const id = decodeURIComponent(url.pathname.split('/').pop() ?? '');
+      if (deleteInterceptor) {
+        const override = await deleteInterceptor(id);
+        if (override) {
+          await route
+            .fulfill({
+              status: override.status,
+              contentType: 'application/json',
+              body: JSON.stringify(override.body ?? {}),
+            })
+            .catch(() => {});
+          return;
+        }
+      }
+      deletedConversationIds.add(id);
+      await route
+        .fulfill({ status: 200, contentType: 'application/json', body: '{}' })
+        .catch(() => {});
       return;
     }
 
@@ -146,6 +261,43 @@ async function installChatGptRoutes(target: BrowserContext): Promise<ChatGptMock
         contentType: 'application/json',
         body: JSON.stringify({ detail: 'Method Not Allowed' }),
       });
+      return;
+    }
+
+    if (
+      route.request().method() === 'PATCH' &&
+      url.pathname.startsWith('/backend-api/conversation/')
+    ) {
+      const id = decodeURIComponent(url.pathname.slice('/backend-api/conversation/'.length));
+      let body: Record<string, unknown> = {};
+      try {
+        const raw = route.request().postData();
+        if (raw) body = JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        body = {};
+      }
+      patchAttempts.push({ id, body });
+      if (patchInterceptor) {
+        const override = await patchInterceptor(id, body);
+        if (override) {
+          await route
+            .fulfill({
+              status: override.status,
+              contentType: 'application/json',
+              body: JSON.stringify(override.body ?? {}),
+            })
+            .catch(() => {});
+          return;
+        }
+      }
+      patchedConversations.push({ id, body });
+      conversationOverrides.set(id, {
+        ...(conversationOverrides.get(id) ?? {}),
+        ...body,
+      });
+      await route
+        .fulfill({ status: 200, contentType: 'application/json', body: '{}' })
+        .catch(() => {});
       return;
     }
 
@@ -159,6 +311,15 @@ async function installChatGptRoutes(target: BrowserContext): Promise<ChatGptMock
     }
 
     if (url.pathname === '/backend-api/conversation/conv-anexo-1') {
+      fetchedConversationIds.push('conv-anexo-1');
+      if (includeManyTurns) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(buildManyTurnsConv1Detail()),
+        });
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -232,6 +393,7 @@ async function installChatGptRoutes(target: BrowserContext): Promise<ChatGptMock
     }
 
     if (url.pathname === '/backend-api/conversation/conv-anexo-2') {
+      fetchedConversationIds.push('conv-anexo-2');
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -264,13 +426,27 @@ async function installChatGptRoutes(target: BrowserContext): Promise<ChatGptMock
     await route.fulfill({
       status: 200,
       contentType: 'text/html; charset=utf-8',
-      body: fixtureHtml,
+      body: includeManyTurns
+        ? fixtureHtml.replace('class="thread"', 'class="thread thread-scroll-container"')
+        : fixtureHtml,
     });
   });
 
   return {
     getConversationAuth: () => conversationAuth,
     deletedConversationIds,
+    fetchedConversationIds,
+    patchedConversations,
+    patchAttempts,
+    setIncludeManyTurns: (enabled: boolean) => {
+      includeManyTurns = enabled;
+    },
+    setPatchInterceptor: (interceptor: ChatGptPatchInterceptor | null) => {
+      patchInterceptor = interceptor;
+    },
+    setDeleteInterceptor: (interceptor: ChatGptDeleteInterceptor | null) => {
+      deleteInterceptor = interceptor;
+    },
   };
 }
 

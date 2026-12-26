@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { DEFAULT_CHATGPT_URL, expect, test } from './fixtures';
 
@@ -426,4 +427,296 @@ test('fills multiline template variables from Prompt Library and preserves newli
     .click();
   await page.keyboard.press('Escape');
   await page.close();
+});
+
+test('traps Tab focus and arbitrates Escape across stacked dialogs over Command Center, OptimizerDialog, and SessionBoard', async ({
+  configureByok,
+  openChatGptPage,
+  openCommandCenter,
+  openSidebar,
+}) => {
+  await configureByok({ model: 'mock-optimizer' });
+  const page = await openChatGptPage();
+  await expect(page.locator('#anexo-sidebar-host .ax-sidebar')).toBeVisible({ timeout: 20_000 });
+
+  const activeDialogClass = () =>
+    page.evaluate(() => {
+      let active: Element | null = document.activeElement;
+      while (
+        active &&
+        'shadowRoot' in active &&
+        (active as HTMLElement).shadowRoot?.activeElement
+      ) {
+        active = (active as HTMLElement).shadowRoot!.activeElement;
+      }
+      const dialog = active?.closest('[role="dialog"]');
+      return dialog?.className ?? null;
+    });
+
+  // 1. PromptVariableDialog stacked over CommandCenter: Tab stays inside modal; Escape closes only modal.
+  await openCommandCenter(page);
+  const command = page.locator('#anexo-overlay-host .ax-command');
+  await command.locator('.ax-nav-item', { hasText: 'Library' }).click();
+
+  const codeReviewRow = command.locator('.ax-prompt-row', { hasText: 'Code Review' }).first();
+  const installBtn = codeReviewRow.getByRole('button', { name: 'Install' });
+  if (await installBtn.isVisible()) {
+    await installBtn.click();
+  }
+  await command
+    .locator('.ax-prompt-row', { hasText: 'Review diff' })
+    .first()
+    .getByRole('button', { name: 'Insert' })
+    .click();
+
+  const varDialog = page.locator('#anexo-overlay-host .ax-prompt-variables');
+  await expect(varDialog).toBeVisible();
+  await expect.poll(activeDialogClass).toContain('ax-prompt-variables');
+
+  await page.keyboard.press('Shift+Tab');
+  await expect.poll(activeDialogClass).toContain('ax-prompt-variables');
+  await page.keyboard.press('Tab');
+  await expect.poll(activeDialogClass).toContain('ax-prompt-variables');
+
+  await page.keyboard.press('Escape');
+  await expect(varDialog).toBeHidden();
+  await expect(command).toBeVisible();
+
+  // 2. CommandPalette stacked over CommandCenter: Escape closes only CommandPalette first.
+  await page.keyboard.press('Control+Shift+K');
+  const palette = page.locator('#anexo-overlay-host .ax-palette');
+  await expect(palette).toBeVisible();
+  await expect.poll(activeDialogClass).toContain('ax-palette');
+  await page.keyboard.press('Tab');
+  await expect.poll(activeDialogClass).toContain('ax-palette');
+
+  await page.keyboard.press('Escape');
+  await expect(palette).toBeHidden();
+  await expect(command).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(command).toBeHidden();
+
+  // 3. CommandCenter stacked over OptimizerDialog: Tab wraps in top dialog; Escape peels one layer at a time.
+  const composer = page.locator('#prompt-textarea');
+  await composer.click();
+  await page.keyboard.type('draft prompt for stacked dialog check');
+  const optimizeChip = page.locator('#anexo-overlay-host .ax-optimize-chip');
+  await expect(optimizeChip).toBeVisible({ timeout: 20_000 });
+  await optimizeChip.click();
+
+  const optimizer = page.locator('#anexo-overlay-host .ax-optimizer');
+  await expect(optimizer).toBeVisible();
+  await expect.poll(activeDialogClass).toContain('ax-optimizer');
+
+  await page.keyboard.press('Control+Shift+K');
+  await expect(palette).toBeVisible();
+  await palette.locator('input').fill('control center');
+  await expect(palette.getByRole('option').first()).toContainText('Control Center');
+  await page.keyboard.press('Enter');
+
+  await expect(command).toBeVisible();
+  await expect(optimizer).toBeVisible();
+  await expect.poll(activeDialogClass).toContain('ax-command');
+  await page.keyboard.press('Shift+Tab');
+  await expect.poll(activeDialogClass).toContain('ax-command');
+
+  await page.keyboard.press('Escape');
+  await expect(command).toBeHidden();
+  await expect(optimizer).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(optimizer).toBeHidden();
+
+  // 4. CommandPalette stacked over SessionBoard with SessionAiDrawer open.
+  await openSidebar(page);
+  await page
+    .locator('#anexo-sidebar-host')
+    .getByRole('button', { name: 'Open session board' })
+    .click();
+  const board = page.locator('#anexo-overlay-host .ax-board');
+  await expect(board).toBeVisible();
+  await board.locator('.ax-board-ai-toggle').click();
+  const drawer = board.locator('.ax-board-ai');
+  await expect(drawer).toBeVisible();
+
+  await page.keyboard.press('Shift+Tab');
+  await expect.poll(activeDialogClass).toContain('ax-board');
+
+  await page.keyboard.press('Control+Shift+K');
+  await expect(palette).toBeVisible();
+  await expect.poll(activeDialogClass).toContain('ax-palette');
+
+  await page.keyboard.press('Escape');
+  await expect(palette).toBeHidden();
+  await expect(board).toBeVisible();
+  await expect(drawer).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(board).toBeHidden();
+
+  await page.close();
+});
+
+test('OptionsPage exports JSON, imports with ImportPreviewDialog focus trap, restores backups, resets workspace, and checks optional host permissions', async ({
+  extensionContext,
+  extensionId,
+  dispatchDbCommand,
+}) => {
+  // Seed a local folder so export, reset, merge, and backup restore have observable state.
+  const now = Date.now();
+  await dispatchDbCommand({
+    kind: 'folder/create',
+    folder: {
+      id: 'folder-options-e2e',
+      name: 'Options Backup Folder',
+      color: '#8b9d77',
+      parentId: null,
+      order: 0,
+      createdAt: now,
+      updatedAt: now,
+    },
+  });
+
+  const options = await extensionContext.newPage();
+  await options.goto(`chrome-extension://${extensionId}/options.html`, { waitUntil: 'load' });
+  await expect(options.getByRole('heading', { name: 'Anexo settings' })).toBeVisible();
+
+  const dataSection = options.locator('#ax-options-data');
+  await expect(dataSection).toBeVisible();
+
+  // 1. JSON export from OptionsPage.
+  const [download] = await Promise.all([
+    options.waitForEvent('download'),
+    dataSection.getByRole('button', { name: 'Export data' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/\.json$/);
+  const exportPath = await download.path();
+  expect(exportPath).toBeTruthy();
+  const exported = JSON.parse(await readFile(exportPath!, 'utf8')) as {
+    app?: string;
+    db?: { folders?: Record<string, { name?: string }> };
+  };
+  expect(exported.app).toBe('anexo');
+  expect(
+    Object.values(exported.db?.folders ?? {}).some((f) => f.name === 'Options Backup Folder'),
+  ).toBe(true);
+
+  // 2. Two-step workspace reset (Cancel then Confirm) creates a pre-reset backup.
+  await dataSection.getByRole('button', { name: 'Clear workspace data' }).click();
+  await expect(dataSection.getByRole('button', { name: 'Confirm', exact: true })).toBeVisible();
+  await dataSection.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dataSection.getByRole('button', { name: 'Clear workspace data' })).toBeVisible();
+
+  await dataSection.getByRole('button', { name: 'Clear workspace data' }).click();
+  await dataSection.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(dataSection.getByRole('button', { name: 'Clear workspace data' })).toBeVisible();
+
+  // Verify folder was cleared from DB.
+  const readFolderNames = () =>
+    options.evaluate(async () => {
+      const chromeApi = (
+        globalThis as unknown as {
+          chrome: {
+            storage: {
+              local: {
+                get: (
+                  key: string,
+                ) => Promise<Record<string, { folders?: Record<string, { name?: string }> }>>;
+              };
+            };
+          };
+        }
+      ).chrome;
+      const stored = await chromeApi.storage.local.get('anexo:db');
+      const db = stored['anexo:db'];
+      return Object.values(db?.folders ?? {}).map((f) => f.name ?? '');
+    });
+  await expect.poll(readFolderNames).not.toContain('Options Backup Folder');
+
+  // 3. ImportPreviewDialog Tab focus trap + Escape dismissal, then re-open and merge.
+  const fileInput = dataSection.locator('input[type="file"][accept="application/json"]');
+  await fileInput.setInputFiles(exportPath!);
+  const importDialog = options.getByRole('dialog', { name: 'Import Anexo backup' });
+  await expect(importDialog).toBeVisible();
+  await expect(importDialog).toContainText('+1 new');
+
+  const activeInsideImportDialog = () =>
+    options.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')));
+  await expect.poll(activeInsideImportDialog).toBe(true);
+  await options.keyboard.press('Shift+Tab');
+  await expect.poll(activeInsideImportDialog).toBe(true);
+  await options.keyboard.press('Tab');
+  await expect.poll(activeInsideImportDialog).toBe(true);
+
+  await options.keyboard.press('Escape');
+  await expect(importDialog).toBeHidden();
+
+  await fileInput.setInputFiles(exportPath!);
+  await expect(importDialog).toBeVisible();
+  await importDialog.getByRole('button', { name: 'Merge backup' }).click();
+  await expect(importDialog).toBeHidden();
+  await expect.poll(readFolderNames).toContain('Options Backup Folder');
+
+  // 4. Backup restore via OptionsPage automatic backup list.
+  const restoreButton = dataSection.getByRole('button', { name: 'Restore', exact: true }).first();
+  await expect(restoreButton).toBeVisible({ timeout: 10_000 });
+  await restoreButton.click();
+  await dataSection.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(
+    dataSection.getByRole('button', { name: 'Restore', exact: true }).first(),
+  ).toBeVisible();
+
+  // 5. Optional host permissions section and chrome.permissions state verification.
+  const permissionsSection = options.locator('.ax-options__permissions');
+  await expect(permissionsSection).toBeVisible();
+  const initialPermissions = await options.evaluate(async () => {
+    const chromeApi = (
+      globalThis as unknown as {
+        chrome: {
+          permissions: {
+            getAll: () => Promise<{ origins?: string[]; permissions?: string[] }>;
+          };
+          runtime: {
+            getManifest: () => { host_permissions?: string[] };
+          };
+        };
+      }
+    ).chrome;
+    const all = await chromeApi.permissions.getAll();
+    const required = new Set(chromeApi.runtime.getManifest().host_permissions ?? []);
+    const optionalOrigins = (all.origins ?? []).filter((origin) => !required.has(origin));
+    return { allOrigins: all.origins ?? [], optionalOrigins };
+  });
+
+  if (initialPermissions.optionalOrigins.length > 0) {
+    await permissionsSection.getByRole('button', { name: 'Revoke all' }).click();
+    await expect(
+      permissionsSection.getByText('No optional AI host permissions are currently granted.'),
+    ).toBeVisible();
+    await expect
+      .poll(() =>
+        options.evaluate(async () => {
+          const chromeApi = (
+            globalThis as unknown as {
+              chrome: {
+                permissions: { getAll: () => Promise<{ origins?: string[] }> };
+                runtime: { getManifest: () => { host_permissions?: string[] } };
+              };
+            }
+          ).chrome;
+          const all = await chromeApi.permissions.getAll();
+          const required = new Set(chromeApi.runtime.getManifest().host_permissions ?? []);
+          return (all.origins ?? []).filter((origin) => !required.has(origin));
+        }),
+      )
+      .toEqual([]);
+  } else {
+    await expect(
+      permissionsSection.getByText('No optional AI host permissions are currently granted.'),
+    ).toBeVisible();
+    await expect(permissionsSection.getByRole('button', { name: 'Revoke all' })).toHaveCount(0);
+  }
+
+  await options.close();
 });
