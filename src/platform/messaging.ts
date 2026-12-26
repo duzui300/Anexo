@@ -50,6 +50,10 @@ export async function request<T>(message: RuntimeRequest): Promise<T> {
   return response.data;
 }
 
+export function openOptionsPage(): void {
+  void request({ type: 'ui:openOptions' }).catch(() => {});
+}
+
 type Handler = (message: RuntimeRequest, sender: SenderInfo) => Promise<unknown>;
 
 export function registerRequestHandler(handler: Handler): void {

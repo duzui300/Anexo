@@ -41,6 +41,9 @@ vi.mock('@/data/import-export', () => ({
 
 vi.mock('@/platform/messaging', () => ({
   request: (payload: unknown) => mocks.request(payload),
+  openOptionsPage: () => {
+    void Promise.resolve(mocks.request({ type: 'ui:openOptions' })).catch(() => {});
+  },
 }));
 
 vi.mock('@/ai/transport', () => ({

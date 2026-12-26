@@ -3,6 +3,7 @@ import { Bookmark, BookmarkCheck, Trash2 } from 'lucide-react';
 import { buildConversationPath } from '@/chatgpt/origin';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { newId } from '@/domain/id';
+import { previewText } from '@/domain/preview-text';
 import { groupConversationTurns } from '@/domain/tool-steps';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { t } from '@/i18n';
@@ -18,10 +19,6 @@ function dateLabel(value: number): string {
   } catch {
     return '';
   }
-}
-
-function preview(text: string, length = 180): string {
-  return text.replace(/\s+/g, ' ').trim().slice(0, length);
 }
 
 function bookmarkKey(messageId: string | null, index: number): string {
@@ -212,7 +209,7 @@ export function BookmarksPanel() {
             {turns.map((turn) => {
               const key = bookmarkKey(turn.message.id || null, turn.index);
               const roleLabel = turn.role === 'user' ? t('rail.roleUser') : t('rail.roleAssistant');
-              const snippet = preview(turn.message.text, 60);
+              const snippet = previewText(turn.message.text, 60);
               const label = snippet
                 ? `#${turn.index + 1} · ${roleLabel} · ${snippet}`
                 : `#${turn.index + 1} · ${roleLabel}`;
@@ -258,7 +255,7 @@ export function BookmarksPanel() {
               className="ax-outline-row__main ax-outline-row__main--stacked"
               onClick={() => void open(bookmark.id)}
             >
-              <span className="ax-outline-row__text">{preview(bookmark.preview)}</span>
+              <span className="ax-outline-row__text">{previewText(bookmark.preview)}</span>
               <span className="ax-outline-row__meta">
                 {bookmark.conversationTitle || t('rail.untitled')} · {dateLabel(bookmark.createdAt)}
               </span>

@@ -63,6 +63,9 @@ vi.mock('@/data/repository', () => ({
 
 vi.mock('@/platform/messaging', () => ({
   request: (msg: unknown) => mocks.request(msg),
+  openOptionsPage: () => {
+    void Promise.resolve(mocks.request({ type: 'ui:openOptions' })).catch(() => {});
+  },
 }));
 
 vi.mock('@/platform/storage', () => ({

@@ -1,14 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Pencil, Plus, Sparkles } from 'lucide-react';
+import { isAiSettingsError } from '@/ai/errors';
 import { extractEnhanced } from '@/ai/prompts/optimizer';
 import { clipSemanticRequest } from '@/ai/types';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { t } from '@/i18n';
-import { request } from '@/platform/messaging';
-
-function needsAiSettings(code: string | undefined): boolean {
-  return code === 'not_configured' || code === 'host_permission_required';
-}
+import { openOptionsPage } from '@/platform/messaging';
 
 export interface PromptEditorFormProps {
   editingId: string | null;
@@ -78,15 +75,13 @@ export function PromptEditorForm({
     startAi(clipSemanticRequest({ kind: 'optimizer', input: draft, context: [] }));
   };
 
-  const openOptions = () => void request({ type: 'ui:openOptions' }).catch(() => {});
-
   return (
     <>
       {aiError ? (
         <div className="ax-error">
           <span>{aiError.message}</span>
-          {needsAiSettings(aiError.code) ? (
-            <button type="button" className="ax-btn" onClick={openOptions}>
+          {isAiSettingsError(aiError.code) ? (
+            <button type="button" className="ax-btn" onClick={openOptionsPage}>
               {t('optimizer.openSettings')}
             </button>
           ) : null}
@@ -96,7 +91,7 @@ export function PromptEditorForm({
         <div className="ax-note ax-inline">
           <span>{aiNotice}</span>
           {!aiEnabled ? (
-            <button type="button" className="ax-btn" onClick={openOptions}>
+            <button type="button" className="ax-btn" onClick={openOptionsPage}>
               {t('optimizer.openSettings')}
             </button>
           ) : null}

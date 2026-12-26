@@ -1,3 +1,4 @@
+import { asRecord } from '@/domain/record';
 import { createDefaultDb, DEFAULT_FLAGS, DEFAULT_SETTINGS } from './defaults';
 import { DbSchema, isValidConversationId, SCHEMA_VERSION, type AnexoDb } from './schema';
 
@@ -15,10 +16,6 @@ export interface NormalizeDbOptions {
 
 function isPlainRecord(value: unknown): value is RawRecord {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function asRecord(value: unknown): RawRecord {
-  return isPlainRecord(value) ? value : {};
 }
 
 function sanitizeConversationFolders(raw: unknown): unknown {

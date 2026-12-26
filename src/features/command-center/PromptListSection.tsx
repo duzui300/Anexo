@@ -1,11 +1,8 @@
 import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Download, Pencil, Trash2, Upload } from 'lucide-react';
 import type { Prompt } from '@/data/schema';
+import { previewText } from '@/domain/preview-text';
 import { t } from '@/i18n';
-
-function preview(text: string, length = 180): string {
-  return text.replace(/\s+/g, ' ').trim().slice(0, length);
-}
 
 export interface PromptListSectionProps {
   promptsById: Record<string, Prompt>;
@@ -89,7 +86,7 @@ export function PromptListSection({
           <div key={prompt.id} className="ax-prompt-row">
             <div className="ax-prompt-row__main">
               <strong>{prompt.label}</strong>
-              <span>{preview(prompt.content)}</span>
+              <span>{previewText(prompt.content)}</span>
             </div>
             <div className="ax-inline ax-prompt-row__actions">
               <button

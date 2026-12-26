@@ -1,3 +1,4 @@
+import { asRecord } from '@/domain/record';
 import { AiError } from './errors';
 import { AI_RUNTIME_LIMITS } from './types';
 
@@ -62,10 +63,6 @@ export class SseDecoder {
     this.buffer = remainder;
     return events;
   }
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 }
 
 function contentToText(value: unknown): string {
