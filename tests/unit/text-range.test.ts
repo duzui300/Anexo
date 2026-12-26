@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { findTextRange, normalizeSearchText, stripMarkdownToPlainText } from '@/chatgpt/text-range';
+import {
+  captureAnchorContext,
+  findTextRange,
+  normalizeSearchText,
+  stripMarkdownToPlainText,
+} from '@/chatgpt/text-range';
 
 describe('stripMarkdownToPlainText', () => {
   it('strips inline and block Markdown markers without inserting synthetic inline spaces', () => {
@@ -254,5 +259,76 @@ describe('findTextRange', () => {
     expect(range).not.toBeNull();
     expect(range?.toString()).toBe('Always validate webhook signatures before');
     expect((range?.toString().length ?? 0) >= 16).toBe(true);
+  });
+
+  it('disambiguates repeated occurrences by occurrence index and surrounding prefix/suffix context', () => {
+    document.body.innerHTML = `
+      <div id="root">
+        <p id="p1">Alpha retry policy first branch.</p>
+        <p id="p2">Beta retry policy second branch.</p>
+        <p id="p3">Gamma retry policy third branch.</p>
+      </div>
+    `;
+    const root = document.getElementById('root')!;
+    const p1 = document.getElementById('p1')!;
+    const p2 = document.getElementById('p2')!;
+    const p3 = document.getElementById('p3')!;
+
+    // Default matches first occurrence
+    const first = findTextRange(document, root, 'retry policy');
+    expect(first?.startContainer.parentElement).toBe(p1);
+
+    // Explicit occurrence index matches second and third occurrences
+    const second = findTextRange(document, root, 'retry policy', { occurrence: 1 });
+    expect(second?.startContainer.parentElement).toBe(p2);
+    expect(second?.toString()).toBe('retry policy');
+
+    const third = findTextRange(document, root, 'retry policy', { occurrence: 2 });
+    expect(third?.startContainer.parentElement).toBe(p3);
+
+    // Context disambiguates even when occurrence index is stale after edits
+    const byContext = findTextRange(document, root, 'retry policy', {
+      occurrence: 0,
+      prefix: 'gamma',
+      suffix: 'third branch.',
+    });
+    expect(byContext?.startContainer.parentElement).toBe(p3);
+  });
+});
+
+describe('captureAnchorContext', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('captures 0-based occurrence index and surrounding prefix/suffix for a repeated selection', () => {
+    document.body.innerHTML = `
+      <div id="root">
+        <p id="p1">First mention of retry backoff here.</p>
+        <p id="p2">Second mention of retry backoff later.</p>
+      </div>
+    `;
+    const root = document.getElementById('root')!;
+    const textNode = document.getElementById('p2')!.firstChild as Text;
+    const text = textNode.nodeValue!;
+    const start = text.indexOf('retry backoff');
+
+    const selectionRange = document.createRange();
+    selectionRange.setStart(textNode, start);
+    selectionRange.setEnd(textNode, start + 'retry backoff'.length);
+
+    const ctx = captureAnchorContext(document, root, selectionRange, 'retry backoff');
+    expect(ctx).not.toBeNull();
+    expect(ctx?.anchorOccurrence).toBe(1);
+    expect(ctx?.anchorPrefix).toContain('second mention of');
+    expect(ctx?.anchorSuffix).toContain('later.');
+
+    const resolved = findTextRange(document, root, 'retry backoff', {
+      occurrence: ctx?.anchorOccurrence,
+      prefix: ctx?.anchorPrefix,
+      suffix: ctx?.anchorSuffix,
+    });
+    expect(resolved?.startContainer).toBe(textNode);
+    expect(resolved?.toString()).toBe('retry backoff');
   });
 });

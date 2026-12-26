@@ -48,11 +48,14 @@ export function NotesPanel() {
   const turns = useMemo(() => groupConversationTurns(detail.data?.messages ?? []), [detail.data]);
 
   const target: NoteTarget | null = useMemo(() => {
-    if (noteTarget && noteTarget.conversationId === conversationId) {
+    if (noteTarget) {
       return {
         ...noteTarget,
         conversationTitle: noteTarget.conversationTitle?.slice(0, 300) ?? null,
         anchorText: noteTarget.anchorText?.slice(0, 2_000) ?? null,
+        previewText: noteTarget.previewText?.slice(0, 300) ?? null,
+        anchorPrefix: noteTarget.anchorPrefix?.slice(0, 120),
+        anchorSuffix: noteTarget.anchorSuffix?.slice(0, 120),
       };
     }
     if (!conversationId || turns.length === 0) return null;
@@ -63,9 +66,10 @@ export function NotesPanel() {
       messageId: lastTurn.message.id || null,
       messageIndex: lastTurn.index,
       role: lastTurn.role,
-      anchorText: stripMarkdownToPlainText(
+      anchorText: null,
+      previewText: stripMarkdownToPlainText(
         lastTurn.message.text.slice(0, MAX_ANCHOR_RAW_LENGTH),
-      ).slice(0, 2_000),
+      ).slice(0, 300),
     };
   }, [noteTarget, conversationId, turns, detail.data]);
 
@@ -75,7 +79,13 @@ export function NotesPanel() {
     setEditText('');
     setError(null);
     clearJumpFeedback();
-  }, [conversationId, noteTarget?.messageId, noteTarget?.messageIndex, clearJumpFeedback]);
+  }, [
+    conversationId,
+    noteTarget?.conversationId,
+    noteTarget?.messageId,
+    noteTarget?.messageIndex,
+    clearJumpFeedback,
+  ]);
 
   const notes = useMemo(
     () =>
@@ -99,6 +109,11 @@ export function NotesPanel() {
           messageIndex: target.messageIndex,
           role: target.role,
           anchorText: target.anchorText,
+          ...(target.anchorOccurrence !== undefined
+            ? { anchorOccurrence: target.anchorOccurrence }
+            : {}),
+          ...(target.anchorPrefix !== undefined ? { anchorPrefix: target.anchorPrefix } : {}),
+          ...(target.anchorSuffix !== undefined ? { anchorSuffix: target.anchorSuffix } : {}),
           text,
           conversationTitle: target.conversationTitle,
           createdAt: Date.now(),
@@ -147,6 +162,11 @@ export function NotesPanel() {
           total: turns.length || note.messageIndex + 1,
           preview: note.anchorText ?? '',
           role: note.role,
+          ...(note.anchorOccurrence !== undefined
+            ? { anchorOccurrence: note.anchorOccurrence }
+            : {}),
+          ...(note.anchorPrefix !== undefined ? { anchorPrefix: note.anchorPrefix } : {}),
+          ...(note.anchorSuffix !== undefined ? { anchorSuffix: note.anchorSuffix } : {}),
         },
         conversationId,
         source: 'notes',
@@ -214,7 +234,7 @@ export function NotesPanel() {
         <div className="ax-note-editor">
           <div className="ax-note-editor__anchor">
             <span>{t('rail.noteOnMessage', { index: String(target.messageIndex + 1) })}</span>
-            <span>{preview(target.anchorText ?? '', 120)}</span>
+            <span>{preview(target.anchorText ?? target.previewText ?? '', 120)}</span>
           </div>
           <textarea
             className="ax-input ax-note-editor__input"
@@ -253,7 +273,11 @@ export function NotesPanel() {
 
       <div className="ax-outline">
         {notes.map((note) => (
-          <div key={note.id} className="ax-note-row">
+          <div
+            key={note.id}
+            className="ax-note-row"
+            data-orphaned={note.orphaned ? 'true' : undefined}
+          >
             {editingId === note.id ? (
               <>
                 <textarea
@@ -299,6 +323,11 @@ export function NotesPanel() {
                   </span>
                   {note.anchorText ? (
                     <span className="ax-note-row__anchor">{preview(note.anchorText, 90)}</span>
+                  ) : null}
+                  {note.orphaned ? (
+                    <span className="ax-note-row__orphaned" title={t('rail.noteOrphanedHint')}>
+                      {t('rail.noteOrphaned')}
+                    </span>
                   ) : null}
                 </button>
                 <div className="ax-outline-row__actions">

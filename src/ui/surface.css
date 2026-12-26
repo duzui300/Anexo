@@ -1845,6 +1845,107 @@ textarea.ax-input {
   z-index: 1060;
 }
 
+/* Conversation details dialog -------------------------------------------- */
+
+.ax-details-dialog-backdrop {
+  z-index: 1060;
+}
+
+.ax-details-dialog {
+  display: flex;
+  width: min(520px, 92vw);
+  max-height: min(82vh, 640px);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--ax-border);
+  border-radius: 22px 17px 20px 16px;
+  background-color: var(--ax-surface);
+  background-image: var(--ax-paper-texture);
+  box-shadow: var(--ax-shadow-lg);
+  pointer-events: auto;
+}
+
+.ax-details-dialog__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--ax-border);
+}
+
+.ax-details-dialog__heading {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ax-details-dialog__title {
+  margin: 0;
+  color: var(--ax-text);
+  font-family: var(--ax-font-serif);
+  font-size: var(--ax-text-xl);
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.ax-details-dialog__subtitle {
+  color: var(--ax-text-muted);
+  font-size: var(--ax-text-sm);
+}
+
+.ax-details-dialog__body {
+  overflow-y: auto;
+  padding: 16px 22px;
+}
+
+.ax-details-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+
+.ax-details-list__row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  font-size: var(--ax-text-sm);
+}
+
+.ax-details-list__row dt {
+  color: var(--ax-text-muted);
+  font-weight: 500;
+}
+
+.ax-details-list__row dd {
+  margin: 0;
+  color: var(--ax-text);
+  overflow-wrap: anywhere;
+}
+
+.ax-details-list__mono {
+  font-family: var(--ax-font-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 12px;
+}
+
+.ax-details-list__link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ax-details-dialog__footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 22px 16px;
+  border-top: 1px solid var(--ax-border);
+}
+
 .ax-prompt-variables {
   display: flex;
   width: min(620px, 92vw);
@@ -3872,6 +3973,18 @@ textarea.ax-input {
   background: var(--ax-surface-sunken);
   color: var(--ax-text-subtle);
   font-size: 11px;
+  line-height: 1.45;
+}
+
+.ax-note-row__orphaned {
+  align-self: flex-start;
+  border: 1px solid color-mix(in srgb, var(--ax-danger, #a65b45) 40%, transparent);
+  border-radius: 999px;
+  padding: 1px 7px;
+  background: color-mix(in srgb, var(--ax-danger, #a65b45) 12%, transparent);
+  color: var(--ax-danger, #a65b45);
+  font-size: 10px;
+  font-weight: 600;
   line-height: 1.45;
 }
 

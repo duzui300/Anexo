@@ -280,7 +280,7 @@ describe('NotesPanel', () => {
     expect(assignMock).not.toHaveBeenCalled();
   });
 
-  it('strips Markdown from default anchorText and renders a clean anchor preview', async () => {
+  it('strips Markdown for default turn preview while saving anchorText as null', async () => {
     mocks.messages = [
       { id: 'm1', role: 'user', text: 'Explain the API', createTime: null },
       {
@@ -306,14 +306,14 @@ describe('NotesPanel', () => {
       expect(mocks.dispatchAndCommit).toHaveBeenCalledWith({
         kind: 'note/add',
         note: expect.objectContaining({
-          anchorText: 'Overview\nCall applyNoteHighlights(doc) from the guide.',
+          anchorText: null,
           text: 'Key API detail',
         }),
       });
     });
   });
 
-  it('bounds very large malformed messages quickly when computing default anchorText', async () => {
+  it('bounds very large malformed messages quickly when computing default turn preview', async () => {
     const hugeMalformed = `## **Heading**\n${'word '.repeat(500)}${'!['.repeat(25_000)}`;
     mocks.messages = [
       { id: 'm1', role: 'user', text: 'Summarize', createTime: null },
@@ -335,16 +335,85 @@ describe('NotesPanel', () => {
       expect(mocks.dispatchAndCommit).toHaveBeenCalledWith({
         kind: 'note/add',
         note: expect.objectContaining({
+          anchorText: null,
           text: 'Bounded anchor note',
         }),
       });
     });
+  });
 
-    const call = mocks.dispatchAndCommit.mock.calls[0]?.[0] as {
-      note: { anchorText: string | null };
-    };
-    expect(call.note.anchorText).toMatch(/^Heading\nword /);
-    expect(call.note.anchorText?.length).toBe(2_000);
+  it('renders an orphaned badge when note.orphaned is true and passes occurrence metadata on jump', async () => {
+    seedDbStore((db) => {
+      db.notes.nOrphan = makeNote({
+        id: 'nOrphan',
+        conversationId: 'conv-1',
+        messageId: 'm2',
+        messageIndex: 1,
+        role: 'assistant',
+        text: 'Stale anchored note',
+        anchorText: 'removed snippet',
+        anchorOccurrence: 2,
+        anchorPrefix: 'before',
+        anchorSuffix: 'after',
+        orphaned: true,
+      });
+    });
+
+    render(<NotesPanel />);
+
+    expect(screen.getByText('Anchor not found')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Stale anchored note'));
+    await waitFor(() => {
+      expect(mocks.jumpToMessage).toHaveBeenCalledWith({
+        messageId: 'm2',
+        index: 1,
+        total: 2,
+        preview: 'removed snippet',
+        role: 'assistant',
+        anchorOccurrence: 2,
+        anchorPrefix: 'before',
+        anchorSuffix: 'after',
+      });
+    });
+  });
+
+  it('keeps an explicit noteTarget editable even when its conversationId differs from the active chat', async () => {
+    mocks.currentConversationId = 'conv-1';
+    resetUiStore({
+      noteTarget: {
+        conversationId: 'conv-other',
+        conversationTitle: 'Other Chat',
+        messageId: null,
+        messageIndex: 0,
+        role: 'unknown',
+        anchorText: null,
+        previewText: 'Other Chat',
+      },
+    });
+
+    render(<NotesPanel />);
+
+    expect(screen.getByText('Other Chat')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'New note…' }), {
+      target: { value: 'Follow-up note for other chat' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
+
+    await waitFor(() => {
+      expect(mocks.dispatchAndCommit).toHaveBeenCalledWith({
+        kind: 'note/add',
+        note: expect.objectContaining({
+          conversationId: 'conv-other',
+          conversationTitle: 'Other Chat',
+          messageId: null,
+          messageIndex: 0,
+          role: 'unknown',
+          anchorText: null,
+          text: 'Follow-up note for other chat',
+        }),
+      });
+    });
   });
 
   it('shows localized error banner when a same-chat note jump fails and clears it on success', async () => {

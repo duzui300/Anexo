@@ -11,7 +11,8 @@ import { formatConversationError } from '@/features/conversations/format-convers
 import { useConversationDelete, useConversationPatch } from '@/features/conversations/hooks';
 import { useBulkConversationActions } from '@/features/conversations/use-bulk-conversation-actions';
 import { t, type MessageKey } from '@/i18n';
-import { dispatchAndCommit } from '@/stores/actions';
+import { dispatchAndCommit, updateSettings } from '@/stores/actions';
+import { useUiStore } from '@/stores/ui-store';
 import type { ConversationSummary, ProjectSummary } from '@/types/chatgpt';
 import { InlineRenameInput } from '@/ui/primitives/InlineRenameInput';
 import { useInfiniteScrollSentinel } from '@/ui/use-infinite-scroll-sentinel';
@@ -60,6 +61,7 @@ interface ConversationSectionProps {
   selectionResetKey?: string;
   bulkEnabled: boolean;
   exportEnabled: boolean;
+  notesEnabled?: boolean;
 }
 
 export function ConversationSection({
@@ -86,9 +88,12 @@ export function ConversationSection({
   selectionResetKey,
   bulkEnabled,
   exportEnabled,
+  notesEnabled = false,
 }: ConversationSectionProps) {
   const patch = useConversationPatch();
   const deleteChat = useConversationDelete();
+  const openNoteTarget = useUiStore((state) => state.openNoteTarget);
+  const openConversationDetails = useUiStore((state) => state.openConversationDetails);
   const [menu, setMenu] = useState<{ conversationId: string; anchor: HTMLButtonElement } | null>(
     null,
   );
@@ -169,6 +174,29 @@ export function ConversationSection({
 
   const move = async (id: string, folderId: string | null) => {
     await dispatchAndCommit({ kind: 'conversation/move', conversationId: id, folderId });
+  };
+
+  const openInNewTab = (conversationId: string) => {
+    let path: string;
+    try {
+      path = buildConversationPath(conversationId);
+    } catch {
+      return;
+    }
+    window.open(path, '_blank', 'noopener,noreferrer');
+  };
+
+  const addConversationNote = (conversation: ConversationSummary) => {
+    openNoteTarget({
+      conversationId: conversation.id,
+      conversationTitle: conversation.title,
+      messageId: null,
+      messageIndex: 0,
+      role: 'unknown',
+      anchorText: null,
+      previewText: conversation.title,
+    });
+    void updateSettings({ ui: { railTab: 'notes', railOpen: true } }).catch(() => {});
   };
 
   const emptyText = searchQuery
@@ -375,8 +403,12 @@ export function ConversationSection({
                     anchor={menu.anchor}
                     exportEnabled={exportEnabled}
                     exporting={exportingId === conversation.id}
+                    notesEnabled={notesEnabled}
                     onClose={() => setMenu(null)}
                     onMove={(folderId) => move(conversation.id, folderId)}
+                    onOpenInNewTab={() => openInNewTab(conversation.id)}
+                    onAddNote={() => addConversationNote(conversation)}
+                    onOpenDetails={() => openConversationDetails(conversation)}
                     onToggleStar={() =>
                       patch.mutate({
                         id: conversation.id,

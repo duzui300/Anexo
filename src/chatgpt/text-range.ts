@@ -387,13 +387,204 @@ function buildCandidateNeedles(anchorText: string): string[] {
   return candidates;
 }
 
+const ANCHOR_CONTEXT_LENGTH = 48;
+
+export interface TextRangeMatchOptions {
+  occurrence?: number;
+  prefix?: string;
+  suffix?: string;
+}
+
+export interface AnchorContext {
+  anchorOccurrence: number;
+  anchorPrefix: string;
+  anchorSuffix: string;
+}
+
+function findAllMatches(haystackText: string, needle: string): number[] {
+  if (!needle) return [];
+  const starts: number[] = [];
+  let pos = 0;
+  while (pos <= haystackText.length - needle.length) {
+    const idx = haystackText.indexOf(needle, pos);
+    if (idx < 0) break;
+    starts.push(idx);
+    pos = idx + 1;
+  }
+  return starts;
+}
+
+function buildRangeFromHaystack(
+  doc: Document,
+  haystack: DomHaystack,
+  start: number,
+  length: number,
+): Range | null {
+  const first = haystack.map[start];
+  const last = haystack.map[start + length - 1];
+  if (!first || !last) return null;
+
+  const range = doc.createRange();
+  range.setStart(first.node, first.offset);
+  range.setEnd(last.node, Math.min(last.offset + 1, (last.node.nodeValue ?? '').length));
+  return range;
+}
+
+function scoreContextMatch(
+  haystackText: string,
+  start: number,
+  needleLength: number,
+  prefix: string,
+  suffix: string,
+): number {
+  let score = 0;
+
+  if (prefix) {
+    const before = normalizeSearchText(haystackText.slice(Math.max(0, start - 96), start));
+    if (before.endsWith(prefix)) {
+      score += prefix.length * 2;
+    } else {
+      let matched = 0;
+      const maxLen = Math.min(before.length, prefix.length);
+      while (
+        matched < maxLen &&
+        before[before.length - 1 - matched] === prefix[prefix.length - 1 - matched]
+      ) {
+        matched += 1;
+      }
+      if (matched >= 3) score += matched;
+    }
+  }
+
+  if (suffix) {
+    const after = normalizeSearchText(
+      haystackText.slice(start + needleLength, start + needleLength + 96),
+    );
+    if (after.startsWith(suffix)) {
+      score += suffix.length * 2;
+    } else {
+      let matched = 0;
+      const maxLen = Math.min(after.length, suffix.length);
+      while (matched < maxLen && after[matched] === suffix[matched]) {
+        matched += 1;
+      }
+      if (matched >= 3) score += matched;
+    }
+  }
+
+  return score;
+}
+
+function pickMatchStart(
+  haystackText: string,
+  starts: number[],
+  needleLength: number,
+  options?: TextRangeMatchOptions,
+): number {
+  if (starts.length === 1 || !options) return starts[0]!;
+
+  const prefix = options.prefix ? normalizeSearchText(options.prefix) : '';
+  const suffix = options.suffix ? normalizeSearchText(options.suffix) : '';
+  const occurrence = options.occurrence;
+
+  if (prefix || suffix) {
+    let bestIndex = 0;
+    let bestScore = -1;
+    let bestDistance = Number.POSITIVE_INFINITY;
+
+    for (let i = 0; i < starts.length; i += 1) {
+      const score = scoreContextMatch(haystackText, starts[i]!, needleLength, prefix, suffix);
+      const distance = occurrence !== undefined ? Math.abs(i - occurrence) : i;
+      if (score > bestScore || (score === bestScore && distance < bestDistance)) {
+        bestScore = score;
+        bestIndex = i;
+        bestDistance = distance;
+      }
+    }
+
+    if (bestScore > 0) {
+      return starts[bestIndex]!;
+    }
+  }
+
+  if (occurrence !== undefined && occurrence >= 0 && occurrence < starts.length) {
+    return starts[occurrence]!;
+  }
+
+  return starts[0]!;
+}
+
+/**
+ * Compute occurrence index and short surrounding prefix/suffix context for a
+ * user selection `range` inside `searchRoot`.
+ */
+export function captureAnchorContext(
+  doc: Document,
+  searchRoot: Node,
+  range: Range,
+  anchorText: string,
+): AnchorContext | null {
+  const needle =
+    normalizeSearchText(anchorText) || normalizeSearchText(stripMarkdownToPlainText(anchorText));
+  if (!needle) return null;
+
+  const haystack = buildDomHaystack(doc, searchRoot);
+  if (!haystack.text) return null;
+
+  const starts = findAllMatches(haystack.text, needle);
+  if (starts.length === 0) return null;
+
+  let matchedIndex = -1;
+  let fallbackIndex = 0;
+
+  for (let i = 0; i < starts.length; i += 1) {
+    const candidateRange = buildRangeFromHaystack(doc, haystack, starts[i]!, needle.length);
+    if (!candidateRange) continue;
+    try {
+      const startCmp = range.compareBoundaryPoints(Range.START_TO_START, candidateRange);
+      const endCmp = range.compareBoundaryPoints(Range.END_TO_END, candidateRange);
+      if (startCmp <= 0 && endCmp >= 0) {
+        matchedIndex = i;
+        break;
+      }
+      if (startCmp >= 0) {
+        fallbackIndex = i;
+      }
+    } catch {
+      // Ignore cross-root comparison errors and continue.
+    }
+  }
+
+  const chosenIndex = matchedIndex >= 0 ? matchedIndex : fallbackIndex;
+  const start = starts[chosenIndex]!;
+  const anchorPrefix = haystack.text
+    .slice(Math.max(0, start - ANCHOR_CONTEXT_LENGTH), start)
+    .trim()
+    .slice(-ANCHOR_CONTEXT_LENGTH);
+  const anchorSuffix = haystack.text
+    .slice(start + needle.length, start + needle.length + ANCHOR_CONTEXT_LENGTH)
+    .trim()
+    .slice(0, ANCHOR_CONTEXT_LENGTH);
+
+  return {
+    anchorOccurrence: chosenIndex,
+    anchorPrefix,
+    anchorSuffix,
+  };
+}
+
 /**
  * Locate `anchorText` inside `searchRoot` using a block-aware `TreeWalker`
  * without mutating any DOM text nodes. Adjacent inline text nodes are
  * concatenated with no synthetic spaces; a single normalized space is inserted
  * only across block-level element boundaries or `<br>` elements.
  */
-export function findTextRange(doc: Document, searchRoot: Node, anchorText: string): Range | null {
+export function findTextRange(
+  doc: Document,
+  searchRoot: Node,
+  anchorText: string,
+  options?: TextRangeMatchOptions,
+): Range | null {
   const candidates = buildCandidateNeedles(anchorText);
   if (candidates.length === 0) return null;
 
@@ -401,17 +592,12 @@ export function findTextRange(doc: Document, searchRoot: Node, anchorText: strin
   if (!haystack.text) return null;
 
   for (const needle of candidates) {
-    const start = haystack.text.indexOf(needle);
-    if (start < 0) continue;
+    const starts = findAllMatches(haystack.text, needle);
+    if (starts.length === 0) continue;
 
-    const first = haystack.map[start];
-    const last = haystack.map[start + needle.length - 1];
-    if (!first || !last) continue;
-
-    const range = doc.createRange();
-    range.setStart(first.node, first.offset);
-    range.setEnd(last.node, Math.min(last.offset + 1, (last.node.nodeValue ?? '').length));
-    return range;
+    const start = pickMatchStart(haystack.text, starts, needle.length, options);
+    const range = buildRangeFromHaystack(doc, haystack, start, needle.length);
+    if (range) return range;
   }
 
   return null;

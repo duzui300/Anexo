@@ -499,6 +499,86 @@ describe('applyNoteHighlights', () => {
     expect(ranges[0]?.toString()).toContain('Summary Heading');
     expect(ranges[1]?.toString()).toBe('Check the docs and call init() safely.');
   });
+
+  it('highlights the exact repeated occurrence and reports matched/unmatched status without flagging virtualized turns', () => {
+    document.body.innerHTML = `
+      <article data-testid="conversation-turn-1">
+        <div data-message-author-role="assistant" data-message-id="m-rep">
+          <p id="p-first">Alpha retry policy one.</p>
+          <p id="p-second">Beta retry policy two.</p>
+        </div>
+      </article>
+    `;
+
+    const statuses: Array<{ matchedIds: string[]; unmatchedIds: string[] }> = [];
+    const count = applyNoteHighlights(
+      document,
+      [
+        makeNote({
+          id: 'n-second',
+          messageId: 'm-rep',
+          anchorText: 'retry policy',
+          anchorOccurrence: 1,
+          anchorPrefix: 'beta',
+          anchorSuffix: 'two.',
+        }),
+        makeNote({
+          id: 'n-missing',
+          messageId: 'm-rep',
+          anchorText: 'deleted phrase that no longer exists',
+        }),
+        makeNote({
+          id: 'n-virtualized',
+          messageId: 'm-offscreen',
+          anchorText: 'offscreen phrase',
+        }),
+        makeNote({
+          id: 'n-turn-level',
+          messageId: 'm-rep',
+          anchorText: null,
+        }),
+      ],
+      (status) => statuses.push(status),
+    );
+
+    expect(count).toBe(1);
+    const ranges = registry.get(NOTE_HIGHLIGHT_NAME)?.ranges ?? [];
+    expect(ranges).toHaveLength(1);
+    expect(ranges[0]?.startContainer.parentElement?.id).toBe('p-second');
+    expect(statuses).toEqual([
+      {
+        matchedIds: ['n-second'],
+        unmatchedIds: ['n-missing'],
+      },
+    ]);
+
+    // Recovery when the previously missing text reappears in the rendered turn
+    const extra = document.createElement('p');
+    extra.textContent = 'Here is the deleted phrase that no longer exists again.';
+    document.querySelector('[data-message-id="m-rep"]')!.appendChild(extra);
+
+    const recoveryStatuses: Array<{ matchedIds: string[]; unmatchedIds: string[] }> = [];
+    const recoveredCount = applyNoteHighlights(
+      document,
+      [
+        makeNote({
+          id: 'n-missing',
+          messageId: 'm-rep',
+          anchorText: 'deleted phrase that no longer exists',
+          orphaned: true,
+        }),
+      ],
+      (status) => recoveryStatuses.push(status),
+    );
+
+    expect(recoveredCount).toBe(1);
+    expect(recoveryStatuses).toEqual([
+      {
+        matchedIds: ['n-missing'],
+        unmatchedIds: [],
+      },
+    ]);
+  });
 });
 
 describe('TurnDecorations component', () => {
@@ -569,5 +649,36 @@ describe('TurnDecorations component', () => {
     expect(registry.has(NOTE_HIGHLIGHT_NAME)).toBe(false);
     expect(document.querySelectorAll(NOTE_HIGHLIGHT_STYLE_SELECTOR)).toHaveLength(0);
     unmount();
+  });
+});
+
+describe('applyCommand note/update orphan-only updatedAt preservation', () => {
+  it('does not bump updatedAt when only orphaned changes, but bumps it on text edits', async () => {
+    const { applyCommand } = await import('@/data/commands');
+    const db = createDefaultDb(1_000);
+    db.notes['n1'] = makeNote({
+      id: 'n1',
+      conversationId: 'conv-1',
+      text: 'Original',
+      createdAt: 1_000,
+      updatedAt: 5_000,
+      orphaned: false,
+    });
+
+    const orphanedDb = applyCommand(db, {
+      kind: 'note/update',
+      id: 'n1',
+      patch: { orphaned: true },
+    });
+    expect(orphanedDb.notes['n1']?.orphaned).toBe(true);
+    expect(orphanedDb.notes['n1']?.updatedAt).toBe(5_000);
+
+    const editedDb = applyCommand(orphanedDb, {
+      kind: 'note/update',
+      id: 'n1',
+      patch: { text: 'Edited note' },
+    });
+    expect(editedDb.notes['n1']?.text).toBe('Edited note');
+    expect(editedDb.notes['n1']?.updatedAt).toBeGreaterThan(5_000);
   });
 });

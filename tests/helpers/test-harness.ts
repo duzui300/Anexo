@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import { createDefaultDb } from '@/data/defaults';
 import type { AnexoDb, Bookmark, Folder, Note, Prompt } from '@/data/schema';
+import type { ConversationSummary } from '@/types/chatgpt';
 import { useDbStore } from '@/stores/db-store';
 import {
   useUiStore,
@@ -78,6 +79,7 @@ export interface UiStoreOverrides {
   paletteOpen?: boolean;
   organizerRequest?: { folderId: string; nonce: number } | null;
   noteTarget?: NoteTarget | null;
+  detailsConversation?: ConversationSummary | null;
   promptDraft?: { label: string; content: string } | null;
   pendingPrompt?: Prompt | null;
   jumpFeedback?: JumpFeedback | null;
@@ -94,6 +96,7 @@ export function resetUiStore(overrides?: UiStoreOverrides): void {
     paletteOpen: false,
     organizerRequest: null,
     noteTarget: null,
+    detailsConversation: null,
     promptDraft: null,
     pendingPrompt: null,
     jumpFeedback: null,

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { FolderPlus, Lock, Search, Star, X } from 'lucide-react';
 import { newId } from '@/domain/id';
+import { isNotesInteractive } from '@/domain/feature-capabilities';
 import { FOLDER_COLORS, folderColor } from '@/domain/folder-colors';
 import { folderDescendantIds, nextFolderOrder } from '@/domain/folder-tree';
 import { t, type MessageKey } from '@/i18n';
@@ -353,6 +354,7 @@ export function SidebarBody({ open }: { open: boolean }) {
           selectionResetKey={selectionResetKey}
           bulkEnabled={settings.features.bulk}
           exportEnabled={settings.features.export}
+          notesEnabled={isNotesInteractive(settings.features)}
         />
       </div>
     </>

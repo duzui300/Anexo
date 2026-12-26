@@ -6,7 +6,12 @@ import {
   getThreadDomSignal,
   hasMessageIdAttributes,
 } from '@/chatgpt/selectors';
-import { findTextRange, normalizeSearchText, stripMarkdownToPlainText } from '@/chatgpt/text-range';
+import {
+  findTextRange,
+  normalizeSearchText,
+  stripMarkdownToPlainText,
+  type TextRangeMatchOptions,
+} from '@/chatgpt/text-range';
 
 export interface JumpTarget {
   messageId?: string | null;
@@ -14,6 +19,9 @@ export interface JumpTarget {
   total: number;
   preview?: string | null;
   role?: string | null;
+  anchorOccurrence?: number;
+  anchorPrefix?: string;
+  anchorSuffix?: string;
 }
 
 export type JumpOutcome = 'found' | 'not_found' | 'superseded';
@@ -83,6 +91,18 @@ interface TextCandidate {
 interface JumpHit {
   element: HTMLElement;
   text?: string;
+  matchOptions?: TextRangeMatchOptions;
+}
+
+function matchOptionsFor(target: JumpTarget): TextRangeMatchOptions | undefined {
+  if (target.anchorOccurrence === undefined && !target.anchorPrefix && !target.anchorSuffix) {
+    return undefined;
+  }
+  return {
+    occurrence: target.anchorOccurrence,
+    prefix: target.anchorPrefix,
+    suffix: target.anchorSuffix,
+  };
 }
 
 function textCandidates(): TextCandidate[] {
@@ -135,6 +155,8 @@ function findByText(target: JumpTarget, uniqueOnly = false): JumpHit | null {
   }
 
   const plain = plainNeedle(preview);
+  const matchOptions = matchOptionsFor(target);
+  const anchorText = matchOptions && preview.trim() ? preview.trim() : undefined;
   for (const needle of needles) {
     const exact = candidates.filter((candidate) => candidate.text === needle.value);
     const matches =
@@ -149,7 +171,8 @@ function findByText(target: JumpTarget, uniqueOnly = false): JumpHit | null {
       if (matches.length === 1) {
         return {
           element: matches[0]!.element,
-          text: needle.exact ? undefined : (plain ?? undefined),
+          text: anchorText ?? (needle.exact ? undefined : (plain ?? undefined)),
+          matchOptions,
         };
       }
       continue;
@@ -158,7 +181,9 @@ function findByText(target: JumpTarget, uniqueOnly = false): JumpHit | null {
     if (picked) {
       return {
         element: picked.element,
-        text: matches.length === 1 && !needle.exact ? (plain ?? undefined) : undefined,
+        text:
+          anchorText ?? (matches.length === 1 && !needle.exact ? (plain ?? undefined) : undefined),
+        matchOptions,
       };
     }
   }
@@ -169,7 +194,14 @@ function findByText(target: JumpTarget, uniqueOnly = false): JumpHit | null {
 function findTarget(target: JumpTarget): JumpHit | null {
   if (target.messageId) {
     const byId = findMessageElementById(target.messageId);
-    if (byId) return { element: byId };
+    if (byId) {
+      const previewText = target.preview?.trim();
+      return {
+        element: byId,
+        text: previewText || undefined,
+        matchOptions: matchOptionsFor(target),
+      };
+    }
     // ChatGPT renders some consecutive assistant messages as one node and keeps
     // only one id on it. A unique text match still lands on the right response.
     if (hasMessageIdAttributes()) return findByText(target, true);
@@ -219,8 +251,8 @@ function flashElement(element: HTMLElement): void {
 }
 
 function flash(hit: JumpHit): void {
-  const { element, text } = hit;
-  const range = text ? findTextRange(document, element, text) : null;
+  const { element, text, matchOptions } = hit;
+  const range = text ? findTextRange(document, element, text, matchOptions) : null;
   const rangeRect = range?.getBoundingClientRect();
   if (range && rangeRect && rangeRect.height > 0) {
     const scroller = findThreadScrollContainer();

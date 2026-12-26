@@ -7,6 +7,7 @@ import {
   getMessageRole,
   getTurnIndex,
 } from '@/chatgpt/selectors';
+import { captureAnchorContext } from '@/chatgpt/text-range';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { MessageRole } from '@/data/schema';
 import { isNotesInteractive } from '@/domain/feature-capabilities';
@@ -25,6 +26,9 @@ interface SelectionSnapshot {
   messageId: string | null;
   messageIndex: number;
   role: MessageRole;
+  anchorOccurrence?: number;
+  anchorPrefix?: string;
+  anchorSuffix?: string;
 }
 
 function elementFor(node: Node): Element | null {
@@ -79,6 +83,7 @@ export function SelectionActions() {
       state.paletteOpen ||
       state.optimizerOpen ||
       state.promptPaletteOpen ||
+      Boolean(state.detailsConversation) ||
       Boolean(state.pendingPrompt),
   );
   const [snapshot, setSnapshot] = useState<SelectionSnapshot | null>(null);
@@ -134,6 +139,8 @@ export function SelectionActions() {
         : (getTurnIndex(element) ?? resolveDomTurnIndex(element, host, messageId) ?? 0);
       const maxLeft = Math.max(90, window.innerWidth - 90);
 
+      const anchorContext = captureAnchorContext(document, host, range, text);
+
       setSnapshot({
         text,
         top: Math.max(8, rect.top - 46),
@@ -141,6 +148,7 @@ export function SelectionActions() {
         messageId,
         messageIndex,
         role: roleFrom(getMessageRole(host)),
+        ...(anchorContext ?? {}),
       });
     };
 
@@ -238,6 +246,11 @@ export function SelectionActions() {
       messageIndex: snapshot.messageIndex,
       role: snapshot.role,
       anchorText: snapshot.text.slice(0, 2_000),
+      ...(snapshot.anchorOccurrence !== undefined
+        ? { anchorOccurrence: snapshot.anchorOccurrence }
+        : {}),
+      ...(snapshot.anchorPrefix !== undefined ? { anchorPrefix: snapshot.anchorPrefix } : {}),
+      ...(snapshot.anchorSuffix !== undefined ? { anchorSuffix: snapshot.anchorSuffix } : {}),
     });
     void updateSettings({ ui: { railTab: 'notes', railOpen: true } }).catch(() => {});
     clearSelection();

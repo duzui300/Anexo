@@ -634,5 +634,44 @@ describe('jumpToMessage', () => {
       expect(result).toBe('not_found');
       expect(elapsedMs).toBeLessThan(250);
     });
+
+    it('scrolls to and flashes the exact repeated occurrence inside a message resolved by messageId', async () => {
+      appendTranscriptTurn(document.body, {
+        turnKey: 'repeat-turn',
+        selectionMessageId: 'msg-repeat',
+        html: '<p id="occ-1">First note about rate limits in alpha.</p><p id="occ-2">Second note about rate limits in beta.</p>',
+      });
+      const secondParagraph = document.getElementById('occ-2')!;
+      Range.prototype.getBoundingClientRect = vi.fn(
+        () =>
+          ({
+            top: 320,
+            left: 0,
+            right: 320,
+            bottom: 344,
+            width: 320,
+            height: 24,
+            x: 0,
+            y: 320,
+            toJSON: () => ({}),
+          }) as DOMRect,
+      );
+
+      const result = await jumpToMessage({
+        messageId: 'msg-repeat',
+        index: 0,
+        total: 1,
+        role: 'assistant',
+        preview: 'rate limits',
+        anchorOccurrence: 1,
+        anchorPrefix: 'second note about',
+        anchorSuffix: 'in beta.',
+      });
+
+      expect(result).toBe('found');
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(secondParagraph);
+      expect(secondParagraph.style.outline).toBe('2px solid #8b9d77');
+    });
   });
 });
