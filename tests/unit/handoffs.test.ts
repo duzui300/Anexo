@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultDb } from '@/data/defaults';
-import { PENDING_FOLDER_SESSION_PREFIX, PENDING_JUMP_SESSION_PREFIX } from '@/data/keys';
+import {
+  PENDING_FOLDER_SESSION_PREFIX,
+  PENDING_JUMP_SESSION_PREFIX,
+  SESSION_SECRET_KEY,
+} from '@/data/keys';
 import type { RuntimeRequest, RuntimeResult, SenderInfo } from '@/types/messages';
 
 type OnMessageListener = (
@@ -113,6 +117,7 @@ vi.mock('@/ai/background', () => ({
 
 import background from '@/entrypoints/background';
 import {
+  clearAllTabHandoffs,
   PENDING_FOLDER_MAX_AGE_MS,
   PENDING_JUMP_MAX_AGE_MS,
   takeTabPendingFolder,
@@ -398,5 +403,47 @@ describe('background tab-scoped handoffs', () => {
 
     expect(sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}99`)).toBe(false);
     expect(sessionStore.has(`${PENDING_FOLDER_SESSION_PREFIX}99`)).toBe(false);
+  });
+
+  it('clears all tab handoffs while keeping SESSION_SECRET_KEY and unrelated session keys intact', async () => {
+    const tab1 = makeTabSender(101);
+    const tab2 = makeTabSender(202);
+    sessionStore.set(SESSION_SECRET_KEY, { encrypted: 'keep-me' });
+    sessionStore.set('anexo:otherSession', { keep: true });
+
+    await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingJump',
+        payload: { conversationId: 'c1', messageIndex: 0, preview: 'jump 1' },
+      },
+      tab1,
+    );
+    await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingFolder',
+        payload: { folderId: 'f1', knownIds: [], fromId: null },
+      },
+      tab1,
+    );
+    await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingJump',
+        payload: { conversationId: 'c2', messageIndex: 1, preview: 'jump 2' },
+      },
+      tab2,
+    );
+
+    await clearAllTabHandoffs();
+
+    expect(sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}101`)).toBe(false);
+    expect(sessionStore.has(`${PENDING_FOLDER_SESSION_PREFIX}101`)).toBe(false);
+    expect(sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}202`)).toBe(false);
+    expect(sessionStore.get(SESSION_SECRET_KEY)).toEqual({ encrypted: 'keep-me' });
+    expect(sessionStore.get('anexo:otherSession')).toEqual({ keep: true });
+
+    // Calling again when no handoff keys exist does not call remove unnecessarily.
+    mocks.storageSession.remove.mockClear();
+    await clearAllTabHandoffs();
+    expect(mocks.storageSession.remove).not.toHaveBeenCalled();
   });
 });

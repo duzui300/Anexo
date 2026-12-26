@@ -3,7 +3,7 @@ import type { ChangeEvent } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackupSummary } from '@/data/db-service';
 import { createDefaultDb } from '@/data/defaults';
-import { serializeDb } from '@/data/import-export';
+import { MAX_IMPORT_FILE_BYTES, serializeDb } from '@/data/import-export';
 import type { AnexoDb } from '@/data/schema';
 import { useDataTransfer } from '@/features/data/useDataTransfer';
 
@@ -185,5 +185,36 @@ describe('useDataTransfer', () => {
       await result.current.onRestoreBackup(SAMPLE_BACKUP.key);
     });
     expect(onError).toHaveBeenCalledWith('Backup corrupt');
+  });
+
+  it('rejects oversized backup files before reading file.text() and clears the file input', async () => {
+    const db = createDefaultDb(1000);
+    const onError = vi.fn();
+    const onDbReplaced = vi.fn();
+    const onResetData = vi.fn(async () => {});
+
+    const { result } = renderHook(() =>
+      useDataTransfer({ db, onError, onDbReplaced, onResetData }),
+    );
+    await waitFor(() => {
+      expect(result.current.backups).toHaveLength(1);
+    });
+
+    const textSpy = vi.fn(async () => '{}');
+    const hugeFile = {
+      name: 'huge.json',
+      size: MAX_IMPORT_FILE_BYTES + 1,
+      text: textSpy,
+    } as unknown as File;
+    const hugeEvent = makeChangeEvent(hugeFile);
+
+    await act(async () => {
+      await result.current.onImport(hugeEvent);
+    });
+
+    expect(textSpy).not.toHaveBeenCalled();
+    expect(result.current.pendingImport).toBeNull();
+    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/too large/i));
+    expect(hugeEvent.target.value).toBe('');
   });
 });

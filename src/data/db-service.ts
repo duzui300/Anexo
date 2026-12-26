@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { clearAllTabHandoffs } from '@/platform/handoffs';
 import { log } from '@/platform/logger';
 import {
   REQUIRED_HOST_ORIGINS,
@@ -163,8 +164,11 @@ export async function dispatchCommand(command: DbCommand): Promise<AnexoDb> {
     if (command.kind === 'db/reset') {
       await removeLegacySessionAiHistory();
       await removeAllBackups();
+      await clearAllTabHandoffs();
       await clearApiKey();
       await revokeAllOptionalHostPermissions();
+    } else if (command.kind === 'db/resetWorkspace') {
+      await clearAllTabHandoffs();
     } else if (command.kind === 'settings/patch' || command.kind === 'db/replace') {
       await reconcileOptionalHostPermissions(validated.settings.ai);
     }

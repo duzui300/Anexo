@@ -158,3 +158,21 @@ export async function clearTabPendingFolder(tabId: number): Promise<boolean> {
 export async function clearTabHandoffs(tabId: number): Promise<void> {
   await browser.storage.session.remove([jumpKey(tabId), folderKey(tabId)]).catch(() => {});
 }
+
+export async function clearAllTabHandoffs(): Promise<void> {
+  const session = browser.storage?.session;
+  if (!session?.get || !session?.remove) return;
+  try {
+    const all = await session.get(null);
+    const keys = Object.keys(all).filter(
+      (key) =>
+        key.startsWith(PENDING_JUMP_SESSION_PREFIX) ||
+        key.startsWith(PENDING_FOLDER_SESSION_PREFIX),
+    );
+    if (keys.length > 0) {
+      await session.remove(keys);
+    }
+  } catch {
+    // Non-fatal: session storage may be unavailable in some contexts.
+  }
+}

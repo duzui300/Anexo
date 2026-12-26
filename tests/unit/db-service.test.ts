@@ -1,44 +1,71 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DbCommand } from '@/data/commands';
 import { createDefaultDb, DEFAULT_SETTINGS } from '@/data/defaults';
-import { BACKUP_PREFIX, DB_KEY, LEGACY_SESSION_AI_HISTORY_KEY, MAX_BACKUPS } from '@/data/keys';
+import {
+  BACKUP_PREFIX,
+  DB_KEY,
+  LEGACY_SESSION_AI_HISTORY_KEY,
+  MAX_BACKUPS,
+  PENDING_FOLDER_SESSION_PREFIX,
+  PENDING_JUMP_SESSION_PREFIX,
+  SESSION_SECRET_KEY,
+} from '@/data/keys';
 import { DbTooNewError } from '@/data/migrations';
 import { SCHEMA_VERSION, type Folder } from '@/data/schema';
 
 const { storage, mocks } = vi.hoisted(() => {
   const store = new Map<string, unknown>();
+  const sessionStore = new Map<string, unknown>();
 
-  const getImpl = async (key: string | string[] | null): Promise<Record<string, unknown>> => {
-    if (key === null) {
-      return Object.fromEntries(Array.from(store.entries(), ([k, v]) => [k, structuredClone(v)]));
-    }
-    if (Array.isArray(key)) {
-      const result: Record<string, unknown> = {};
-      for (const k of key) {
-        if (store.has(k)) result[k] = structuredClone(store.get(k));
+  const makeStorageImpl = (map: Map<string, unknown>) => {
+    const getImpl = async (key: string | string[] | null): Promise<Record<string, unknown>> => {
+      if (key === null) {
+        return Object.fromEntries(Array.from(map.entries(), ([k, v]) => [k, structuredClone(v)]));
       }
-      return result;
-    }
-    return store.has(key) ? { [key]: structuredClone(store.get(key)) } : {};
+      if (Array.isArray(key)) {
+        const result: Record<string, unknown> = {};
+        for (const k of key) {
+          if (map.has(k)) result[k] = structuredClone(map.get(k));
+        }
+        return result;
+      }
+      return map.has(key) ? { [key]: structuredClone(map.get(key)) } : {};
+    };
+
+    const setImpl = async (items: Record<string, unknown>): Promise<void> => {
+      for (const [k, v] of Object.entries(items)) {
+        map.set(k, structuredClone(v));
+      }
+    };
+
+    const removeImpl = async (keys: string | string[]): Promise<void> => {
+      const list = Array.isArray(keys) ? keys : [keys];
+      for (const k of list) {
+        map.delete(k);
+      }
+    };
+
+    return { getImpl, setImpl, removeImpl };
   };
 
-  const setImpl = async (items: Record<string, unknown>): Promise<void> => {
-    for (const [k, v] of Object.entries(items)) {
-      store.set(k, structuredClone(v));
-    }
-  };
-
-  const removeImpl = async (keys: string | string[]): Promise<void> => {
-    const list = Array.isArray(keys) ? keys : [keys];
-    for (const k of list) {
-      store.delete(k);
-    }
-  };
+  const { getImpl, setImpl, removeImpl } = makeStorageImpl(store);
+  const {
+    getImpl: sessionGetImpl,
+    setImpl: sessionSetImpl,
+    removeImpl: sessionRemoveImpl,
+  } = makeStorageImpl(sessionStore);
 
   const storageLocal = {
     get: vi.fn(getImpl),
     set: vi.fn(setImpl),
     remove: vi.fn(removeImpl),
+    setAccessLevel: vi.fn(async (_opts: { accessLevel: string }) => {}),
+  };
+
+  const storageSession = {
+    get: vi.fn(sessionGetImpl),
+    set: vi.fn(sessionSetImpl),
+    remove: vi.fn(sessionRemoveImpl),
     setAccessLevel: vi.fn(async (_opts: { accessLevel: string }) => {}),
   };
 
@@ -65,12 +92,17 @@ const { storage, mocks } = vi.hoisted(() => {
   return {
     storage: {
       store,
+      sessionStore,
       getImpl,
       setImpl,
       removeImpl,
+      sessionGetImpl,
+      sessionSetImpl,
+      sessionRemoveImpl,
     },
     mocks: {
       storageLocal,
+      storageSession,
       tabs,
       permissions,
       runtime,
@@ -85,6 +117,7 @@ vi.mock('wxt/browser', () => ({
   browser: {
     storage: {
       local: mocks.storageLocal,
+      session: mocks.storageSession,
     },
     tabs: mocks.tabs,
     permissions: mocks.permissions,
@@ -139,6 +172,7 @@ function createDeferred(): { promise: Promise<void>; resolve: () => void } {
 beforeEach(() => {
   resetDbCache();
   storage.store.clear();
+  storage.sessionStore.clear();
   mocks.storageLocal.get.mockReset();
   mocks.storageLocal.get.mockImplementation(storage.getImpl);
   mocks.storageLocal.set.mockReset();
@@ -147,6 +181,14 @@ beforeEach(() => {
   mocks.storageLocal.remove.mockImplementation(storage.removeImpl);
   mocks.storageLocal.setAccessLevel.mockReset();
   mocks.storageLocal.setAccessLevel.mockResolvedValue(undefined);
+  mocks.storageSession.get.mockReset();
+  mocks.storageSession.get.mockImplementation(storage.sessionGetImpl);
+  mocks.storageSession.set.mockReset();
+  mocks.storageSession.set.mockImplementation(storage.sessionSetImpl);
+  mocks.storageSession.remove.mockReset();
+  mocks.storageSession.remove.mockImplementation(storage.sessionRemoveImpl);
+  mocks.storageSession.setAccessLevel.mockReset();
+  mocks.storageSession.setAccessLevel.mockResolvedValue(undefined);
   mocks.tabs.query.mockReset();
   mocks.tabs.query.mockResolvedValue([]);
   mocks.tabs.sendMessage.mockReset();
@@ -711,6 +753,31 @@ describe('db-service replace and reset commands', () => {
     await dispatchCommand({ kind: 'db/reset' });
     expect(storage.store.has(LEGACY_SESSION_AI_HISTORY_KEY)).toBe(false);
     expect(mocks.storageLocal.remove).toHaveBeenCalledWith(LEGACY_SESSION_AI_HISTORY_KEY);
+  });
+
+  it('clears all session tab handoffs on db/reset and db/resetWorkspace while keeping unrelated session keys', async () => {
+    await initDb();
+    storage.sessionStore.set(`${PENDING_JUMP_SESSION_PREFIX}10`, { conversationId: 'c1' });
+    storage.sessionStore.set(`${PENDING_FOLDER_SESSION_PREFIX}20`, { folderId: 'f1' });
+    storage.sessionStore.set(SESSION_SECRET_KEY, { keep: 'secret' });
+    storage.sessionStore.set('anexo:otherSession', { keep: true });
+
+    await dispatchCommand({ kind: 'db/resetWorkspace' });
+
+    expect(storage.sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}10`)).toBe(false);
+    expect(storage.sessionStore.has(`${PENDING_FOLDER_SESSION_PREFIX}20`)).toBe(false);
+    expect(storage.sessionStore.get(SESSION_SECRET_KEY)).toEqual({ keep: 'secret' });
+    expect(storage.sessionStore.get('anexo:otherSession')).toEqual({ keep: true });
+
+    storage.sessionStore.set(`${PENDING_JUMP_SESSION_PREFIX}30`, { conversationId: 'c2' });
+    storage.sessionStore.set(`${PENDING_FOLDER_SESSION_PREFIX}40`, { folderId: 'f2' });
+
+    await dispatchCommand({ kind: 'db/reset' });
+
+    expect(storage.sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}30`)).toBe(false);
+    expect(storage.sessionStore.has(`${PENDING_FOLDER_SESSION_PREFIX}40`)).toBe(false);
+    expect(storage.sessionStore.get(SESSION_SECRET_KEY)).toEqual({ keep: 'secret' });
+    expect(storage.sessionStore.get('anexo:otherSession')).toEqual({ keep: true });
   });
 });
 

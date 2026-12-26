@@ -2,6 +2,13 @@ import { DEFAULT_SETTINGS } from './defaults';
 import { normalizeDb } from './migrations';
 import type { AnexoDb } from './schema';
 
+export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
+
+export function formatImportSizeLimitError(): string {
+  const maxMb = Math.round(MAX_IMPORT_FILE_BYTES / (1024 * 1024));
+  return `The selected backup file is too large (maximum ${maxMb} MB)`;
+}
+
 export function serializeDb(db: AnexoDb): string {
   const sanitized = structuredClone(db);
   sanitized.settings.ai = structuredClone(DEFAULT_SETTINGS.ai);
@@ -18,6 +25,13 @@ export function serializeDb(db: AnexoDb): string {
 }
 
 export function parseDbFile(text: string): AnexoDb {
+  if (
+    text.length > MAX_IMPORT_FILE_BYTES ||
+    new TextEncoder().encode(text).byteLength > MAX_IMPORT_FILE_BYTES
+  ) {
+    throw new Error(formatImportSizeLimitError());
+  }
+
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);

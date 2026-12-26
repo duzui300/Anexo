@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type RefObject } from 'react';
 import type { BackupSummary } from '@/data/db-service';
-import { downloadText, exportFileName, parseDbFile, serializeDb } from '@/data/import-export';
+import {
+  downloadText,
+  exportFileName,
+  formatImportSizeLimitError,
+  MAX_IMPORT_FILE_BYTES,
+  parseDbFile,
+  serializeDb,
+} from '@/data/import-export';
 import {
   clearDbBackups,
   deleteDbBackup,
@@ -97,6 +104,9 @@ export function useDataTransfer({
     if (!file) return;
     try {
       onError(null);
+      if (file.size > MAX_IMPORT_FILE_BYTES) {
+        throw new Error(formatImportSizeLimitError());
+      }
       const imported = parseDbFile(await file.text());
       setPendingImport({ fileName: file.name, db: imported });
     } catch (importError) {

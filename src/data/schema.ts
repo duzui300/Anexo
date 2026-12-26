@@ -2,7 +2,30 @@ import { z } from 'zod';
 
 export const SCHEMA_VERSION = 1;
 
+export const MAX_FOLDERS = 1_000;
+export const MAX_CONVERSATION_FOLDERS = 10_000;
+export const MAX_BOOKMARKS = 5_000;
+export const MAX_NOTES = 5_000;
+export const MAX_PROMPTS = 5_000;
+export const MAX_INSTALLED_PACKS = 500;
+export const MAX_COLLAPSED_FOLDER_IDS = MAX_FOLDERS;
+
+const FORBIDDEN_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 const idSchema = z.string().min(1).max(128);
+const recordKeySchema = idSchema.refine(
+  (key) => !FORBIDDEN_RECORD_KEYS.has(key),
+  'Invalid record key',
+);
+
+function boundedRecord<V extends z.ZodType>(valueSchema: V, maxEntries: number, label: string) {
+  return z
+    .record(recordKeySchema, valueSchema)
+    .refine(
+      (record) => Object.keys(record).length <= maxEntries,
+      `Too many ${label} (maximum ${maxEntries})`,
+    );
+}
 const timestampSchema = z.number().int().nonnegative();
 const colorSchema = z
   .string()
@@ -110,7 +133,7 @@ export const UiSettingsSchema = z.object({
   minimapDepth: z.enum(['prompts', 'all']),
   minimapCodeOnly: z.boolean(),
   sidebarShowCounts: z.boolean(),
-  collapsedFolderIds: z.array(z.string()),
+  collapsedFolderIds: z.array(z.string().max(128)).max(MAX_COLLAPSED_FOLDER_IDS),
 });
 export type UiSettings = z.infer<typeof UiSettingsSchema>;
 
@@ -155,12 +178,12 @@ export const DbSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   revision: z.number().int().nonnegative(),
   updatedAt: timestampSchema,
-  folders: z.record(z.string(), FolderSchema),
-  conversationFolders: z.record(z.string(), idSchema),
-  bookmarks: z.record(z.string(), BookmarkSchema),
-  notes: z.record(z.string(), NoteSchema),
-  prompts: z.record(z.string(), PromptSchema),
-  installedPacks: z.record(z.string(), InstalledPackSchema),
+  folders: boundedRecord(FolderSchema, MAX_FOLDERS, 'folders'),
+  conversationFolders: boundedRecord(idSchema, MAX_CONVERSATION_FOLDERS, 'conversation folders'),
+  bookmarks: boundedRecord(BookmarkSchema, MAX_BOOKMARKS, 'bookmarks'),
+  notes: boundedRecord(NoteSchema, MAX_NOTES, 'notes'),
+  prompts: boundedRecord(PromptSchema, MAX_PROMPTS, 'prompts'),
+  installedPacks: boundedRecord(InstalledPackSchema, MAX_INSTALLED_PACKS, 'installed packs'),
   settings: SettingsSchema,
   flags: LocalFlagsSchema,
 });

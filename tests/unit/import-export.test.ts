@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultDb, DEFAULT_SETTINGS } from '@/data/defaults';
-import { downloadBlob, downloadText, parseDbFile, serializeDb } from '@/data/import-export';
+import {
+  downloadBlob,
+  downloadText,
+  MAX_IMPORT_FILE_BYTES,
+  parseDbFile,
+  serializeDb,
+} from '@/data/import-export';
+import { MAX_COLLAPSED_FOLDER_IDS, MAX_FOLDERS } from '@/data/schema';
 
 describe('parseDbFile and serializeDb', () => {
   it('round-trips a serialized Anexo backup', () => {
@@ -69,6 +76,66 @@ describe('parseDbFile and serializeDb', () => {
 
   it('rejects invalid JSON with a specific message', () => {
     expect(() => parseDbFile('{')).toThrow(/not valid JSON/);
+  });
+
+  it('rejects payloads exceeding MAX_IMPORT_FILE_BYTES before parsing', () => {
+    const oversizedAscii = ' '.repeat(MAX_IMPORT_FILE_BYTES + 1);
+    expect(() => parseDbFile(oversizedAscii)).toThrow(/too large/i);
+
+    // Multi-byte UTF-8 characters can exceed the byte cap even when text.length is below it.
+    const multibyteChar = '€'; // 3 bytes in UTF-8, 1 UTF-16 code unit
+    const oversizedUtf8 = multibyteChar.repeat(Math.floor(MAX_IMPORT_FILE_BYTES / 3) + 1);
+    expect(oversizedUtf8.length).toBeLessThan(MAX_IMPORT_FILE_BYTES);
+    expect(() => parseDbFile(oversizedUtf8)).toThrow(/too large/i);
+  });
+
+  it('rejects backups exceeding schema collection limits', () => {
+    const tooManyFolders = createDefaultDb(1000);
+    for (let i = 0; i <= MAX_FOLDERS; i += 1) {
+      const id = `f-${i}`;
+      tooManyFolders.folders[id] = {
+        id,
+        name: `Folder ${i}`,
+        color: null,
+        parentId: null,
+        order: i,
+        createdAt: 1000,
+        updatedAt: 1000,
+      };
+    }
+    expect(() => parseDbFile(JSON.stringify(tooManyFolders))).toThrow(/Too many folders/);
+
+    const tooManyCollapsed = createDefaultDb(1000);
+    tooManyCollapsed.settings.ui.collapsedFolderIds = Array.from(
+      { length: MAX_COLLAPSED_FOLDER_IDS + 1 },
+      (_, i) => `f-${i}`,
+    );
+    expect(() => parseDbFile(JSON.stringify(tooManyCollapsed))).toThrow();
+  });
+
+  it('strips or rejects crafted backups containing prototype pollution keys', () => {
+    const base = createDefaultDb(1000);
+    const baseJson = JSON.stringify(base);
+    const protoFolder =
+      '{"__proto__":{"id":"p","name":"Polluted","color":null,"parentId":null,"order":0,"createdAt":1000,"updatedAt":1000}}';
+    const craftedProto = baseJson.replace('"folders":{}', `"folders":${protoFolder}`);
+    const parsedProto = parseDbFile(craftedProto);
+    expect(Object.keys(parsedProto.folders)).toEqual([]);
+    expect(Object.hasOwn(parsedProto.folders, '__proto__')).toBe(false);
+    expect(Object.getPrototypeOf(parsedProto.folders)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>).name).toBeUndefined();
+
+    const craftedConstructor = baseJson.replace(
+      '"conversationFolders":{}',
+      '"conversationFolders":{"constructor":"f1"}',
+    );
+    expect(() => parseDbFile(craftedConstructor)).toThrow(/Invalid record key/);
+
+    const craftedPrototype = baseJson.replace(
+      '"conversationFolders":{}',
+      '"conversationFolders":{"prototype":"f1"}',
+    );
+    expect(() => parseDbFile(craftedPrototype)).toThrow(/Invalid record key/);
   });
 });
 

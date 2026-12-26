@@ -60,14 +60,23 @@ function pickRecord<T>(
   return structuredClone(localItem);
 }
 
+function isForbiddenKey(key: string): boolean {
+  return key === '__proto__' || key === 'constructor' || key === 'prototype';
+}
+
 function mergeRecordMap<T>(
   localMap: Record<string, T>,
   incomingMap: Record<string, T>,
   strategy: MergeConflictStrategy,
   getTimestamp: (item: T) => number,
 ): Record<string, T> {
-  const merged: Record<string, T> = structuredClone(localMap);
+  const merged: Record<string, T> = {};
+  for (const [id, localItem] of Object.entries(localMap)) {
+    if (isForbiddenKey(id)) continue;
+    merged[id] = structuredClone(localItem);
+  }
   for (const [id, incomingItem] of Object.entries(incomingMap)) {
+    if (isForbiddenKey(id)) continue;
     if (!Object.hasOwn(merged, id)) {
       merged[id] = structuredClone(incomingItem);
     } else {
@@ -80,7 +89,10 @@ function mergeRecordMap<T>(
 function sanitizeFolderParents(folders: Record<string, Folder>): void {
   // First pass: clear self-references and dangling parent references.
   for (const folder of Object.values(folders)) {
-    if (folder.parentId !== null && (folder.parentId === folder.id || !folders[folder.parentId])) {
+    if (
+      folder.parentId !== null &&
+      (folder.parentId === folder.id || !Object.hasOwn(folders, folder.parentId))
+    ) {
       folder.parentId = null;
     }
   }
@@ -98,7 +110,10 @@ function sanitizeFolderParents(folders: Record<string, Folder>): void {
     while (currentId !== null && !verifiedAcyclic.has(currentId)) {
       if (pathSet.has(currentId)) {
         // The edge previousId -> currentId closes a cycle; break it.
-        const previous = previousId !== null ? folders[previousId] : undefined;
+        const previous =
+          previousId !== null && Object.hasOwn(folders, previousId)
+            ? folders[previousId]
+            : undefined;
         if (previous) {
           previous.parentId = null;
         }
@@ -106,7 +121,7 @@ function sanitizeFolderParents(folders: Record<string, Folder>): void {
       }
       pathSet.add(currentId);
       previousId = currentId;
-      currentId = folders[currentId]?.parentId ?? null;
+      currentId = Object.hasOwn(folders, currentId) ? (folders[currentId]?.parentId ?? null) : null;
     }
 
     for (const id of pathSet) {
@@ -122,7 +137,7 @@ function previewRecordMap<T>(
   let added = 0;
   let conflicts = 0;
   let unchanged = 0;
-  const entries = Object.entries(incomingMap);
+  const entries = Object.entries(incomingMap).filter(([id]) => !isForbiddenKey(id));
 
   for (const [id, incomingItem] of entries) {
     if (!Object.hasOwn(localMap, id)) {
@@ -153,12 +168,15 @@ export function previewDatabaseMerge(local: AnexoDb, incoming: AnexoDb): DbMerge
   let convConflicts = 0;
   let convUnchanged = 0;
   let convSkipped = 0;
-  const convEntries = Object.entries(incoming.conversationFolders);
+  const convEntries = Object.entries(incoming.conversationFolders).filter(
+    ([conversationId]) => !isForbiddenKey(conversationId),
+  );
 
   for (const [conversationId, incomingFolderId] of convEntries) {
     const folderExists =
-      Object.hasOwn(local.folders, incomingFolderId) ||
-      Object.hasOwn(incoming.folders, incomingFolderId);
+      !isForbiddenKey(incomingFolderId) &&
+      (Object.hasOwn(local.folders, incomingFolderId) ||
+        Object.hasOwn(incoming.folders, incomingFolderId));
     if (!folderExists) {
       convSkipped += 1;
       continue;
@@ -217,12 +235,14 @@ export function mergeDatabases(
 
   const conversationFolders: Record<string, string> = {};
   for (const [conversationId, folderId] of Object.entries(local.conversationFolders)) {
+    if (isForbiddenKey(conversationId) || isForbiddenKey(folderId)) continue;
     if (Object.hasOwn(folders, folderId)) {
       conversationFolders[conversationId] = folderId;
     }
   }
 
   for (const [conversationId, incomingFolderId] of Object.entries(incoming.conversationFolders)) {
+    if (isForbiddenKey(conversationId) || isForbiddenKey(incomingFolderId)) continue;
     if (!Object.hasOwn(folders, incomingFolderId)) continue;
     if (!Object.hasOwn(conversationFolders, conversationId)) {
       conversationFolders[conversationId] = incomingFolderId;
