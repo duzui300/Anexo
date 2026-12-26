@@ -14,7 +14,7 @@ test('configures BYOK and streams the optimizer and side chat', async ({
   await expect(options.getByRole('heading', { name: 'Anexo settings' })).toBeVisible();
 
   await options.getByPlaceholder('https://api.openai.com/v1').fill('http://127.0.0.1:11435/v1');
-  await options.getByPlaceholder('gpt-5', { exact: true }).fill('mock-optimizer');
+  await options.getByLabel('Model', { exact: true }).fill('mock-optimizer');
   await options.locator('select').nth(1).selectOption('max');
   await options.locator('input[type="password"]').fill(apiKey);
 
