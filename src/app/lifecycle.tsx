@@ -12,6 +12,7 @@ import { useDbStore } from '@/stores/db-store';
 import { useSessionAiStore } from '@/stores/session-ai-store';
 import { useSideChatStore } from '@/stores/sidechat-store';
 import { useUiStore } from '@/stores/ui-store';
+import { LiveTurnWatcher } from './live-turn-watcher';
 import { OverlayApp } from './overlay/App';
 import { RailApp } from './rail/App';
 import { clearFollowupsCache } from './rail/FollowupsPanel';
@@ -86,6 +87,7 @@ export async function boot(ctx?: BootContext): Promise<void> {
       <QueryClientProvider client={conversationQueryClient}>
         <OverlayApp />
         <TurnDecorations />
+        <LiveTurnWatcher />
       </QueryClientProvider>,
     );
 

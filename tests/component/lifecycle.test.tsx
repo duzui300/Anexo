@@ -99,6 +99,7 @@ vi.mock('@/app/overlay/App', () => ({ OverlayApp: () => null }));
 vi.mock('@/app/rail/App', () => ({ RailApp: () => null }));
 vi.mock('@/app/sidebar/App', () => ({ SidebarApp: () => null }));
 vi.mock('@/app/turn-decorations', () => ({ TurnDecorations: () => null }));
+vi.mock('@/app/live-turn-watcher', () => ({ LiveTurnWatcher: () => null }));
 
 import { boot } from '@/app/lifecycle';
 
