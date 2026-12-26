@@ -3,7 +3,9 @@ import { buildOptimizerMessages } from '@/ai/prompts/optimizer';
 import { buildSideChatMessages } from '@/ai/prompts/side-chat';
 
 function optimizerContextBlock(prompt: string): string {
-  return prompt.split('\n\nPrompt to rewrite:')[0]!.split('\n').slice(1).join('\n');
+  const match = /<context>\n([\s\S]*?)\n<\/context>/.exec(prompt);
+  expect(match).not.toBeNull();
+  return match![1]!;
 }
 
 describe('prompt context budgets', () => {

@@ -1,4 +1,5 @@
 import type { ChatMessage } from '../types';
+import { wrapDelimitedBlock } from './delimiters';
 
 export interface SessionAgentPromptInput {
   instruction: string;
@@ -12,12 +13,6 @@ export const MAX_SESSION_INSPECTED = 12_000;
 export const MAX_SESSION_INSTRUCTION = 2_000;
 export const MAX_SESSION_HISTORY = 12_000;
 export const MAX_SESSION_HISTORY_TURNS = 8;
-
-const CLOSING_DELIMITER_RE = /<\s*\/\s*(snapshot|inspected|instruction)\b[^>]*>/gi;
-
-function neutralizeDelimiterTags(text: string): string {
-  return text.replace(CLOSING_DELIMITER_RE, (_, tag: string) => `[/${tag.toLowerCase()}]`);
-}
 
 const SYSTEM_PROMPT = [
   "You are Anexo Session Manager, an AI copilot that organizes and cleans up the user's ChatGPT conversation history.",
@@ -58,19 +53,16 @@ export function buildSessionAgentMessages(input: SessionAgentPromptInput): ChatM
     historySize += turn.content.length;
   }
 
-  const snapshot = neutralizeDelimiterTags(
-    typeof input.snapshot === 'string' ? input.snapshot.slice(0, MAX_SESSION_SNAPSHOT) : '',
-  );
-  const inspected = neutralizeDelimiterTags(
+  const snapshot =
+    typeof input.snapshot === 'string' ? input.snapshot.slice(0, MAX_SESSION_SNAPSHOT) : '';
+  const inspected =
     typeof input.inspected === 'string'
       ? input.inspected.trim().slice(0, MAX_SESSION_INSPECTED)
-      : '',
-  );
-  const instruction = neutralizeDelimiterTags(
+      : '';
+  const instruction =
     typeof input.instruction === 'string'
       ? input.instruction.slice(0, MAX_SESSION_INSTRUCTION)
-      : '',
-  );
+      : '';
 
   return [
     { role: 'system', content: SYSTEM_PROMPT },
@@ -79,19 +71,13 @@ export function buildSessionAgentMessages(input: SessionAgentPromptInput): ChatM
       role: 'user',
       content: [
         'Workspace snapshot:',
-        '<snapshot>',
-        snapshot || '(none)',
-        '</snapshot>',
+        wrapDelimitedBlock('snapshot', snapshot, '(none)'),
         '',
         'Inspected conversation excerpts:',
-        '<inspected>',
-        inspected || '(none)',
-        '</inspected>',
+        wrapDelimitedBlock('inspected', inspected, '(none)'),
         '',
         'User instruction:',
-        '<instruction>',
-        instruction,
-        '</instruction>',
+        wrapDelimitedBlock('instruction', instruction),
       ].join('\n'),
     },
   ];
