@@ -393,6 +393,12 @@ export const zhCN: Record<MessageKey, string> = {
   'options.stream': '流式响应',
   'options.save': '保存',
   'options.saved': '已保存',
+  'options.savedIncomplete': '设置已保存，但还缺少以下必填项，AI 功能暂未启用：{fields}。',
+  'options.missingBaseUrl': 'Base URL',
+  'options.missingModel': '模型',
+  'options.missingApiKey': 'API key',
+  'options.missingFieldsSeparator': '、',
+  'options.modelPlaceholder': '例如：{example}',
   'options.test': '测试连接',
   'options.dataTitle': '数据',
   'options.dataDesc':
