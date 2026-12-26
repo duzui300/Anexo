@@ -10,15 +10,20 @@ const mocks = vi.hoisted(() => ({
   items: [] as ConversationSummary[],
   projects: [] as ProjectSummary[],
   total: null as number | null,
+  isPending: false,
   error: null as unknown,
   hasNextPage: false,
   isFetchingNextPage: false,
   fetchNextPage: vi.fn(),
   refetch: vi.fn(),
+  patchMutate: vi.fn(),
+  patchMutateAsync: vi.fn(async () => {}),
+  deleteMutateAsync: vi.fn(async () => {}),
   dispatch: vi.fn(async (command: unknown) => command),
   getConversation: vi.fn(),
   downloadBlob: vi.fn(),
   printBulkConversationsAsPdf: vi.fn(),
+  lastEscapeHandler: null as (() => boolean) | null,
 }));
 
 vi.mock('@/chatgpt/conversations', () => ({
@@ -46,7 +51,7 @@ vi.mock('@/features/conversations/hooks', () => ({
     data?.pages?.flatMap((page) => page.items ?? []) ?? [],
   useConversationIndex: () => ({
     data: { pages: [{ items: mocks.items, total: mocks.total ?? mocks.items.length }] },
-    isPending: false,
+    isPending: mocks.isPending,
     error: mocks.error,
     hasNextPage: mocks.hasNextPage,
     isFetchingNextPage: mocks.isFetchingNextPage,
@@ -63,8 +68,11 @@ vi.mock('@/features/conversations/hooks', () => ({
     fetchNextPage: vi.fn(),
     refetch: vi.fn(),
   }),
-  useConversationPatch: () => ({ mutate: vi.fn() }),
-  useConversationDelete: () => ({ mutateAsync: vi.fn(async () => {}) }),
+  useConversationPatch: () => ({
+    mutate: mocks.patchMutate,
+    mutateAsync: mocks.patchMutateAsync,
+  }),
+  useConversationDelete: () => ({ mutateAsync: mocks.deleteMutateAsync }),
   useProjects: () => ({ data: mocks.projects, isPending: false, error: null }),
 }));
 
@@ -73,7 +81,14 @@ vi.mock('@/stores/actions', () => ({
 }));
 
 vi.mock('@/ui/use-dialog-focus', () => ({
-  useDialogFocus: () => {},
+  useDialogFocus: (
+    _dialogRef: unknown,
+    _onClose: unknown,
+    _initialFocusRef?: unknown,
+    onEscape?: () => boolean,
+  ) => {
+    mocks.lastEscapeHandler = onEscape ?? null;
+  },
 }));
 
 vi.mock('wxt/browser', () => ({
@@ -108,11 +123,18 @@ function fireDrag(element: Element, type: 'dragover' | 'drop', types: string[]) 
 beforeEach(() => {
   mocks.dispatch.mockClear();
   mocks.total = null;
+  mocks.isPending = false;
   mocks.error = null;
   mocks.hasNextPage = false;
   mocks.isFetchingNextPage = false;
   mocks.fetchNextPage.mockReset();
   mocks.refetch.mockReset();
+  mocks.patchMutate.mockReset();
+  mocks.patchMutateAsync.mockReset();
+  mocks.patchMutateAsync.mockResolvedValue(undefined);
+  mocks.deleteMutateAsync.mockReset();
+  mocks.deleteMutateAsync.mockResolvedValue(undefined);
+  mocks.lastEscapeHandler = null;
   mocks.getConversation.mockReset();
   mocks.downloadBlob.mockReset();
   mocks.printBulkConversationsAsPdf.mockReset();
@@ -555,5 +577,250 @@ describe('SessionBoard bounded auto-pagination and partial-load states', () => {
     const retryBtn = within(container).getByRole('button', { name: 'Retry' });
     fireEvent.click(retryBtn);
     expect(mocks.refetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SessionBoard uncovered interaction and state branches', () => {
+  it('toggles card star state via patch.mutate', () => {
+    const { container } = render(<SessionBoard onClose={vi.fn()} />);
+    const starBtn = container.querySelector<HTMLButtonElement>('.ax-board-card__star')!;
+    fireEvent.click(starBtn);
+    expect(mocks.patchMutate).toHaveBeenCalledWith({
+      id: 'conv-1',
+      patch: { isStarred: true },
+    });
+  });
+
+  it('changes bulk move target and executes bulk move', async () => {
+    const { container } = render(<SessionBoard onClose={vi.fn()} />);
+    fireEvent.click(container.querySelector<HTMLButtonElement>('.ax-board-main__select')!);
+    fireEvent.click(container.querySelector<HTMLInputElement>('.ax-board-card__check input')!);
+
+    const bulk = container.querySelector<HTMLElement>('.ax-board-bulk')!;
+    const select = bulk.querySelector<HTMLSelectElement>('select')!;
+    fireEvent.change(select, { target: { value: 'f1' } });
+    fireEvent.click(within(bulk).getByRole('button', { name: 'Move' }));
+
+    await waitFor(() => {
+      expect(mocks.dispatch).toHaveBeenCalledWith({
+        kind: 'conversation/move',
+        conversationId: 'conv-1',
+        folderId: 'f1',
+      });
+    });
+  });
+
+  it('handles move-menu toggle, Escape dismissal with focus restoration, and same-folder no-op', () => {
+    const rafSpy = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((callback: FrameRequestCallback) => {
+        callback(0);
+        return 1;
+      });
+    try {
+      const { container } = render(<SessionBoard onClose={vi.fn()} />);
+      const trigger = container.querySelector<HTMLButtonElement>('.ax-board-card__folder')!;
+
+      // Escape returns false when move menu is closed
+      expect(mocks.lastEscapeHandler?.()).toBe(false);
+
+      // Open move menu and click same trigger to toggle closed
+      fireEvent.click(trigger);
+      expect(container.querySelector('#ax-board-move-menu')).toBeTruthy();
+      fireEvent.click(trigger);
+      expect(container.querySelector('#ax-board-move-menu')).toBeNull();
+
+      // Open again and dismiss via Escape -> returns true and restores focus to trigger
+      fireEvent.click(trigger);
+      expect(container.querySelector('#ax-board-move-menu')).toBeTruthy();
+      act(() => {
+        expect(mocks.lastEscapeHandler?.()).toBe(true);
+      });
+      expect(container.querySelector('#ax-board-move-menu')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+
+      // Choosing the current folder (Unfiled / null) closes menu without dispatching a move
+      fireEvent.click(trigger);
+      const menu = container.querySelector<HTMLElement>('#ax-board-move-menu')!;
+      const unfiledBtn = Array.from(menu.querySelectorAll<HTMLButtonElement>('button'))[0]!;
+      fireEvent.click(unfiledBtn);
+      expect(container.querySelector('#ax-board-move-menu')).toBeNull();
+      expect(mocks.dispatch).not.toHaveBeenCalled();
+    } finally {
+      rafSpy.mockRestore();
+    }
+  });
+
+  it('clears drop highlight on dragleave outside target and clears drag state on dragend', () => {
+    const { container } = render(<SessionBoard onClose={vi.fn()} />);
+    const card = container.querySelector<HTMLElement>('.ax-board-card')!;
+    const folder = container.querySelector<HTMLElement>('.ax-board-rail__folder')!;
+    const child = folder.querySelector<HTMLElement>('.ax-board-rail__name')!;
+
+    const dragStart = new Event('dragstart', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragStart, 'dataTransfer', {
+      value: { types: [], setData: vi.fn(), getData: () => '', effectAllowed: 'all' },
+    });
+    fireEvent(card, dragStart);
+    expect(card).toHaveAttribute('data-dragging', 'true');
+
+    fireDrag(folder, 'dragover', ['application/x-anexo-conversation-ids']);
+    expect(folder).toHaveAttribute('data-drop-active', 'true');
+
+    // Leaving into a child element keeps drop active
+    const innerLeave = new Event('dragleave', { bubbles: true, cancelable: true });
+    Object.defineProperty(innerLeave, 'relatedTarget', { value: child });
+    fireEvent(folder, innerLeave);
+    expect(folder).toHaveAttribute('data-drop-active', 'true');
+
+    // Leaving outside clears drop active
+    const outerLeave = new Event('dragleave', { bubbles: true, cancelable: true });
+    Object.defineProperty(outerLeave, 'relatedTarget', { value: document.body });
+    fireEvent(folder, outerLeave);
+    expect(folder).toHaveAttribute('data-drop-active', 'false');
+
+    // Drag end clears dragging attribute
+    fireEvent(card, new Event('dragend', { bubbles: true }));
+    expect(card).toHaveAttribute('data-dragging', 'false');
+  });
+
+  it('toggles notes/bookmarks filters, clears filters, and handles feature-flag and deleted-scope resets', async () => {
+    const db = useDbStore.getState().db;
+    useDbStore.setState({
+      db: {
+        ...db,
+        notes: {
+          n1: {
+            id: 'n1',
+            conversationId: 'conv-1',
+            messageId: null,
+            messageIndex: 0,
+            role: 'user',
+            anchorText: null,
+            text: 'hello',
+            conversationTitle: 'Chat 1',
+            createdAt: 1,
+            updatedAt: 1,
+            orphaned: false,
+          },
+        },
+        bookmarks: {
+          b1: {
+            id: 'b1',
+            conversationId: 'conv-1',
+            messageId: 'm1',
+            messageIndex: 0,
+            role: 'assistant',
+            preview: 'snippet',
+            conversationTitle: 'Chat 1',
+            createdAt: 1,
+          },
+        },
+      },
+    });
+    mocks.projects = [{ id: 'g-1', name: 'Launch' }];
+
+    const onClose = vi.fn();
+    const { container, rerender } = render(<SessionBoard onClose={onClose} />);
+
+    const filterChips = container.querySelectorAll<HTMLButtonElement>(
+      '.ax-board-main__filters .ax-board-chip',
+    );
+    expect(filterChips).toHaveLength(2);
+    const [notesBtn, bookmarksBtn] = filterChips;
+    fireEvent.click(notesBtn!);
+    fireEvent.click(bookmarksBtn!);
+    expect(notesBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(bookmarksBtn).toHaveAttribute('aria-pressed', 'true');
+
+    const searchInput = container.querySelector<HTMLInputElement>('.ax-board__search-input')!;
+    fireEvent.change(searchInput, { target: { value: 'hello' } });
+    expect(searchInput.value).toBe('hello');
+    expect(container.querySelector('.ax-board__search-note')).toBeTruthy();
+
+    const clearBtn = container.querySelector<HTMLButtonElement>('.ax-board-clear')!;
+    expect(clearBtn).toBeTruthy();
+    fireEvent.click(clearBtn);
+    expect(searchInput.value).toBe('');
+    expect(notesBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(bookmarksBtn).toHaveAttribute('aria-pressed', 'false');
+
+    // Selecting a project then removing it resets scope to All chats
+    fireEvent.click(container.querySelector<HTMLButtonElement>('.ax-board-rail__project')!);
+    expect(container.querySelector('.ax-board-main__title')?.textContent).toBe('Launch');
+    mocks.projects = [{ id: 'g-2', name: 'Other' }];
+    rerender(<SessionBoard onClose={onClose} />);
+    await waitFor(() => {
+      expect(container.querySelector('.ax-board-main__title')?.textContent).toBe('All chats');
+    });
+
+    // Disabling sidebar feature closes the board
+    const latestDb = useDbStore.getState().db;
+    act(() => {
+      useDbStore.setState({
+        db: {
+          ...latestDb,
+          settings: {
+            ...latestDb.settings,
+            features: {
+              ...latestDb.settings.features,
+              notes: false,
+              bookmarks: false,
+              sidebar: false,
+            },
+          },
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalled();
+    });
+  });
+
+  it('renders loading skeletons, standard empty state, inline retry with loaded items, backdrop close, current chat close, and AI drawer toggle', () => {
+    // Loading state with 0 items
+    mocks.items = [];
+    mocks.isPending = true;
+    const onClose = vi.fn();
+    const { container, rerender } = render(<SessionBoard onClose={onClose} />);
+    expect(container.querySelectorAll('.ax-board-skeleton')).toHaveLength(6);
+
+    // Standard empty state (not loading, no error, no next page)
+    mocks.isPending = false;
+    rerender(<SessionBoard onClose={onClose} />);
+    expect(container.textContent).toContain('No chats match this view.');
+
+    // Error with >0 items shows inline retry button
+    mocks.items = [
+      {
+        id: 'conv-1',
+        title: 'Chat 1',
+        createTime: 1,
+        updateTime: Date.now(),
+        isArchived: false,
+        isStarred: false,
+        gizmoId: null,
+      },
+    ];
+    mocks.error = new Error('HTTP 500');
+    rerender(<SessionBoard onClose={onClose} />);
+    const retryBtn = within(container).getByRole('button', { name: 'Retry' });
+    fireEvent.click(retryBtn);
+    expect(mocks.refetch).toHaveBeenCalledTimes(1);
+
+    // Clicking current conversation closes board without window.location.assign
+    fireEvent.click(container.querySelector<HTMLAnchorElement>('.ax-board-card__title')!);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // Clicking backdrop closes board
+    fireEvent.mouseDown(container.querySelector<HTMLElement>('.ax-backdrop')!);
+    expect(onClose).toHaveBeenCalledTimes(2);
+
+    // AI drawer toggle opens and closes drawer
+    const aiToggle = container.querySelector<HTMLButtonElement>('.ax-board-ai-toggle')!;
+    fireEvent.click(aiToggle);
+    expect(aiToggle).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(aiToggle);
+    expect(aiToggle).toHaveAttribute('aria-pressed', 'false');
   });
 });
