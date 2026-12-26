@@ -3,7 +3,7 @@ import { Download, Package, Pencil, Plus, Sparkles, Trash2, Upload } from 'lucid
 import { extractEnhanced } from '@/ai/prompts/optimizer';
 import { clipSemanticRequest } from '@/ai/types';
 import { useAiStream } from '@/ai/use-ai-stream';
-import { setComposerText } from '@/chatgpt/composer';
+import { insertComposerText } from '@/chatgpt/composer';
 import type { DbCommand } from '@/data/commands';
 import { downloadText } from '@/data/import-export';
 import type { InstalledPack, Prompt } from '@/data/schema';
@@ -288,7 +288,7 @@ export function PromptLibrary() {
       openPromptVariables(prompt);
       return;
     }
-    if (setComposerText(prompt.content)) {
+    if (insertComposerText(prompt.content)) {
       setInsertNotice(null);
       setInsertedId(prompt.id);
       window.setTimeout(() => setInsertedId(null), 1_800);

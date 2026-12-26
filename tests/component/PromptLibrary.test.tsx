@@ -11,7 +11,9 @@ import { useUiStore } from '@/stores/ui-store';
 
 const mocks = vi.hoisted(() => ({
   dispatch: vi.fn(async (command: unknown) => command),
-  setComposerText: vi.fn((_text: string) => true),
+  insertComposerText: vi.fn((_text: string) => true),
+  restoreComposerFocus: vi.fn(() => true),
+  clearComposerSelection: vi.fn(),
   downloadText: vi.fn(),
   request: vi.fn(async (_payload: unknown) => ({})),
   startAiRequest: vi.fn(),
@@ -28,7 +30,9 @@ vi.mock('@/stores/actions', () => ({
 }));
 
 vi.mock('@/chatgpt/composer', () => ({
-  setComposerText: (text: string) => mocks.setComposerText(text),
+  insertComposerText: (text: string) => mocks.insertComposerText(text),
+  restoreComposerFocus: () => mocks.restoreComposerFocus(),
+  clearComposerSelection: () => mocks.clearComposerSelection(),
 }));
 
 vi.mock('@/data/import-export', () => ({
@@ -72,7 +76,9 @@ vi.mock('wxt/browser', () => ({
 
 beforeEach(() => {
   mocks.dispatch.mockReset().mockImplementation(async (command: unknown) => command);
-  mocks.setComposerText.mockReset().mockReturnValue(true);
+  mocks.insertComposerText.mockReset().mockReturnValue(true);
+  mocks.restoreComposerFocus.mockReset().mockReturnValue(true);
+  mocks.clearComposerSelection.mockReset();
   mocks.downloadText.mockReset();
   mocks.request.mockReset().mockResolvedValue({});
   mocks.startAiRequest.mockReset();
@@ -297,7 +303,7 @@ describe('PromptPalette template variables', () => {
     render(<PromptPalette />);
     fireEvent.click(screen.getByRole('option', { name: /Plain prompt/ }));
 
-    expect(mocks.setComposerText).toHaveBeenCalledWith('Summarize the discussion.');
+    expect(mocks.insertComposerText).toHaveBeenCalledWith('Summarize the discussion.');
     expect(useUiStore.getState().promptPaletteOpen).toBe(false);
   });
 
@@ -318,7 +324,7 @@ describe('PromptPalette template variables', () => {
     render(<PromptPalette />);
     fireEvent.click(screen.getByRole('option', { name: /Code review/ }));
 
-    expect(mocks.setComposerText).not.toHaveBeenCalled();
+    expect(mocks.insertComposerText).not.toHaveBeenCalled();
     expect(screen.getByText('Fill in template variables')).toBeInTheDocument();
 
     const languageInput = screen.getByLabelText('language') as HTMLInputElement;
@@ -329,7 +335,7 @@ describe('PromptPalette template variables', () => {
     fireEvent.change(topicInput, { target: { value: 'error handling' } });
     fireEvent.click(screen.getByRole('button', { name: 'Insert' }));
 
-    expect(mocks.setComposerText).toHaveBeenCalledWith(
+    expect(mocks.insertComposerText).toHaveBeenCalledWith(
       'Review this TypeScript code for error handling (TypeScript).',
     );
     expect(useUiStore.getState().promptPaletteOpen).toBe(false);
@@ -353,12 +359,12 @@ describe('PromptLibrary insertion and variable-fill modal handoff', () => {
     render(<PromptLibrary />);
     fireEvent.click(screen.getByRole('button', { name: 'Insert' }));
 
-    expect(mocks.setComposerText).toHaveBeenCalledWith('Summarize the key decisions.');
+    expect(mocks.insertComposerText).toHaveBeenCalledWith('Summarize the key decisions.');
     expect(useUiStore.getState().pendingPrompt).toBeNull();
   });
 
   it('shows inline no-composer notice when direct insertion fails', () => {
-    mocks.setComposerText.mockReturnValue(false);
+    mocks.insertComposerText.mockReturnValue(false);
     const db = createDefaultDb(1000);
     db.prompts.plain = {
       id: 'plain',
@@ -399,7 +405,7 @@ describe('PromptLibrary insertion and variable-fill modal handoff', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Insert' }));
-    expect(mocks.setComposerText).not.toHaveBeenCalled();
+    expect(mocks.insertComposerText).not.toHaveBeenCalled();
     expect(useUiStore.getState().pendingPrompt?.id).toBe('review');
 
     const languageInput = screen.getByLabelText('language') as HTMLInputElement;
@@ -412,7 +418,7 @@ describe('PromptLibrary insertion and variable-fill modal handoff', () => {
     fireEvent.change(codeTextarea, { target: { value: snippet } });
     fireEvent.keyDown(codeTextarea, { key: 'Enter', ctrlKey: true });
 
-    expect(mocks.setComposerText).toHaveBeenCalledWith(
+    expect(mocks.insertComposerText).toHaveBeenCalledWith(
       'Review the following TypeScript change for correctness, edge cases, and maintainability. List concrete issues by severity and suggest minimal fixes:\n\nconst a = 1;\nconst b = 2;',
     );
     expect(useUiStore.getState().pendingPrompt).toBeNull();

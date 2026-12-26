@@ -7,15 +7,15 @@ import { useDialogFocus } from '@/ui/use-dialog-focus';
 import { makePrompt, resetUiStore } from '../helpers/test-harness';
 
 const mocks = vi.hoisted(() => ({
-  setComposerText: vi.fn((_text: string) => true),
+  insertComposerText: vi.fn((_text: string) => true),
 }));
 
 vi.mock('@/chatgpt/composer', () => ({
-  setComposerText: (text: string) => mocks.setComposerText(text),
+  insertComposerText: (text: string) => mocks.insertComposerText(text),
 }));
 
 beforeEach(() => {
-  mocks.setComposerText.mockReset().mockReturnValue(true);
+  mocks.insertComposerText.mockReset().mockReturnValue(true);
   resetUiStore();
 });
 
@@ -95,7 +95,7 @@ describe('PromptVariableDialog', () => {
 
     fireEvent.change(topicInput, { target: { value: 'closures' } });
 
-    mocks.setComposerText.mockReturnValueOnce(false);
+    mocks.insertComposerText.mockReturnValueOnce(false);
     fireEvent.submit(topicInput.closest('form')!);
 
     expect(screen.getByRole('alert')).toHaveTextContent('Open a chat before inserting a prompt.');
@@ -103,10 +103,10 @@ describe('PromptVariableDialog', () => {
     expect(levelInput.value).toBe('intermediate');
     expect(useUiStore.getState().pendingPrompt).not.toBeNull();
 
-    mocks.setComposerText.mockReturnValueOnce(true);
+    mocks.insertComposerText.mockReturnValueOnce(true);
     fireEvent.submit(topicInput.closest('form')!);
 
-    expect(mocks.setComposerText).toHaveBeenLastCalledWith(
+    expect(mocks.insertComposerText).toHaveBeenLastCalledWith(
       'Explain closures at a intermediate level.',
     );
     expect(useUiStore.getState().pendingPrompt).toBeNull();
@@ -134,7 +134,7 @@ describe('PromptVariableDialog', () => {
 
     fireEvent.keyDown(notesTextarea, { key: 'Enter', ctrlKey: true });
 
-    expect(mocks.setComposerText).toHaveBeenCalledWith(
+    expect(mocks.insertComposerText).toHaveBeenCalledWith(
       `Summarize these notes:\n\n${multilineNotes}`,
     );
     expect(useUiStore.getState().pendingPrompt).toBeNull();
