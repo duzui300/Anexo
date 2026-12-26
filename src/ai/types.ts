@@ -56,6 +56,18 @@ export const AI_REQUEST_LIMITS = {
   followups: FOLLOWUPS_LIMITS,
 } as const;
 
+export const AI_RUNTIME_LIMITS = {
+  maxConcurrentPerPort: 2,
+  maxConcurrentGlobal: 4,
+  maxStartsPerWindow: 20,
+  rateWindowMs: 60_000,
+  maxSseFrameChars: 256 * 1024,
+  maxStreamTextChars: 512 * 1024,
+  maxStreamBytes: 16 * 1024 * 1024,
+  maxJsonResponseBytes: 4 * 1024 * 1024,
+  maxErrorBodyBytes: 64 * 1024,
+} as const;
+
 const nonEmptyTrimmedString = (maxChars: number) =>
   z
     .string()

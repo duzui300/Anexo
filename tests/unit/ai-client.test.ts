@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { completeChat, testProvider } from '../../src/ai/client';
-import type { ProviderConfig } from '../../src/ai/types';
+import { AiError } from '../../src/ai/errors';
+import { AI_RUNTIME_LIMITS, type ProviderConfig } from '../../src/ai/types';
 
 function makeConfig(patch: Partial<ProviderConfig> = {}): ProviderConfig {
   return {
@@ -729,5 +730,329 @@ describe('testProvider', () => {
       Accept: 'application/json',
       Authorization: 'Bearer local-bound-key',
     });
+  });
+});
+
+function createChunkedResponse(
+  chunks: Uint8Array[],
+  options: {
+    status?: number;
+    ok?: boolean;
+    contentType?: string | null;
+    contentLength?: string | null;
+  } = {},
+) {
+  const status = options.status ?? 200;
+  const ok = options.ok ?? (status >= 200 && status < 300);
+  const contentType = options.contentType === undefined ? 'application/json' : options.contentType;
+  const cancel = vi.fn(async () => {});
+  const releaseLock = vi.fn();
+  const bodyCancel = vi.fn(async () => {});
+  let reads = 0;
+
+  const response = {
+    ok,
+    status,
+    headers: {
+      get: (name: string) => {
+        const lower = name.toLowerCase();
+        if (lower === 'content-type') return contentType;
+        if (lower === 'content-length') return options.contentLength ?? null;
+        return null;
+      },
+    },
+    body: {
+      cancel: bodyCancel,
+      getReader: () => ({
+        read: async () => {
+          if (reads < chunks.length) {
+            const value = chunks[reads]!;
+            reads += 1;
+            return { done: false, value };
+          }
+          return { done: true, value: undefined };
+        },
+        cancel,
+        releaseLock,
+      }),
+    },
+  } as unknown as Response;
+
+  return { response, cancel, releaseLock, bodyCancel, getReads: () => reads };
+}
+
+describe('completeChat and testProvider stream and response bounds', () => {
+  it('aborts and cancels the reader when accumulated streamed text exceeds maxStreamTextChars', async () => {
+    const encoder = new TextEncoder();
+    const chunkText = 'a'.repeat(64 * 1024);
+    const sseFrame = encoder.encode(
+      `data: ${JSON.stringify({ choices: [{ delta: { content: chunkText } }] })}\n\n`,
+    );
+    // 9 chunks * 64 KiB = 576 KiB > 512 KiB (maxStreamTextChars)
+    const chunks = Array.from({ length: 12 }, () => sseFrame);
+    const { response, cancel, releaseLock, getReads } = createChunkedResponse(chunks, {
+      contentType: 'text/event-stream',
+    });
+
+    let capturedSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        capturedSignal = init.signal ?? undefined;
+        return response;
+      }),
+    );
+
+    const deltas: string[] = [];
+    const error = await completeChat(makeConfig(), {
+      messages: [{ role: 'user', content: 'hi' }],
+      stream: true,
+      onDelta: (text) => deltas.push(text),
+    }).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(AiError);
+    expect(error).toMatchObject({
+      code: 'parse_error',
+      message: 'The provider response exceeded the maximum allowed length.',
+    });
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(releaseLock).toHaveBeenCalledTimes(1);
+    expect(getReads()).toBeLessThan(chunks.length);
+    expect(deltas.reduce((sum, part) => sum + part.length, 0)).toBeLessThanOrEqual(
+      AI_RUNTIME_LIMITS.maxStreamTextChars,
+    );
+  });
+
+  it('aborts and cancels the reader when raw SSE stream bytes (e.g. comment floods) exceed maxStreamBytes', async () => {
+    const encoder = new TextEncoder();
+    // Repeated small SSE comment frames that stay under maxSseFrameChars and produce zero text.
+    const commentChunk = encoder.encode(': keep-alive\n\n'.repeat(32_768));
+    const needed = Math.ceil(AI_RUNTIME_LIMITS.maxStreamBytes / commentChunk.byteLength) + 3;
+    const chunks = Array.from({ length: needed }, () => commentChunk);
+    const { response, cancel, releaseLock, getReads } = createChunkedResponse(chunks, {
+      contentType: 'text/event-stream',
+    });
+
+    let capturedSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        capturedSignal = init.signal ?? undefined;
+        return response;
+      }),
+    );
+
+    const error = await completeChat(makeConfig(), {
+      messages: [{ role: 'user', content: 'hi' }],
+      stream: true,
+    }).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(AiError);
+    expect(error).toMatchObject({
+      code: 'parse_error',
+      message: 'The provider stream exceeded the maximum allowed response size.',
+    });
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(releaseLock).toHaveBeenCalledTimes(1);
+    expect(getReads()).toBeLessThan(chunks.length);
+  });
+
+  it('aborts and cancels the reader when an incomplete SSE frame exceeds maxSseFrameChars', async () => {
+    const encoder = new TextEncoder();
+    const piece = encoder.encode('x'.repeat(64 * 1024));
+    const chunks = Array.from({ length: 8 }, () => piece);
+    const { response, cancel, releaseLock, getReads } = createChunkedResponse(chunks, {
+      contentType: 'text/event-stream',
+    });
+
+    let capturedSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        capturedSignal = init.signal ?? undefined;
+        return response;
+      }),
+    );
+
+    const error = await completeChat(makeConfig(), {
+      messages: [{ role: 'user', content: 'hi' }],
+      stream: true,
+    }).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(AiError);
+    expect(error).toMatchObject({
+      code: 'parse_error',
+      message: 'The provider stream exceeded the maximum SSE frame size.',
+    });
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(releaseLock).toHaveBeenCalledTimes(1);
+    expect(getReads()).toBeLessThan(chunks.length);
+  });
+
+  it('rejects oversized non-streaming JSON responses upfront via Content-Length without reading body', async () => {
+    const encoder = new TextEncoder();
+    const { response, bodyCancel, getReads } = createChunkedResponse([encoder.encode('{}')], {
+      contentType: 'application/json',
+      contentLength: String(AI_RUNTIME_LIMITS.maxJsonResponseBytes + 1),
+    });
+
+    let capturedSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        capturedSignal = init.signal ?? undefined;
+        return response;
+      }),
+    );
+
+    await expect(
+      completeChat(makeConfig(), {
+        messages: [{ role: 'user', content: 'hi' }],
+        stream: false,
+      }),
+    ).rejects.toMatchObject({
+      code: 'parse_error',
+      message: 'The provider response exceeded the maximum allowed size.',
+    });
+
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(bodyCancel).toHaveBeenCalledTimes(1);
+    expect(getReads()).toBe(0);
+  });
+
+  it('aborts chunked non-streaming JSON responses at maxJsonResponseBytes', async () => {
+    const encoder = new TextEncoder();
+    const chunk = encoder.encode('a'.repeat(512 * 1024));
+    const needed = Math.ceil(AI_RUNTIME_LIMITS.maxJsonResponseBytes / chunk.byteLength) + 2;
+    const chunks = Array.from({ length: needed }, () => chunk);
+    const { response, cancel, releaseLock, getReads } = createChunkedResponse(chunks, {
+      contentType: 'application/json',
+    });
+
+    let capturedSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        capturedSignal = init.signal ?? undefined;
+        return response;
+      }),
+    );
+
+    await expect(
+      completeChat(makeConfig(), {
+        messages: [{ role: 'user', content: 'hi' }],
+        stream: false,
+      }),
+    ).rejects.toMatchObject({
+      code: 'parse_error',
+      message: 'The provider response exceeded the maximum allowed size.',
+    });
+
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(releaseLock).toHaveBeenCalledTimes(1);
+    expect(getReads()).toBeLessThan(chunks.length);
+  });
+
+  it('parses bounded chunked non-streaming JSON responses normally when under the limit', async () => {
+    const encoder = new TextEncoder();
+    const payload = JSON.stringify({
+      choices: [{ message: { content: 'Chunked JSON ok' } }],
+      usage: { total_tokens: 7 },
+    });
+    const midpoint = Math.floor(payload.length / 2);
+    const { response, cancel, releaseLock } = createChunkedResponse([
+      encoder.encode(payload.slice(0, midpoint)),
+      encoder.encode(payload.slice(midpoint)),
+    ]);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response),
+    );
+
+    const result = await completeChat(makeConfig(), {
+      messages: [{ role: 'user', content: 'hi' }],
+      stream: false,
+    });
+
+    expect(result).toEqual({ text: 'Chunked JSON ok', usage: { total_tokens: 7 } });
+    expect(cancel).not.toHaveBeenCalled();
+    expect(releaseLock).toHaveBeenCalledTimes(1);
+  });
+
+  it('caps oversized HTTP error bodies via Content-Length and chunked streams while redacting secrets', async () => {
+    const secret = 'sk-error-body-secret-123';
+    const encoder = new TextEncoder();
+
+    // 1. Upfront Content-Length exceeds maxErrorBodyBytes in completeChat
+    const oversizedHeader = createChunkedResponse([encoder.encode('should-not-read')], {
+      status: 500,
+      ok: false,
+      contentLength: String(AI_RUNTIME_LIMITS.maxErrorBodyBytes + 1),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => oversizedHeader.response),
+    );
+
+    await expect(
+      completeChat(makeConfig({ apiKey: secret }), {
+        messages: [{ role: 'user', content: 'hi' }],
+      }),
+    ).rejects.toMatchObject({
+      code: 'provider_error',
+      status: 500,
+      message: 'Provider returned HTTP 500.',
+    });
+    expect(oversizedHeader.bodyCancel).toHaveBeenCalledTimes(1);
+    expect(oversizedHeader.getReads()).toBe(0);
+
+    // 2. Chunked error body exceeds maxErrorBodyBytes in completeChat
+    const chunk1 = encoder.encode(`Error with ${secret}: ${'e'.repeat(32 * 1024)}`);
+    const chunk2 = encoder.encode('f'.repeat(40 * 1024));
+    const chunk3 = encoder.encode('g'.repeat(40 * 1024));
+    const chunkedError = createChunkedResponse([chunk1, chunk2, chunk3], {
+      status: 429,
+      ok: false,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => chunkedError.response),
+    );
+
+    const err = await completeChat(makeConfig({ apiKey: secret }), {
+      messages: [{ role: 'user', content: 'hi' }],
+    }).catch((e: unknown) => e);
+
+    expect(err).toMatchObject({
+      code: 'rate_limited',
+      status: 429,
+    });
+    expect((err as Error).message).toContain('[redacted]');
+    expect((err as Error).message).not.toContain(secret);
+    expect(chunkedError.cancel).toHaveBeenCalledTimes(1);
+    expect(chunkedError.releaseLock).toHaveBeenCalledTimes(1);
+    expect(chunkedError.getReads()).toBe(2);
+
+    // 3. Oversized error body in testProvider
+    const testProviderErr = createChunkedResponse([chunk1, chunk2, chunk3], {
+      status: 502,
+      ok: false,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => testProviderErr.response),
+    );
+
+    await expect(testProvider(makeConfig({ apiKey: secret }))).rejects.toMatchObject({
+      code: 'provider_error',
+      status: 502,
+    });
+    expect(testProviderErr.cancel).toHaveBeenCalledTimes(1);
+    expect(testProviderErr.getReads()).toBe(2);
   });
 });
