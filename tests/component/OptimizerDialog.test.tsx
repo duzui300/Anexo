@@ -1,9 +1,25 @@
+import { useRef } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AI_REQUEST_LIMITS, AiSemanticRequestSchema } from '@/ai/types';
 import { OptimizerDialog } from '@/app/overlay/OptimizerDialog';
 import { useUiStore } from '@/stores/ui-store';
+import { useDialogFocus } from '@/ui/use-dialog-focus';
 import { resetUiStore } from '../helpers/test-harness';
+
+function BaseModal({ onClose }: { onClose: () => void }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  useDialogFocus(dialogRef, onClose, triggerRef);
+
+  return (
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Base modal">
+      <button ref={triggerRef} type="button">
+        Base action
+      </button>
+    </div>
+  );
+}
 
 interface MockStreamState {
   status: 'idle' | 'streaming' | 'done' | 'error';
@@ -47,6 +63,9 @@ vi.mock('@/chatgpt/context', () => ({
 
 vi.mock('@/platform/messaging', () => ({
   request: (msg: unknown) => mocks.request(msg),
+  openOptionsPage: () => {
+    void Promise.resolve(mocks.request({ type: 'ui:openOptions' })).catch(() => {});
+  },
 }));
 
 vi.mock('wxt/browser', async () => {
@@ -200,5 +219,65 @@ describe('OptimizerDialog', () => {
       expect(parsed.data.input.length).toBe(AI_REQUEST_LIMITS.optimizer.maxInputChars);
       expect(parsed.data.context).toHaveLength(AI_REQUEST_LIMITS.optimizer.maxContextMessages);
     }
+  });
+
+  it('focuses the prompt textarea on open, traps Tab and Shift+Tab inside the dialog, and restores focus on close', async () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Open optimizer';
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    mocks.stream.status = 'done';
+    mocks.stream.text = '<enhanced>Polished prompt</enhanced>';
+
+    render(<OptimizerDialog />);
+    await waitFor(() => expect(mocks.stream.start).toHaveBeenCalled());
+
+    const closeButton = screen.getByRole('button', { name: 'Close' });
+    const textarea = screen.getByRole('textbox');
+    const useButton = screen.getByRole('button', { name: 'Use prompt' });
+
+    expect(document.activeElement).toBe(textarea);
+
+    // Shift+Tab from first focusable element wraps to last
+    closeButton.focus();
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(useButton);
+
+    // Tab from last focusable element wraps to first
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeButton);
+
+    // Closing restores prior focus
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useUiStore.getState().optimizerOpen).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.remove();
+  });
+
+  it('closes only OptimizerDialog on Escape when stacked above another useDialogFocus modal and restores focus to it', async () => {
+    const closeBase = vi.fn();
+
+    render(
+      <>
+        <BaseModal onClose={closeBase} />
+        <OptimizerDialog />
+      </>,
+    );
+    await waitFor(() => expect(mocks.stream.start).toHaveBeenCalled());
+
+    const baseButton = screen.getByRole('button', { name: 'Base action' });
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(mocks.stream.cancel).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState().optimizerOpen).toBe(false);
+    expect(closeBase).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(baseButton);
+
+    // Next Escape dismisses the underlying modal
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(closeBase).toHaveBeenCalledTimes(1);
   });
 });

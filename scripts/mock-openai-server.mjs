@@ -12,6 +12,8 @@ const MODELS = [
   'mock-optimizer',
   'mock-followups',
   'mock-session-agent',
+  'mock-session-agent-inspect',
+  'mock-session-agent-mixed',
   'mock-401',
   'mock-429',
   'mock-slow',
@@ -54,7 +56,14 @@ function sendDone(res) {
   res.end();
 }
 
-function textFor(model) {
+function hasInspectedExcerpts(payload) {
+  if (!Array.isArray(payload?.messages)) return false;
+  return payload.messages.some(
+    (msg) => typeof msg?.content === 'string' && msg.content.includes('### id="'),
+  );
+}
+
+function textFor(model, payload) {
   switch (model) {
     case 'mock-optimizer':
       return '<enhanced>Rewrite this as a clear, detailed prompt with explicit scope and output format.</enhanced>';
@@ -75,13 +84,72 @@ function textFor(model) {
         ]),
         '</session_actions>',
       ].join('\n');
+    case 'mock-session-agent-inspect':
+      if (hasInspectedExcerpts(payload)) {
+        return [
+          'After inspecting the selected chat excerpts, here is the updated folder plan.',
+          '',
+          '<session_actions>',
+          JSON.stringify([
+            { type: 'create_folder', name: 'Inspected Research', color: '#5b8a72' },
+            {
+              type: 'move_conversations',
+              conversationIds: ['conv-anexo-1'],
+              folderName: 'Inspected Research',
+            },
+          ]),
+          '</session_actions>',
+        ].join('\n');
+      }
+      return [
+        'I need to inspect these two conversations before deciding how to file them.',
+        '',
+        '<session_actions>',
+        JSON.stringify([
+          {
+            type: 'inspect_conversations',
+            conversationIds: ['conv-anexo-1', 'conv-anexo-2'],
+            reason: 'Need excerpts to classify accurately.',
+          },
+        ]),
+        '</session_actions>',
+      ].join('\n');
+    case 'mock-session-agent-mixed':
+      return [
+        'Here is a mixed plan with local folders, remote edits, and cleanup.',
+        '',
+        '<session_actions>',
+        JSON.stringify([
+          { type: 'create_folder', name: 'Mixed Plan Folder', color: '#6b7fa3' },
+          {
+            type: 'move_conversations',
+            conversationIds: ['conv-anexo-1'],
+            folderName: 'Mixed Plan Folder',
+          },
+          {
+            type: 'rename_conversation',
+            conversationId: 'conv-anexo-1',
+            title: 'Bookmark Architecture Notes',
+          },
+          {
+            type: 'archive_conversations',
+            conversationIds: ['conv-anexo-1', 'ghost-conv-1'],
+            archived: true,
+          },
+          {
+            type: 'delete_conversations',
+            conversationIds: ['conv-anexo-2', 'ghost-conv-2'],
+          },
+        ]),
+        '</session_actions>',
+      ].join('\n');
     default:
       return 'Hello from the Anexo mock provider.';
   }
 }
 
-function streamText(res, model) {
-  const text = textFor(model);
+function streamText(res, model, payload) {
+  const text = textFor(model, payload);
   const chunks = text.match(/.{1,12}/gs) ?? [text];
   let i = 0;
   const timer = setInterval(() => {
@@ -157,6 +225,7 @@ const server = createServer(async (req, res) => {
       messageCount: Array.isArray(payload?.messages) ? payload.messages.length : 0,
       firstRole: payload?.messages?.[0]?.role ?? null,
       hasAuth: Boolean(authHeader),
+      hasInspectedExcerpts: hasInspectedExcerpts(payload),
     };
     lastRequest = record;
     lastRequestByModel.set(model, record);
@@ -181,7 +250,7 @@ const server = createServer(async (req, res) => {
 
     if (payload?.stream === true) {
       sseHead(res);
-      streamText(res, model);
+      streamText(res, model, payload);
       return;
     }
 
@@ -193,7 +262,7 @@ const server = createServer(async (req, res) => {
       choices: [
         {
           index: 0,
-          message: { role: 'assistant', content: textFor(model) },
+          message: { role: 'assistant', content: textFor(model, payload) },
           finish_reason: 'stop',
         },
       ],

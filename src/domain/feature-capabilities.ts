@@ -10,6 +10,10 @@ export function isBoardAvailable(features: FeatureSettings): boolean {
   return features.sidebar;
 }
 
+export function isBulkAvailable(features: FeatureSettings): boolean {
+  return features.sidebar && features.bulk;
+}
+
 export function isNotesInteractive(features: FeatureSettings): boolean {
   return features.rightRail && features.notes;
 }

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { CheckSquare, MoreHorizontal, Plus, Square, Star } from 'lucide-react';
+import { buildConversationPath } from '@/chatgpt/origin';
 import { getConversationId } from '@/chatgpt/selectors';
 import type { Folder } from '@/data/schema';
 import { folderColor } from '@/domain/folder-colors';
@@ -10,7 +11,8 @@ import { formatConversationError } from '@/features/conversations/format-convers
 import { useConversationDelete, useConversationPatch } from '@/features/conversations/hooks';
 import { useBulkConversationActions } from '@/features/conversations/use-bulk-conversation-actions';
 import { t, type MessageKey } from '@/i18n';
-import { dispatchAndCommit } from '@/stores/actions';
+import { dispatchAndCommit, updateSettings } from '@/stores/actions';
+import { useUiStore } from '@/stores/ui-store';
 import type { ConversationSummary, ProjectSummary } from '@/types/chatgpt';
 import { InlineRenameInput } from '@/ui/primitives/InlineRenameInput';
 import { useInfiniteScrollSentinel } from '@/ui/use-infinite-scroll-sentinel';
@@ -27,14 +29,28 @@ export const TIME_KEYS: Record<TimeBucket, MessageKey> = {
   older: 'time.older',
 };
 
+function safeConversationHref(conversationId: string): string | undefined {
+  try {
+    return buildConversationPath(conversationId);
+  } catch {
+    return undefined;
+  }
+}
+
 interface ConversationSectionProps {
   items: ConversationSummary[];
   total: number | null;
+  loadedCount?: number;
+  totalCount?: number | null;
+  isFiltered?: boolean;
   loading: boolean;
   error: unknown;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
+  sentinelEnabled?: boolean;
+  autoPaused?: boolean;
   onLoadMore: () => void;
+  onManualLoadMore?: () => void;
   onRetry: () => void;
   searchQuery: string;
   selected: FolderSelection;
@@ -45,16 +61,23 @@ interface ConversationSectionProps {
   selectionResetKey?: string;
   bulkEnabled: boolean;
   exportEnabled: boolean;
+  notesEnabled?: boolean;
 }
 
 export function ConversationSection({
   items,
   total,
+  loadedCount,
+  totalCount,
+  isFiltered = false,
   loading,
   error,
   hasNextPage,
   isFetchingNextPage,
+  sentinelEnabled,
+  autoPaused = false,
   onLoadMore,
+  onManualLoadMore,
   onRetry,
   searchQuery,
   selected,
@@ -65,9 +88,12 @@ export function ConversationSection({
   selectionResetKey,
   bulkEnabled,
   exportEnabled,
+  notesEnabled = false,
 }: ConversationSectionProps) {
   const patch = useConversationPatch();
   const deleteChat = useConversationDelete();
+  const openNoteTarget = useUiStore((state) => state.openNoteTarget);
+  const openConversationDetails = useUiStore((state) => state.openConversationDetails);
   const [menu, setMenu] = useState<{ conversationId: string; anchor: HTMLButtonElement } | null>(
     null,
   );
@@ -75,7 +101,15 @@ export function ConversationSection({
   const { exportingId, exportNotice, exportConversation } = useConversationExport({
     onExportStart: () => setMenu(null),
   });
-  const sentinelRef = useInfiniteScrollSentinel({ enabled: hasNextPage, onLoadMore });
+  const effectiveLoadedCount = loadedCount ?? items.length;
+  const effectiveTotalCount = totalCount === undefined ? total : totalCount;
+  const handleManualLoadMore = onManualLoadMore ?? onLoadMore;
+  const sentinelRef = useInfiniteScrollSentinel({
+    enabled: sentinelEnabled ?? (hasNextPage && !error),
+    busy: isFetchingNextPage,
+    triggerKey: effectiveLoadedCount,
+    onLoadMore,
+  });
   const visibleIds = useMemo(() => items.map((item) => item.id), [items]);
   const {
     selectionActive,
@@ -142,6 +176,29 @@ export function ConversationSection({
     await dispatchAndCommit({ kind: 'conversation/move', conversationId: id, folderId });
   };
 
+  const openInNewTab = (conversationId: string) => {
+    let path: string;
+    try {
+      path = buildConversationPath(conversationId);
+    } catch {
+      return;
+    }
+    window.open(path, '_blank', 'noopener,noreferrer');
+  };
+
+  const addConversationNote = (conversation: ConversationSummary) => {
+    openNoteTarget({
+      conversationId: conversation.id,
+      conversationTitle: conversation.title,
+      messageId: null,
+      messageIndex: 0,
+      role: 'unknown',
+      anchorText: null,
+      previewText: conversation.title,
+    });
+    void updateSettings({ ui: { railTab: 'notes', railOpen: true } }).catch(() => {});
+  };
+
   const emptyText = searchQuery
     ? t('sidebar.noResults')
     : selected !== 'all' && selected !== 'unfiled'
@@ -201,6 +258,16 @@ export function ConversationSection({
           {t('sidebar.searchResults', { query: searchQuery })}
         </div>
       ) : null}
+      {hasNextPage && isFiltered && items.length > 0 ? (
+        <div className="ax-conv-partial-note">
+          {effectiveTotalCount !== null
+            ? t('sidebar.partialLoadedNoteWithTotal', {
+                loaded: effectiveLoadedCount,
+                total: effectiveTotalCount,
+              })
+            : t('sidebar.partialLoadedNote', { loaded: effectiveLoadedCount })}
+        </div>
+      ) : null}
       {exportNotice ? <div className="ax-sidebar__notice">{exportNotice}</div> : null}
 
       {loading && items.length === 0 ? (
@@ -221,7 +288,32 @@ export function ConversationSection({
       ) : null}
 
       {!loading && !error && items.length === 0 ? (
-        <div className="ax-empty">{emptyText}</div>
+        hasNextPage ? (
+          <div className="ax-empty ax-conv-partial-empty">
+            <span>
+              {isFetchingNextPage
+                ? t('sidebar.loading')
+                : effectiveTotalCount !== null
+                  ? t('sidebar.partialEmptyWithTotal', {
+                      loaded: effectiveLoadedCount,
+                      total: effectiveTotalCount,
+                    })
+                  : t('sidebar.partialEmpty', { loaded: effectiveLoadedCount })}
+            </span>
+            {autoPaused && !isFetchingNextPage ? <span>{t('sidebar.autoLoadPaused')}</span> : null}
+            {!isFetchingNextPage ? (
+              <button
+                type="button"
+                className="ax-btn ax-conv-load-more"
+                onClick={handleManualLoadMore}
+              >
+                {t('sidebar.loadMore')}
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <div className="ax-empty">{emptyText}</div>
+        )
       ) : null}
 
       {groups.map((group) => (
@@ -235,6 +327,7 @@ export function ConversationSection({
               : null;
             const open = menu?.conversationId === conversation.id;
             const renaming = renamingId === conversation.id;
+            const href = safeConversationHref(conversation.id);
 
             return (
               <div key={conversation.id} className="ax-conv-item">
@@ -251,7 +344,11 @@ export function ConversationSection({
                       />
                     </label>
                   ) : null}
-                  <a className="ax-conv-row__link" href={`/c/${conversation.id}`}>
+                  <a
+                    className="ax-conv-row__link"
+                    href={href}
+                    aria-disabled={href === undefined ? true : undefined}
+                  >
                     {assigned ? (
                       <span
                         className="ax-folder-dot ax-folder-dot--small"
@@ -306,8 +403,12 @@ export function ConversationSection({
                     anchor={menu.anchor}
                     exportEnabled={exportEnabled}
                     exporting={exportingId === conversation.id}
+                    notesEnabled={notesEnabled}
                     onClose={() => setMenu(null)}
                     onMove={(folderId) => move(conversation.id, folderId)}
+                    onOpenInNewTab={() => openInNewTab(conversation.id)}
+                    onAddNote={() => addConversationNote(conversation)}
+                    onOpenDetails={() => openConversationDetails(conversation)}
                     onToggleStar={() =>
                       patch.mutate({
                         id: conversation.id,
@@ -330,7 +431,20 @@ export function ConversationSection({
 
       {hasNextPage ? (
         <div ref={sentinelRef} className="ax-conv-sentinel">
-          {isFetchingNextPage ? t('sidebar.loading') : null}
+          {isFetchingNextPage ? (
+            t('sidebar.loading')
+          ) : !error && items.length > 0 ? (
+            <>
+              {autoPaused ? <span>{t('sidebar.autoLoadPaused')}</span> : null}
+              <button
+                type="button"
+                className="ax-btn ax-conv-load-more"
+                onClick={handleManualLoadMore}
+              >
+                {t('sidebar.loadMore')}
+              </button>
+            </>
+          ) : null}
         </div>
       ) : null}
 

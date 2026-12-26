@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { MessageRole, Prompt } from '@/data/schema';
+import type { ConversationSummary } from '@/types/chatgpt';
 
 export type CommandCenterSection = 'general' | 'library' | 'about';
 
@@ -10,11 +11,24 @@ export interface NoteTarget {
   messageIndex: number;
   role: MessageRole;
   anchorText: string | null;
+  previewText?: string | null;
+  anchorOccurrence?: number;
+  anchorPrefix?: string;
+  anchorSuffix?: string;
 }
 
 export interface PromptDraft {
   label: string;
   content: string;
+}
+
+export type JumpFeedbackSource = 'minimap' | 'bookmarks' | 'notes' | 'handoff';
+
+export interface JumpFeedback {
+  message: string;
+  conversationId: string | null;
+  source: JumpFeedbackSource;
+  nonce: number;
 }
 
 interface UiState {
@@ -27,8 +41,10 @@ interface UiState {
   paletteOpen: boolean;
   organizerRequest: { folderId: string; nonce: number } | null;
   noteTarget: NoteTarget | null;
+  detailsConversation: ConversationSummary | null;
   promptDraft: PromptDraft | null;
   pendingPrompt: Prompt | null;
+  jumpFeedback: JumpFeedback | null;
   openCommandCenter: (section?: CommandCenterSection) => void;
   closeCommandCenter: () => void;
   openBoard: () => void;
@@ -42,13 +58,18 @@ interface UiState {
   requestOrganizer: (folderId?: string) => void;
   openNoteTarget: (target: NoteTarget) => void;
   closeNoteTarget: () => void;
+  openConversationDetails: (conversation: ConversationSummary) => void;
+  closeConversationDetails: () => void;
   openPromptDraft: (draft: PromptDraft) => void;
   closePromptDraft: () => void;
   openPromptVariables: (prompt: Prompt) => void;
   closePromptVariables: () => void;
+  setJumpFeedback: (feedback: Omit<JumpFeedback, 'nonce'>) => void;
+  clearJumpFeedback: () => void;
 }
 
 let organizerRequestNonce = 0;
+let jumpFeedbackNonce = 0;
 
 export const useUiStore = create<UiState>((set) => ({
   commandCenterOpen: false,
@@ -60,8 +81,10 @@ export const useUiStore = create<UiState>((set) => ({
   paletteOpen: false,
   organizerRequest: null,
   noteTarget: null,
+  detailsConversation: null,
   promptDraft: null,
   pendingPrompt: null,
+  jumpFeedback: null,
   openCommandCenter: (section = 'general') =>
     set({ commandCenterOpen: true, commandCenterSection: section, boardOpen: false }),
   closeCommandCenter: () => set({ commandCenterOpen: false, commandCenterSection: 'general' }),
@@ -77,6 +100,8 @@ export const useUiStore = create<UiState>((set) => ({
     set({ organizerRequest: { folderId, nonce: (organizerRequestNonce += 1) } }),
   openNoteTarget: (target) => set({ noteTarget: target }),
   closeNoteTarget: () => set({ noteTarget: null }),
+  openConversationDetails: (conversation) => set({ detailsConversation: conversation }),
+  closeConversationDetails: () => set({ detailsConversation: null }),
   openPromptDraft: (draft) =>
     set({
       promptDraft: draft,
@@ -86,4 +111,7 @@ export const useUiStore = create<UiState>((set) => ({
   closePromptDraft: () => set({ promptDraft: null }),
   openPromptVariables: (prompt) => set({ pendingPrompt: prompt }),
   closePromptVariables: () => set({ pendingPrompt: null }),
+  setJumpFeedback: (feedback) =>
+    set({ jumpFeedback: { ...feedback, nonce: (jumpFeedbackNonce += 1) } }),
+  clearJumpFeedback: () => set({ jumpFeedback: null }),
 }));

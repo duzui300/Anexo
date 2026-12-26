@@ -1,44 +1,81 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DbCommand } from '@/data/commands';
 import { createDefaultDb, DEFAULT_SETTINGS } from '@/data/defaults';
-import { BACKUP_PREFIX, DB_KEY, LEGACY_SESSION_AI_HISTORY_KEY, MAX_BACKUPS } from '@/data/keys';
+import {
+  BACKUP_PREFIX,
+  DB_KEY,
+  LEGACY_SESSION_AI_HISTORY_KEY,
+  MAX_BACKUPS,
+  PENDING_FOLDER_SESSION_PREFIX,
+  PENDING_JUMP_SESSION_PREFIX,
+  SESSION_SECRET_KEY,
+} from '@/data/keys';
 import { DbTooNewError } from '@/data/migrations';
 import { SCHEMA_VERSION, type Folder } from '@/data/schema';
 
 const { storage, mocks } = vi.hoisted(() => {
   const store = new Map<string, unknown>();
+  const sessionStore = new Map<string, unknown>();
 
-  const getImpl = async (key: string | string[] | null): Promise<Record<string, unknown>> => {
-    if (key === null) {
-      return Object.fromEntries(Array.from(store.entries(), ([k, v]) => [k, structuredClone(v)]));
-    }
-    if (Array.isArray(key)) {
-      const result: Record<string, unknown> = {};
-      for (const k of key) {
-        if (store.has(k)) result[k] = structuredClone(store.get(k));
+  const makeStorageImpl = (map: Map<string, unknown>) => {
+    const getImpl = async (key: string | string[] | null): Promise<Record<string, unknown>> => {
+      if (key === null) {
+        return Object.fromEntries(Array.from(map.entries(), ([k, v]) => [k, structuredClone(v)]));
       }
-      return result;
-    }
-    return store.has(key) ? { [key]: structuredClone(store.get(key)) } : {};
+      if (Array.isArray(key)) {
+        const result: Record<string, unknown> = {};
+        for (const k of key) {
+          if (map.has(k)) result[k] = structuredClone(map.get(k));
+        }
+        return result;
+      }
+      return map.has(key) ? { [key]: structuredClone(map.get(key)) } : {};
+    };
+
+    const setImpl = async (items: Record<string, unknown>): Promise<void> => {
+      for (const [k, v] of Object.entries(items)) {
+        map.set(k, structuredClone(v));
+      }
+    };
+
+    const removeImpl = async (keys: string | string[]): Promise<void> => {
+      const list = Array.isArray(keys) ? keys : [keys];
+      for (const k of list) {
+        map.delete(k);
+      }
+    };
+
+    return { getImpl, setImpl, removeImpl };
   };
 
-  const setImpl = async (items: Record<string, unknown>): Promise<void> => {
-    for (const [k, v] of Object.entries(items)) {
-      store.set(k, structuredClone(v));
-    }
-  };
-
-  const removeImpl = async (keys: string | string[]): Promise<void> => {
-    const list = Array.isArray(keys) ? keys : [keys];
-    for (const k of list) {
-      store.delete(k);
-    }
-  };
+  const { getImpl, setImpl, removeImpl } = makeStorageImpl(store);
+  const {
+    getImpl: sessionGetImpl,
+    setImpl: sessionSetImpl,
+    removeImpl: sessionRemoveImpl,
+  } = makeStorageImpl(sessionStore);
 
   const storageLocal = {
     get: vi.fn(getImpl),
     set: vi.fn(setImpl),
     remove: vi.fn(removeImpl),
+    setAccessLevel: vi.fn(async (_opts: { accessLevel: string }) => {}),
+  };
+
+  const storageSession = {
+    get: vi.fn(sessionGetImpl),
+    set: vi.fn(sessionSetImpl),
+    remove: vi.fn(sessionRemoveImpl),
+    setAccessLevel: vi.fn(async (_opts: { accessLevel: string }) => {}),
+  };
+
+  const tabs = {
+    query: vi.fn<(queryInfo: { url?: string[] }) => Promise<Array<{ id?: number }>>>(
+      async () => [],
+    ),
+    sendMessage: vi.fn<(tabId: number, message: unknown) => Promise<unknown>>(
+      async () => undefined,
+    ),
   };
 
   const permissions = {
@@ -55,12 +92,18 @@ const { storage, mocks } = vi.hoisted(() => {
   return {
     storage: {
       store,
+      sessionStore,
       getImpl,
       setImpl,
       removeImpl,
+      sessionGetImpl,
+      sessionSetImpl,
+      sessionRemoveImpl,
     },
     mocks: {
       storageLocal,
+      storageSession,
+      tabs,
       permissions,
       runtime,
       clearApiKey: vi.fn(async () => {}),
@@ -74,7 +117,9 @@ vi.mock('wxt/browser', () => ({
   browser: {
     storage: {
       local: mocks.storageLocal,
+      session: mocks.storageSession,
     },
+    tabs: mocks.tabs,
     permissions: mocks.permissions,
     runtime: mocks.runtime,
   },
@@ -127,12 +172,27 @@ function createDeferred(): { promise: Promise<void>; resolve: () => void } {
 beforeEach(() => {
   resetDbCache();
   storage.store.clear();
+  storage.sessionStore.clear();
   mocks.storageLocal.get.mockReset();
   mocks.storageLocal.get.mockImplementation(storage.getImpl);
   mocks.storageLocal.set.mockReset();
   mocks.storageLocal.set.mockImplementation(storage.setImpl);
   mocks.storageLocal.remove.mockReset();
   mocks.storageLocal.remove.mockImplementation(storage.removeImpl);
+  mocks.storageLocal.setAccessLevel.mockReset();
+  mocks.storageLocal.setAccessLevel.mockResolvedValue(undefined);
+  mocks.storageSession.get.mockReset();
+  mocks.storageSession.get.mockImplementation(storage.sessionGetImpl);
+  mocks.storageSession.set.mockReset();
+  mocks.storageSession.set.mockImplementation(storage.sessionSetImpl);
+  mocks.storageSession.remove.mockReset();
+  mocks.storageSession.remove.mockImplementation(storage.sessionRemoveImpl);
+  mocks.storageSession.setAccessLevel.mockReset();
+  mocks.storageSession.setAccessLevel.mockResolvedValue(undefined);
+  mocks.tabs.query.mockReset();
+  mocks.tabs.query.mockResolvedValue([]);
+  mocks.tabs.sendMessage.mockReset();
+  mocks.tabs.sendMessage.mockResolvedValue(undefined);
   mocks.clearApiKey.mockReset();
   mocks.clearApiKey.mockResolvedValue(undefined);
   mocks.permissions.getAll.mockReset();
@@ -694,6 +754,31 @@ describe('db-service replace and reset commands', () => {
     expect(storage.store.has(LEGACY_SESSION_AI_HISTORY_KEY)).toBe(false);
     expect(mocks.storageLocal.remove).toHaveBeenCalledWith(LEGACY_SESSION_AI_HISTORY_KEY);
   });
+
+  it('clears all session tab handoffs on db/reset and db/resetWorkspace while keeping unrelated session keys', async () => {
+    await initDb();
+    storage.sessionStore.set(`${PENDING_JUMP_SESSION_PREFIX}10`, { conversationId: 'c1' });
+    storage.sessionStore.set(`${PENDING_FOLDER_SESSION_PREFIX}20`, { folderId: 'f1' });
+    storage.sessionStore.set(SESSION_SECRET_KEY, { keep: 'secret' });
+    storage.sessionStore.set('anexo:otherSession', { keep: true });
+
+    await dispatchCommand({ kind: 'db/resetWorkspace' });
+
+    expect(storage.sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}10`)).toBe(false);
+    expect(storage.sessionStore.has(`${PENDING_FOLDER_SESSION_PREFIX}20`)).toBe(false);
+    expect(storage.sessionStore.get(SESSION_SECRET_KEY)).toEqual({ keep: 'secret' });
+    expect(storage.sessionStore.get('anexo:otherSession')).toEqual({ keep: true });
+
+    storage.sessionStore.set(`${PENDING_JUMP_SESSION_PREFIX}30`, { conversationId: 'c2' });
+    storage.sessionStore.set(`${PENDING_FOLDER_SESSION_PREFIX}40`, { folderId: 'f2' });
+
+    await dispatchCommand({ kind: 'db/reset' });
+
+    expect(storage.sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}30`)).toBe(false);
+    expect(storage.sessionStore.has(`${PENDING_FOLDER_SESSION_PREFIX}40`)).toBe(false);
+    expect(storage.sessionStore.get(SESSION_SECRET_KEY)).toEqual({ keep: 'secret' });
+    expect(storage.sessionStore.get('anexo:otherSession')).toEqual({ keep: true });
+  });
 });
 
 describe('db-service optional host permission reconciliation', () => {
@@ -831,5 +916,100 @@ describe('db-service optional host permission reconciliation', () => {
     const reset = await dispatchCommand({ kind: 'db/reset' });
     expect(reset.settings.ai.enabled).toBe(false);
     expect(mocks.logWarn).toHaveBeenCalled();
+  });
+});
+
+describe('db-service trusted local storage access and tab broadcasts', () => {
+  it('enforces TRUSTED_CONTEXTS access level before reads and writes', async () => {
+    await initDb();
+    expect(mocks.storageLocal.setAccessLevel).toHaveBeenCalledWith({
+      accessLevel: 'TRUSTED_CONTEXTS',
+    });
+
+    mocks.storageLocal.setAccessLevel.mockClear();
+    await dispatchCommand({ kind: 'settings/patch', patch: { theme: 'dark' } });
+    expect(mocks.storageLocal.setAccessLevel).toHaveBeenCalledWith({
+      accessLevel: 'TRUSTED_CONTEXTS',
+    });
+  });
+
+  it('broadcasts committed updates from dispatchCommand and restoreBackup to ChatGPT tabs and ignores unmounted tab rejections', async () => {
+    await initDb();
+    mocks.tabs.query.mockResolvedValue([{ id: 101 }, { id: undefined }, { id: 202 }]);
+    mocks.tabs.sendMessage
+      .mockRejectedValueOnce(
+        new Error('Could not establish connection. Receiving end does not exist.'),
+      )
+      .mockResolvedValueOnce(undefined);
+
+    const updated = await dispatchCommand({
+      kind: 'folder/create',
+      folder: makeFolder('f1', 'Work'),
+    });
+
+    expect(mocks.tabs.query).toHaveBeenCalledWith({
+      url: ['https://chatgpt.com/*', 'https://chat.openai.com/*'],
+    });
+    expect(mocks.tabs.sendMessage).toHaveBeenCalledTimes(2);
+    expect(mocks.tabs.sendMessage).toHaveBeenNthCalledWith(1, 101, {
+      type: 'db:updated',
+      db: updated,
+    });
+    expect(mocks.tabs.sendMessage).toHaveBeenNthCalledWith(2, 202, {
+      type: 'db:updated',
+      db: updated,
+    });
+
+    // Trigger a backup via db/resetWorkspace, then restore it and verify broadcast on restoreBackup.
+    await dispatchCommand({ kind: 'db/resetWorkspace' });
+    const backups = await listBackups();
+    expect(backups.length).toBeGreaterThan(0);
+
+    mocks.tabs.query.mockClear();
+    mocks.tabs.sendMessage.mockClear();
+    mocks.tabs.query.mockResolvedValue([{ id: 303 }]);
+    mocks.tabs.sendMessage.mockResolvedValue(undefined);
+
+    const restored = await restoreBackup(backups[0]!.key);
+    expect(mocks.tabs.query).toHaveBeenCalledWith({
+      url: ['https://chatgpt.com/*', 'https://chat.openai.com/*'],
+    });
+    expect(mocks.tabs.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.tabs.sendMessage).toHaveBeenCalledWith(303, {
+      type: 'db:updated',
+      db: restored,
+    });
+  });
+
+  it('broadcasts reason: "reset" on db/reset and reason: "resetWorkspace" on db/resetWorkspace', async () => {
+    await initDb();
+    mocks.tabs.query.mockResolvedValue([{ id: 404 }, { id: 505 }]);
+
+    const workspaceReset = await dispatchCommand({ kind: 'db/resetWorkspace' });
+    expect(mocks.tabs.sendMessage).toHaveBeenCalledTimes(2);
+    expect(mocks.tabs.sendMessage).toHaveBeenNthCalledWith(1, 404, {
+      type: 'db:updated',
+      db: workspaceReset,
+      reason: 'resetWorkspace',
+    });
+    expect(mocks.tabs.sendMessage).toHaveBeenNthCalledWith(2, 505, {
+      type: 'db:updated',
+      db: workspaceReset,
+      reason: 'resetWorkspace',
+    });
+
+    mocks.tabs.sendMessage.mockClear();
+    const fullReset = await dispatchCommand({ kind: 'db/reset' });
+    expect(mocks.tabs.sendMessage).toHaveBeenCalledTimes(2);
+    expect(mocks.tabs.sendMessage).toHaveBeenNthCalledWith(1, 404, {
+      type: 'db:updated',
+      db: fullReset,
+      reason: 'reset',
+    });
+    expect(mocks.tabs.sendMessage).toHaveBeenNthCalledWith(2, 505, {
+      type: 'db:updated',
+      db: fullReset,
+      reason: 'reset',
+    });
   });
 });

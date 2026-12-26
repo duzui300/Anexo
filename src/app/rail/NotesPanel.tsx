@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
+import { buildConversationPath } from '@/chatgpt/origin';
 import { stripMarkdownToPlainText } from '@/chatgpt/text-range';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { useConversationDetail } from '@/features/conversations/hooks';
 import { newId } from '@/domain/id';
+import { previewText } from '@/domain/preview-text';
 import { groupConversationTurns } from '@/domain/tool-steps';
 import { t } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore } from '@/stores/db-store';
 import { useUiStore, type NoteTarget } from '@/stores/ui-store';
-import { jumpToMessage } from './jump';
+import { runRailJump } from './jump-controller';
 import { setPendingJump } from './pending-jump';
 
-function preview(text: string, length = 160): string {
-  return text.replace(/\s+/g, ' ').trim().slice(0, length);
-}
+const MAX_ANCHOR_RAW_LENGTH = 8_000;
 
 function dateLabel(value: number): string {
   try {
@@ -30,6 +30,8 @@ export function NotesPanel() {
   const db = useDbStore((state) => state.db);
   const noteTarget = useUiStore((state) => state.noteTarget);
   const closeNoteTarget = useUiStore((state) => state.closeNoteTarget);
+  const jumpFeedback = useUiStore((state) => state.jumpFeedback);
+  const clearJumpFeedback = useUiStore((state) => state.clearJumpFeedback);
   const [scope, setScope] = useState<'current' | 'all'>('current');
   const [draft, setDraft] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -39,11 +41,14 @@ export function NotesPanel() {
   const turns = useMemo(() => groupConversationTurns(detail.data?.messages ?? []), [detail.data]);
 
   const target: NoteTarget | null = useMemo(() => {
-    if (noteTarget && noteTarget.conversationId === conversationId) {
+    if (noteTarget) {
       return {
         ...noteTarget,
         conversationTitle: noteTarget.conversationTitle?.slice(0, 300) ?? null,
         anchorText: noteTarget.anchorText?.slice(0, 2_000) ?? null,
+        previewText: noteTarget.previewText?.slice(0, 300) ?? null,
+        anchorPrefix: noteTarget.anchorPrefix?.slice(0, 120),
+        anchorSuffix: noteTarget.anchorSuffix?.slice(0, 120),
       };
     }
     if (!conversationId || turns.length === 0) return null;
@@ -54,7 +59,10 @@ export function NotesPanel() {
       messageId: lastTurn.message.id || null,
       messageIndex: lastTurn.index,
       role: lastTurn.role,
-      anchorText: stripMarkdownToPlainText(lastTurn.message.text).slice(0, 2_000),
+      anchorText: null,
+      previewText: stripMarkdownToPlainText(
+        lastTurn.message.text.slice(0, MAX_ANCHOR_RAW_LENGTH),
+      ).slice(0, 300),
     };
   }, [noteTarget, conversationId, turns, detail.data]);
 
@@ -63,7 +71,14 @@ export function NotesPanel() {
     setEditingId(null);
     setEditText('');
     setError(null);
-  }, [conversationId, noteTarget?.messageId, noteTarget?.messageIndex]);
+    clearJumpFeedback();
+  }, [
+    conversationId,
+    noteTarget?.conversationId,
+    noteTarget?.messageId,
+    noteTarget?.messageIndex,
+    clearJumpFeedback,
+  ]);
 
   const notes = useMemo(
     () =>
@@ -87,6 +102,11 @@ export function NotesPanel() {
           messageIndex: target.messageIndex,
           role: target.role,
           anchorText: target.anchorText,
+          ...(target.anchorOccurrence !== undefined
+            ? { anchorOccurrence: target.anchorOccurrence }
+            : {}),
+          ...(target.anchorPrefix !== undefined ? { anchorPrefix: target.anchorPrefix } : {}),
+          ...(target.anchorSuffix !== undefined ? { anchorSuffix: target.anchorSuffix } : {}),
           text,
           conversationTitle: target.conversationTitle,
           createdAt: Date.now(),
@@ -127,15 +147,33 @@ export function NotesPanel() {
     const note = db.notes[noteId];
     if (!note) return;
     if (note.conversationId === conversationId) {
-      await jumpToMessage({
-        messageId: note.messageId,
-        index: note.messageIndex,
-        total: turns.length || note.messageIndex + 1,
-        preview: note.anchorText ?? '',
-        role: note.role,
+      setError(null);
+      await runRailJump({
+        target: {
+          messageId: note.messageId,
+          index: note.messageIndex,
+          total: turns.length || note.messageIndex + 1,
+          preview: note.anchorText ?? '',
+          role: note.role,
+          ...(note.anchorOccurrence !== undefined
+            ? { anchorOccurrence: note.anchorOccurrence }
+            : {}),
+          ...(note.anchorPrefix !== undefined ? { anchorPrefix: note.anchorPrefix } : {}),
+          ...(note.anchorSuffix !== undefined ? { anchorSuffix: note.anchorSuffix } : {}),
+        },
+        conversationId,
+        source: 'notes',
       });
       return;
     }
+    let targetPath: string;
+    try {
+      targetPath = buildConversationPath(note.conversationId);
+    } catch (pathError) {
+      setError(pathError instanceof Error ? pathError.message : String(pathError));
+      return;
+    }
+    setError(null);
     try {
       await setPendingJump({
         conversationId: note.conversationId,
@@ -147,8 +185,16 @@ export function NotesPanel() {
     } catch {
       // Handoff failure should not prevent opening the target conversation.
     }
-    window.location.assign(`/c/${note.conversationId}`);
+    window.location.assign(targetPath);
   };
+
+  const jumpError =
+    jumpFeedback &&
+    jumpFeedback.conversationId === conversationId &&
+    (jumpFeedback.source === 'notes' || jumpFeedback.source === 'handoff')
+      ? jumpFeedback.message
+      : null;
+  const visibleError = error ?? jumpError;
 
   return (
     <div className="ax-notes">
@@ -171,13 +217,17 @@ export function NotesPanel() {
         </button>
       </div>
 
-      {error ? <div className="ax-error">{error}</div> : null}
+      {visibleError ? (
+        <div className="ax-error" role="alert">
+          {visibleError}
+        </div>
+      ) : null}
 
       {target ? (
         <div className="ax-note-editor">
           <div className="ax-note-editor__anchor">
             <span>{t('rail.noteOnMessage', { index: String(target.messageIndex + 1) })}</span>
-            <span>{preview(target.anchorText ?? '', 120)}</span>
+            <span>{previewText(target.anchorText ?? target.previewText ?? '', 120)}</span>
           </div>
           <textarea
             className="ax-input ax-note-editor__input"
@@ -216,7 +266,11 @@ export function NotesPanel() {
 
       <div className="ax-outline">
         {notes.map((note) => (
-          <div key={note.id} className="ax-note-row">
+          <div
+            key={note.id}
+            className="ax-note-row"
+            data-orphaned={note.orphaned ? 'true' : undefined}
+          >
             {editingId === note.id ? (
               <>
                 <textarea
@@ -255,13 +309,18 @@ export function NotesPanel() {
                   className="ax-outline-row__main ax-outline-row__main--stacked"
                   onClick={() => void open(note.id)}
                 >
-                  <span className="ax-outline-row__text">{preview(note.text, 240)}</span>
+                  <span className="ax-outline-row__text">{previewText(note.text, 240)}</span>
                   <span className="ax-outline-row__meta">
                     {note.conversationTitle || t('rail.untitled')} · #{note.messageIndex + 1} ·{' '}
                     {dateLabel(note.updatedAt)}
                   </span>
                   {note.anchorText ? (
-                    <span className="ax-note-row__anchor">{preview(note.anchorText, 90)}</span>
+                    <span className="ax-note-row__anchor">{previewText(note.anchorText, 90)}</span>
+                  ) : null}
+                  {note.orphaned ? (
+                    <span className="ax-note-row__orphaned" title={t('rail.noteOrphanedHint')}>
+                      {t('rail.noteOrphaned')}
+                    </span>
                   ) : null}
                 </button>
                 <div className="ax-outline-row__actions">

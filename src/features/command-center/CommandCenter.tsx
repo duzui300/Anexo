@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, Info, KeyRound, Settings as SettingsIcon, X } from 'lucide-react';
+import { BookOpen, Download, Info, KeyRound, Settings as SettingsIcon, X } from 'lucide-react';
 import { ChatGptApiError } from '@/chatgpt/client';
 import { checkBackend } from '@/chatgpt/conversations';
 import { getConversationId, probeCapabilities, type Capabilities } from '@/chatgpt/selectors';
+import { downloadText, exportFileName, serializeDb } from '@/data/import-export';
 import type { DeepPartial, Settings } from '@/data/schema';
-import { isNotesInteractive, isRailTabAvailable } from '@/domain/feature-capabilities';
-import { DataManagementSection } from '@/features/data/DataManagementSection';
-import { ImportPreviewDialog } from '@/features/data/ImportPreviewDialog';
-import { useDataTransfer } from '@/features/data/useDataTransfer';
+import {
+  isBulkAvailable,
+  isNotesInteractive,
+  isRailTabAvailable,
+} from '@/domain/feature-capabilities';
 import { setLocale, t, type MessageKey } from '@/i18n';
 import { request } from '@/platform/messaging';
 import { getLocalBytesInUse } from '@/platform/storage';
 import { getExtensionVersion } from '@/platform/version';
-import { resetData, updateSettings } from '@/stores/actions';
+import { updateSettings } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 import { Segmented } from '@/ui/primitives/Segmented';
@@ -95,18 +97,9 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
     };
   }, [db.revision]);
 
-  const transfer = useDataTransfer({
-    db,
-    refreshKey: db.revision,
-    onError: setError,
-    onDbReplaced: (next) => {
-      useDbStore.getState().setDb(next);
-    },
-    onBackupsChanged: async () => {
-      setBytes(await getLocalBytesInUse().catch(() => bytes));
-    },
-    onResetData: resetData,
-  });
+  const onExport = () => {
+    downloadText(exportFileName(), serializeDb(db));
+  };
 
   const patch = async (value: DeepPartial<Settings>) => {
     try {
@@ -329,6 +322,11 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                     <ToggleRow
                       labelKey="settings.bulk"
                       descriptionKey="settings.bulkDesc"
+                      hint={
+                        settings.features.bulk && !isBulkAvailable(settings.features)
+                          ? t('settings.requiresSidebar')
+                          : undefined
+                      }
                       checked={settings.features.bulk}
                       onChange={(value) => void patch({ features: { bulk: value } })}
                     />
@@ -372,21 +370,22 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                   <section className="ax-settings-group">
                     <h3>{t('settings.groupPrivacy')}</h3>
                     <p className="ax-settings-copy">{t('settings.privacyBody')}</p>
-                    <h4 className="ax-settings-subhead">{t('settings.data')}</h4>
-                    <p className="ax-settings-copy">{t('settings.dataDesc')}</p>
-                    <DataManagementSection
-                      transfer={transfer}
-                      resetLabel={t('settings.resetWorkspace')}
-                      resetConfirmText={t('settings.resetWorkspaceConfirm')}
-                      resetConfirmRole="note"
-                      resetConfirmClassName="ax-settings-copy"
-                      actionsClassName="ax-inline ax-settings-actions"
-                      middleSlot={
-                        <p className="ax-settings-storage">
-                          {t('settings.storage')}: <strong>{formatBytes(bytes)}</strong>
-                        </p>
-                      }
-                    />
+                    <div className="ax-card ax-settings-data">
+                      <h3>{t('settings.data')}</h3>
+                      <p className="ax-settings-copy">{t('settings.dataDesc')}</p>
+                      <p className="ax-settings-storage">
+                        {t('settings.storage')}: <strong>{formatBytes(bytes)}</strong>
+                      </p>
+                      <div className="ax-inline ax-settings-actions" style={{ marginTop: 12 }}>
+                        <button type="button" className="ax-btn" onClick={onExport}>
+                          <Download size={14} />
+                          {t('settings.exportData')}
+                        </button>
+                        <button type="button" className="ax-btn" onClick={openOptions}>
+                          {t('settings.manageDataInOptions')}
+                        </button>
+                      </div>
+                    </div>
                   </section>
                 </div>
               </div>
@@ -462,16 +461,6 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
           </div>
         </div>
       </div>
-
-      {transfer.pendingImport ? (
-        <ImportPreviewDialog
-          currentDb={db}
-          incomingDb={transfer.pendingImport.db}
-          fileName={transfer.pendingImport.fileName}
-          onConfirm={transfer.onConfirmImport}
-          onCancel={transfer.cancelImport}
-        />
-      ) : null}
     </div>
   );
 }

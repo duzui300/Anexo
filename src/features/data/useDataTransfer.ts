@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type RefObject } from 'react';
 import type { BackupSummary } from '@/data/db-service';
-import { downloadText, exportFileName, parseDbFile, serializeDb } from '@/data/import-export';
+import {
+  downloadText,
+  exportFileName,
+  formatImportSizeLimitError,
+  MAX_IMPORT_FILE_BYTES,
+  parseDbFile,
+  serializeDb,
+} from '@/data/import-export';
 import {
   clearDbBackups,
   deleteDbBackup,
@@ -24,6 +31,7 @@ export interface UseDataTransferOptions {
   onDbReplaced: (next: AnexoDb) => void | Promise<void>;
   onBackupsChanged?: () => void | Promise<void>;
   onResetData: () => Promise<void>;
+  onResetWorkspace?: () => Promise<void>;
 }
 
 export interface DataTransferController {
@@ -31,6 +39,8 @@ export interface DataTransferController {
   pendingImport: PendingImport | null;
   confirmReset: boolean;
   setConfirmReset: (value: boolean) => void;
+  confirmWorkspaceReset: boolean;
+  setConfirmWorkspaceReset: (value: boolean) => void;
   restoringKey: string | null;
   deletingBackupKey: string | null;
   clearingBackups: boolean;
@@ -44,6 +54,7 @@ export interface DataTransferController {
   onDeleteBackup: (key: string) => Promise<void>;
   onClearBackups: () => Promise<void>;
   onReset: () => Promise<void>;
+  onWorkspaceReset: () => Promise<void>;
 }
 
 export function useDataTransfer({
@@ -53,8 +64,10 @@ export function useDataTransfer({
   onDbReplaced,
   onBackupsChanged,
   onResetData,
+  onResetWorkspace,
 }: UseDataTransferOptions): DataTransferController {
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmWorkspaceReset, setConfirmWorkspaceReset] = useState(false);
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
   const [backups, setBackups] = useState<BackupSummary[]>([]);
   const [restoringKey, setRestoringKey] = useState<string | null>(null);
@@ -91,6 +104,9 @@ export function useDataTransfer({
     if (!file) return;
     try {
       onError(null);
+      if (file.size > MAX_IMPORT_FILE_BYTES) {
+        throw new Error(formatImportSizeLimitError());
+      }
       const imported = parseDbFile(await file.text());
       setPendingImport({ fileName: file.name, db: imported });
     } catch (importError) {
@@ -168,6 +184,7 @@ export function useDataTransfer({
 
   const onReset = async () => {
     if (!confirmReset) {
+      setConfirmWorkspaceReset(false);
       setConfirmReset(true);
       return;
     }
@@ -181,11 +198,30 @@ export function useDataTransfer({
     }
   };
 
+  const onWorkspaceReset = async () => {
+    if (!onResetWorkspace) return;
+    if (!confirmWorkspaceReset) {
+      setConfirmReset(false);
+      setConfirmWorkspaceReset(true);
+      return;
+    }
+    try {
+      onError(null);
+      await onResetWorkspace();
+      setConfirmWorkspaceReset(false);
+      await refreshBackups();
+    } catch (resetError) {
+      onError(resetError instanceof Error ? resetError.message : String(resetError));
+    }
+  };
+
   return {
     backups,
     pendingImport,
     confirmReset,
     setConfirmReset,
+    confirmWorkspaceReset,
+    setConfirmWorkspaceReset,
     restoringKey,
     deletingBackupKey,
     clearingBackups,
@@ -199,5 +235,6 @@ export function useDataTransfer({
     onDeleteBackup,
     onClearBackups,
     onReset,
+    onWorkspaceReset,
   };
 }

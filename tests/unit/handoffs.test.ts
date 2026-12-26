@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultDb } from '@/data/defaults';
-import { PENDING_FOLDER_SESSION_PREFIX, PENDING_JUMP_SESSION_PREFIX } from '@/data/keys';
+import {
+  PENDING_FOLDER_SESSION_PREFIX,
+  PENDING_JUMP_SESSION_PREFIX,
+  SESSION_SECRET_KEY,
+} from '@/data/keys';
 import type { RuntimeRequest, RuntimeResult, SenderInfo } from '@/types/messages';
 
 type OnMessageListener = (
@@ -100,6 +104,7 @@ vi.mock('wxt/browser', () => ({
 }));
 
 vi.mock('@/data/db-service', () => ({
+  ensureTrustedLocalAccess: vi.fn(async () => {}),
   initDb: vi.fn(async () => createDefaultDb(1000)),
   getDb: vi.fn(async () => createDefaultDb(1000)),
   dispatchCommand: vi.fn(async () => createDefaultDb(1000)),
@@ -112,6 +117,9 @@ vi.mock('@/ai/background', () => ({
 
 import background from '@/entrypoints/background';
 import {
+  clearAllTabHandoffs,
+  clearTabPendingJump,
+  getTabPendingJump,
   PENDING_FOLDER_MAX_AGE_MS,
   PENDING_JUMP_MAX_AGE_MS,
   takeTabPendingFolder,
@@ -239,6 +247,82 @@ describe('background tab-scoped handoffs', () => {
     }
   });
 
+  it('supports non-destructive getPendingJump peeking and explicit clearPendingJump', async () => {
+    const tab = makeTabSender(303);
+
+    await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingJump',
+        payload: {
+          conversationId: 'conv-peek',
+          messageId: 'msg-peek',
+          messageIndex: 2,
+          preview: 'Peekable message',
+          role: 'assistant',
+        },
+      },
+      tab,
+    );
+
+    // Mismatched conversation returns null without clearing the stored handoff.
+    const mismatch = await sendRuntimeMessage(
+      { type: 'handoff:getPendingJump', conversationId: 'conv-other' },
+      tab,
+    );
+    expect(mismatch).toEqual({ ok: true, data: null });
+    expect(sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}303`)).toBe(true);
+
+    // Matching peek returns the handoff twice without deleting it.
+    const firstPeek = await sendRuntimeMessage(
+      { type: 'handoff:getPendingJump', conversationId: 'conv-peek' },
+      tab,
+    );
+    const secondPeek = await sendRuntimeMessage(
+      { type: 'handoff:getPendingJump', conversationId: 'conv-peek' },
+      tab,
+    );
+    expect(firstPeek.ok).toBe(true);
+    expect(secondPeek).toEqual(firstPeek);
+    expect(sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}303`)).toBe(true);
+
+    // Explicit clear removes the handoff cleanly.
+    const cleared = await sendRuntimeMessage({ type: 'handoff:clearPendingJump' }, tab);
+    expect(cleared).toEqual({ ok: true, data: true });
+    expect(sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}303`)).toBe(false);
+
+    const afterClear = await sendRuntimeMessage(
+      { type: 'handoff:getPendingJump', conversationId: 'conv-peek' },
+      tab,
+    );
+    expect(afterClear).toEqual({ ok: true, data: null });
+
+    // Direct helper expiry and clear check.
+    const now = 1_700_000_000_000;
+    sessionStore.set(`${PENDING_JUMP_SESSION_PREFIX}304`, {
+      conversationId: 'conv-expired',
+      messageId: 'm-exp',
+      messageIndex: 0,
+      preview: 'expired',
+      role: 'user',
+      at: now,
+    });
+    expect(
+      await getTabPendingJump(304, 'conv-expired', now + PENDING_JUMP_MAX_AGE_MS + 1),
+    ).toBeNull();
+    expect(sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}304`)).toBe(false);
+
+    sessionStore.set(`${PENDING_JUMP_SESSION_PREFIX}305`, {
+      conversationId: 'conv-clear',
+      messageId: 'm-clr',
+      messageIndex: 0,
+      preview: 'clear me',
+      role: 'user',
+      at: now,
+    });
+    expect(await clearTabPendingJump(305)).toBe(true);
+    expect(sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}305`)).toBe(false);
+  });
+
   it('isolates pending folder assignments across tabs and preserves fromId/knownIds semantics', async () => {
     const tab1 = makeTabSender(11);
     const tab2 = makeTabSender(22);
@@ -341,6 +425,50 @@ describe('background tab-scoped handoffs', () => {
       makeTabSender(5),
     );
     expect(invalidFolder.ok).toBe(false);
+
+    const traversalJump = await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingJump',
+        payload: {
+          conversationId: '../auth/logout',
+          messageIndex: 0,
+          preview: 'crafted',
+        },
+      },
+      makeTabSender(5),
+    );
+    expect(traversalJump.ok).toBe(false);
+
+    const traversalTakeJump = await sendRuntimeMessage(
+      {
+        type: 'handoff:takePendingJump',
+        conversationId: '/api/auth/session',
+      },
+      makeTabSender(5),
+    );
+    expect(traversalTakeJump.ok).toBe(false);
+
+    const traversalFolder = await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingFolder',
+        payload: {
+          folderId: 'folder-1',
+          knownIds: ['%2e%2e'],
+          fromId: null,
+        },
+      },
+      makeTabSender(5),
+    );
+    expect(traversalFolder.ok).toBe(false);
+
+    const traversalTakeFolder = await sendRuntimeMessage(
+      {
+        type: 'handoff:takePendingFolder',
+        conversationId: '?foo=1',
+      },
+      makeTabSender(5),
+    );
+    expect(traversalTakeFolder.ok).toBe(false);
   });
 
   it('expires stale handoffs and drops corrupted session entries', async () => {
@@ -397,5 +525,47 @@ describe('background tab-scoped handoffs', () => {
 
     expect(sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}99`)).toBe(false);
     expect(sessionStore.has(`${PENDING_FOLDER_SESSION_PREFIX}99`)).toBe(false);
+  });
+
+  it('clears all tab handoffs while keeping SESSION_SECRET_KEY and unrelated session keys intact', async () => {
+    const tab1 = makeTabSender(101);
+    const tab2 = makeTabSender(202);
+    sessionStore.set(SESSION_SECRET_KEY, { encrypted: 'keep-me' });
+    sessionStore.set('anexo:otherSession', { keep: true });
+
+    await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingJump',
+        payload: { conversationId: 'c1', messageIndex: 0, preview: 'jump 1' },
+      },
+      tab1,
+    );
+    await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingFolder',
+        payload: { folderId: 'f1', knownIds: [], fromId: null },
+      },
+      tab1,
+    );
+    await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingJump',
+        payload: { conversationId: 'c2', messageIndex: 1, preview: 'jump 2' },
+      },
+      tab2,
+    );
+
+    await clearAllTabHandoffs();
+
+    expect(sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}101`)).toBe(false);
+    expect(sessionStore.has(`${PENDING_FOLDER_SESSION_PREFIX}101`)).toBe(false);
+    expect(sessionStore.has(`${PENDING_JUMP_SESSION_PREFIX}202`)).toBe(false);
+    expect(sessionStore.get(SESSION_SECRET_KEY)).toEqual({ encrypted: 'keep-me' });
+    expect(sessionStore.get('anexo:otherSession')).toEqual({ keep: true });
+
+    // Calling again when no handoff keys exist does not call remove unnecessarily.
+    mocks.storageSession.remove.mockClear();
+    await clearAllTabHandoffs();
+    expect(mocks.storageSession.remove).not.toHaveBeenCalled();
   });
 });

@@ -47,13 +47,17 @@ class MockIntersectionObserver implements IntersectionObserver {
 function Harness({
   enabled,
   onLoadMore,
+  busy,
+  triggerKey,
   rootMargin,
 }: {
   enabled: boolean;
   onLoadMore: () => void;
+  busy?: boolean;
+  triggerKey?: unknown;
   rootMargin?: string;
 }) {
-  const ref = useInfiniteScrollSentinel({ enabled, onLoadMore, rootMargin });
+  const ref = useInfiniteScrollSentinel({ enabled, onLoadMore, busy, triggerKey, rootMargin });
   return enabled ? <div ref={ref} data-testid="sentinel" /> : null;
 }
 
@@ -121,5 +125,42 @@ describe('useInfiniteScrollSentinel', () => {
     expect(records).toHaveLength(2);
     unmount();
     expect(records[1]!.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-triggers onLoadMore after a fetch finishes while sentinel remains intersecting', () => {
+    const onLoadMore = vi.fn();
+    const { rerender } = render(
+      <Harness enabled busy={false} triggerKey={40} onLoadMore={onLoadMore} />,
+    );
+
+    expect(records).toHaveLength(1);
+
+    // Sentinel enters viewport -> triggers page 2
+    records[0]!.callback(
+      [{ isIntersecting: true } as IntersectionObserverEntry],
+      {} as IntersectionObserver,
+    );
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+
+    // Fetch in flight -> does not re-trigger even if observer fires again
+    rerender(<Harness enabled busy triggerKey={40} onLoadMore={onLoadMore} />);
+    records[0]!.callback(
+      [{ isIntersecting: true } as IntersectionObserverEntry],
+      {} as IntersectionObserver,
+    );
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+
+    // Fetch completes while sentinel is still intersecting -> triggers page 3 without recreating observer
+    rerender(<Harness enabled busy={false} triggerKey={80} onLoadMore={onLoadMore} />);
+    expect(records).toHaveLength(1);
+    expect(onLoadMore).toHaveBeenCalledTimes(2);
+
+    // Sentinel leaves viewport -> subsequent triggerKey update does not fire
+    records[0]!.callback(
+      [{ isIntersecting: false } as IntersectionObserverEntry],
+      {} as IntersectionObserver,
+    );
+    rerender(<Harness enabled busy={false} triggerKey={120} onLoadMore={onLoadMore} />);
+    expect(onLoadMore).toHaveBeenCalledTimes(2);
   });
 });

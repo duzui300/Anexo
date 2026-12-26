@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
     onError: (code: string, message: string) => void;
   } | null,
   cancel: vi.fn(),
+  sendMessage: vi.fn(async () => ({ ok: true })),
+  startCount: 0,
 }));
 
 vi.mock('@/chatgpt/use-current-conversation', () => ({
@@ -39,6 +41,7 @@ vi.mock('@/ai/transport', () => ({
   ) => {
     mocks.lastRequest = request;
     mocks.handlers = handlers;
+    mocks.startCount += 1;
     return { cancel: mocks.cancel };
   },
 }));
@@ -47,7 +50,7 @@ vi.mock('wxt/browser', () => ({
   browser: {
     runtime: {
       id: 'test-extension',
-      sendMessage: vi.fn(),
+      sendMessage: mocks.sendMessage,
       getURL: vi.fn(() => 'chrome-extension://test-extension/'),
       onMessage: { addListener: vi.fn(), removeListener: vi.fn() },
     },
@@ -65,6 +68,8 @@ beforeEach(() => {
   mocks.lastRequest = null;
   mocks.handlers = null;
   mocks.cancel.mockClear();
+  mocks.sendMessage.mockClear();
+  mocks.startCount = 0;
   useSideChatStore.setState({ messages: [] });
   const db = createDefaultDb(1000);
   db.settings.ai.enabled = true;
@@ -149,5 +154,190 @@ describe('SideChatPanel', () => {
         parsed.data.history.reduce((sum, turn) => sum + turn.content.length, 0),
       ).toBeLessThanOrEqual(AI_REQUEST_LIMITS.sideChat.maxHistoryTotalChars);
     }
+  });
+
+  it('cancels active stream, clears store and composer, and drops retry state when AI is disabled', async () => {
+    mocks.currentConversationId = 'sidechat-disable';
+    render(<SideChatPanel />);
+
+    fireEvent.change(screen.getByLabelText('Ask about this chat…'), {
+      target: { value: 'Secret question' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTitle('Send'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByTitle('Stop')).toBeInTheDocument();
+    expect(useSideChatStore.getState().messages).toHaveLength(1);
+
+    // Type a draft question before disabling AI.
+    fireEvent.change(screen.getByLabelText('Ask about this chat…'), {
+      target: { value: 'Draft text' },
+    });
+
+    // Disable AI in settings.
+    act(() => {
+      const next = structuredClone(useDbStore.getState().db);
+      next.settings.ai.enabled = false;
+      next.revision += 1;
+      useDbStore.getState().setDb(next);
+    });
+
+    expect(mocks.cancel).toHaveBeenCalledTimes(1);
+    expect(useSideChatStore.getState().messages).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Open AI settings' })).toBeInTheDocument();
+
+    // Late stream completion after disable must be discarded.
+    await act(async () => {
+      mocks.handlers?.onDone('Late private reply');
+      await Promise.resolve();
+    });
+    expect(useSideChatStore.getState().messages).toEqual([]);
+
+    // Re-enabling AI in the same tab shows an empty panel with cleared draft and no retry error.
+    act(() => {
+      const next = structuredClone(useDbStore.getState().db);
+      next.settings.ai.enabled = true;
+      next.revision += 1;
+      useDbStore.getState().setDb(next);
+    });
+
+    expect(screen.queryByText('Secret question')).toBeNull();
+    expect(screen.queryByText('Late private reply')).toBeNull();
+    expect(screen.getByLabelText('Ask about this chat…')).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('opens settings when AI is disabled', async () => {
+    const db = createDefaultDb(1000);
+    db.settings.ai.enabled = false;
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    render(<SideChatPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open AI settings' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mocks.sendMessage).toHaveBeenCalledWith({ type: 'ui:openOptions' });
+  });
+
+  it('handles starter clicks, composer Enter vs Shift+Enter vs IME, and renders completed assistant messages', async () => {
+    mocks.currentConversationId = 'sidechat-starters-keys';
+    render(<SideChatPanel />);
+
+    // Starter click sends starter prompt
+    fireEvent.click(screen.getByRole('button', { name: 'Summarize this chat' }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mocks.startCount).toBe(1);
+
+    // Complete stream -> assistant message added and rendered
+    await act(async () => {
+      mocks.handlers?.onDone('Here is the summary.');
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Here is the summary.')).toBeInTheDocument();
+
+    // Shift+Enter and IME composing Enter do not submit; plain Enter submits
+    const input = screen.getByLabelText('Ask about this chat…');
+    fireEvent.change(input, { target: { value: 'Follow-up question' } });
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
+    expect(mocks.startCount).toBe(1);
+
+    const imeEvent = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(imeEvent, 'isComposing', { value: true });
+    fireEvent(input, imeEvent);
+    expect(mocks.startCount).toBe(1);
+
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mocks.startCount).toBe(2);
+    expect(input).toHaveValue('');
+  });
+
+  it('retries failed streams and shows Open AI settings for not_configured and host_permission_required errors', async () => {
+    mocks.currentConversationId = 'sidechat-errors';
+    render(<SideChatPanel />);
+
+    const input = screen.getByLabelText('Ask about this chat…');
+    fireEvent.change(input, { target: { value: 'Explain this' } });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mocks.startCount).toBe(1);
+
+    // Generic error: Retry shown, no Open AI settings button
+    await act(async () => {
+      mocks.handlers?.onError('upstream_error', 'Rate limited');
+    });
+    expect(screen.getByText('Rate limited')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open AI settings' })).toBeNull();
+
+    // Clicking Retry replays the last request
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(mocks.startCount).toBe(2);
+
+    // not_configured error shows Open AI settings button
+    await act(async () => {
+      mocks.handlers?.onError('not_configured', 'Configure a key first');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Open AI settings' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mocks.sendMessage).toHaveBeenCalledWith({ type: 'ui:openOptions' });
+
+    // host_permission_required error also shows Open AI settings button
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await act(async () => {
+      mocks.handlers?.onError('host_permission_required', 'Grant host access');
+    });
+    expect(screen.getByRole('button', { name: 'Open AI settings' })).toBeInTheDocument();
+  });
+
+  it('saves partial output when Stop is clicked and ignores empty partial output', async () => {
+    mocks.currentConversationId = 'sidechat-stop';
+    render(<SideChatPanel />);
+
+    // First send: Stop with partial text saves it as assistant message
+    const input = screen.getByLabelText('Ask about this chat…');
+    fireEvent.change(input, { target: { value: 'First question' } });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      mocks.handlers?.onDelta('Partial streamed reply');
+    });
+    fireEvent.click(screen.getByTitle('Stop'));
+    expect(mocks.cancel).toHaveBeenCalledTimes(1);
+    expect(useSideChatStore.getState().messages).toEqual([
+      { role: 'user', content: 'First question' },
+      { role: 'assistant', content: 'Partial streamed reply' },
+    ]);
+
+    // Second send: Stop with no text does not append an empty assistant message
+    fireEvent.change(input, { target: { value: 'Second question' } });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByTitle('Stop'));
+    expect(useSideChatStore.getState().messages).toHaveLength(3);
   });
 });

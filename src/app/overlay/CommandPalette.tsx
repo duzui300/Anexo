@@ -3,6 +3,7 @@ import {
   BookOpen,
   Bookmark,
   CornerDownLeft,
+  Download,
   Folder,
   FolderTree,
   KeyRound,
@@ -18,7 +19,8 @@ import {
   StickyNote,
   type LucideIcon,
 } from 'lucide-react';
-import { setComposerText } from '@/chatgpt/composer';
+import { captureComposerSelection, insertComposerText } from '@/chatgpt/composer';
+import { buildConversationPath, buildConversationUrl } from '@/chatgpt/origin';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { UiSettings } from '@/data/schema';
 import { mergeConversationSummaries } from '@/domain/conversation-list';
@@ -37,11 +39,12 @@ import {
 } from '@/features/conversations/hooks';
 import { useDebouncedValue } from '@/features/conversations/use-debounced-value';
 import { t, type MessageKey } from '@/i18n';
-import { request } from '@/platform/messaging';
+import { openOptionsPage } from '@/platform/messaging';
 import { updateSettings } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 import { useDialogFocus } from '@/ui/use-dialog-focus';
+import { useConversationExport } from '../sidebar/use-conversation-export';
 
 type PaletteGroupKey = 'action' | 'conversation' | 'folder' | 'prompt';
 
@@ -80,6 +83,9 @@ export function CommandPalette() {
   const debouncedQuery = useDebouncedValue(query.trim(), 200);
   const [active, setActive] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const { exportingId, exportNotice, exportConversation } = useConversationExport({
+    onExportSuccess: close,
+  });
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -150,9 +156,7 @@ export function CommandPalette() {
       id: 'action-options',
       label: t('palette.openSettings'),
       icon: KeyRound,
-      run: () => {
-        void request({ type: 'ui:openOptions' }).catch(() => {});
-      },
+      run: openOptionsPage,
     });
     push({
       id: 'action-new-chat',
@@ -184,15 +188,56 @@ export function CommandPalette() {
         label: t('palette.copyLink'),
         icon: Link2,
         run: () => {
-          void navigator.clipboard
-            .writeText(`https://chatgpt.com/c/${currentConversationId}`)
-            .catch(() => {});
+          let url: string;
+          try {
+            url = buildConversationUrl(currentConversationId);
+          } catch (urlError) {
+            setNotice(urlError instanceof Error ? urlError.message : String(urlError));
+            return false;
+          }
+          void navigator.clipboard.writeText(url).catch(() => {});
         },
       });
+      if (settings.features.export) {
+        push({
+          id: 'action-export-md',
+          label: t('palette.exportMarkdown'),
+          icon: Download,
+          run: () => {
+            void exportConversation(currentConversationId, 'md');
+            return false;
+          },
+        });
+        push({
+          id: 'action-export-html',
+          label: t('palette.exportHtml'),
+          icon: Download,
+          run: () => {
+            void exportConversation(currentConversationId, 'html');
+            return false;
+          },
+        });
+        push({
+          id: 'action-export-pdf',
+          label: t('palette.exportPdf'),
+          icon: Download,
+          run: () => {
+            void exportConversation(currentConversationId, 'pdf');
+            return false;
+          },
+        });
+      }
     }
 
     return list;
-  }, [currentConversationId, openBoard, openCommandCenter, requestOrganizer, settings.features]);
+  }, [
+    currentConversationId,
+    exportConversation,
+    openBoard,
+    openCommandCenter,
+    requestOrganizer,
+    settings.features,
+  ]);
 
   const chatEntries = useMemo(() => {
     const immediate = query.trim();
@@ -217,7 +262,14 @@ export function CommandPalette() {
       icon: MessageSquare,
       run: () => {
         if (conversation.id === currentConversationId) return;
-        window.location.assign(`/c/${conversation.id}`);
+        let targetPath: string;
+        try {
+          targetPath = buildConversationPath(conversation.id);
+        } catch (pathError) {
+          setNotice(pathError instanceof Error ? pathError.message : String(pathError));
+          return false;
+        }
+        window.location.assign(targetPath);
       },
     }));
   }, [currentConversationId, debouncedQuery, indexItems, query, serverItems]);
@@ -284,7 +336,7 @@ export function CommandPalette() {
           openPromptVariables(prompt);
           return;
         }
-        if (setComposerText(prompt.content)) return;
+        if (insertComposerText(prompt.content)) return;
         setNotice(t('palette.noComposer'));
         return false;
       },
@@ -461,7 +513,9 @@ export function CommandPalette() {
         </div>
 
         <div className="ax-palette__footer">
-          <span>{notice ?? t('palette.hint')}</span>
+          <span>
+            {exportingId ? t('sidebar.exporting') : (exportNotice ?? notice ?? t('palette.hint'))}
+          </span>
         </div>
       </div>
     </div>
@@ -477,6 +531,7 @@ export function CommandPaletteShortcut() {
       if (!(event.ctrlKey || event.metaKey) || !event.shiftKey) return;
       if (event.key.toLowerCase() !== 'k') return;
       event.preventDefault();
+      captureComposerSelection();
       openPalette();
     };
 

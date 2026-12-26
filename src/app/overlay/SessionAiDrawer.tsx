@@ -21,7 +21,7 @@ import {
 } from '@/app/overlay/SessionAiTurnCard';
 import { getConversation, type ConversationPatch } from '@/chatgpt/conversations';
 import { t } from '@/i18n';
-import { request } from '@/platform/messaging';
+import { openOptionsPage } from '@/platform/messaging';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useSessionAiStore, type SessionAiTurn } from '@/stores/session-ai-store';
@@ -65,7 +65,9 @@ function SessionAiDrawerInner({
 }: SessionAiDrawerProps) {
   const db = useDbStore((state) => state.db);
   const settings = useSettings();
+  const aiEnabled = settings.ai.enabled;
   const stream = useAiStream();
+  const cancel = stream.cancel;
 
   const messages = useSessionAiStore((state) => state.messages);
   const checkedByTurn = useSessionAiStore((state) => state.checkedByTurn);
@@ -112,6 +114,18 @@ function SessionAiDrawerInner({
   );
 
   useEffect(() => {
+    if (aiEnabled) return;
+    cancel();
+    pendingRef.current = false;
+    lastInstructionRef.current = null;
+    clearSessionAi();
+    setInput('');
+    setConfirmDeleteTurn(null);
+    setUndoSnapshot(null);
+    setExpandedPreviews({});
+  }, [aiEnabled, cancel, clearSessionAi]);
+
+  useEffect(() => {
     if (stream.status !== 'done' || !pendingRef.current) return;
     pendingRef.current = false;
     appendAssistantOutput(stream.text);
@@ -121,7 +135,7 @@ function SessionAiDrawerInner({
     endRef.current?.scrollIntoView({ block: 'nearest' });
   }, [messages.length, stream.text]);
 
-  const openSettings = () => void request({ type: 'ui:openOptions' }).catch(() => {});
+  const openSettings = openOptionsPage;
 
   const startTurn = (instruction: string, inspected?: string) => {
     lastInstructionRef.current = { instruction, inspected };
@@ -156,6 +170,7 @@ function SessionAiDrawerInner({
   const clearHistory = () => {
     stream.cancel();
     pendingRef.current = false;
+    lastInstructionRef.current = null;
     clearSessionAi();
     setConfirmDeleteTurn(null);
     setUndoSnapshot(null);

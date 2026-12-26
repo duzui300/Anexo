@@ -1,36 +1,37 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RotateCcw, Sparkles, X } from 'lucide-react';
+import { isAiSettingsError } from '@/ai/errors';
 import { extractEnhanced } from '@/ai/prompts/optimizer';
 import { clipSemanticRequest } from '@/ai/types';
 import { useAiStream } from '@/ai/use-ai-stream';
 import { getComposerText, setComposerText } from '@/chatgpt/composer';
 import { getConversationContextForChat } from '@/chatgpt/context';
 import { t } from '@/i18n';
-import { request } from '@/platform/messaging';
+import { openOptionsPage } from '@/platform/messaging';
 import { useUiStore } from '@/stores/ui-store';
-
-function settingsError(code: string | undefined): boolean {
-  return code === 'not_configured' || code === 'host_permission_required';
-}
+import { useDialogFocus } from '@/ui/use-dialog-focus';
 
 function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: () => void }) {
   const stream = useAiStream();
-  const [input, setInput] = useState(initial.trim() || getComposerText().trim());
+  const [input, setInput] = useState(() => initial.trim() || getComposerText().trim());
   const [preparing, setPreparing] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const initialInputRef = useRef(input);
   const startRef = useRef(stream.start);
   startRef.current = stream.start;
   const mountedRef = useRef(true);
   const runIdRef = useRef(0);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
       mountedRef.current = false;
       runIdRef.current += 1;
-    },
-    [],
-  );
+    };
+  }, []);
 
-  const run = async (value: string) => {
+  const run = useCallback(async (value: string) => {
     const prompt = value.trim();
     if (!prompt) return;
     const runId = runIdRef.current + 1;
@@ -43,28 +44,21 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
     } finally {
       if (mountedRef.current && runIdRef.current === runId) setPreparing(false);
     }
-  };
+  }, []);
 
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    void run(input);
-    // The dialog opens once per click; subsequent runs are explicit.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void run(initialInputRef.current);
+  }, [run]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        stream.cancel();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [stream, onClose]);
+  const handleClose = () => {
+    stream.cancel();
+    onClose();
+  };
+
+  useDialogFocus(dialogRef, handleClose, textareaRef);
 
   const busy = preparing || stream.status === 'streaming';
   const display = busy
@@ -78,8 +72,9 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
   };
 
   return (
-    <div className="ax-backdrop ax-optimizer-backdrop" onClick={onClose}>
+    <div className="ax-backdrop ax-optimizer-backdrop" onClick={handleClose}>
       <div
+        ref={dialogRef}
         className="ax-optimizer"
         role="dialog"
         aria-modal="true"
@@ -96,10 +91,7 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
             type="button"
             className="ax-icon-btn"
             aria-label={t('common.close')}
-            onClick={() => {
-              stream.cancel();
-              onClose();
-            }}
+            onClick={handleClose}
           >
             <X size={16} />
           </button>
@@ -109,6 +101,7 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
           <label className="ax-optimizer__column">
             <span className="ax-optimizer__label">{t('optimizer.original')}</span>
             <textarea
+              ref={textareaRef}
               className="ax-input ax-optimizer__textarea"
               value={input}
               onChange={(event) => setInput(event.target.value)}
@@ -133,12 +126,8 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
         {stream.error ? (
           <div className="ax-optimizer__error">
             <span>{stream.error.message}</span>
-            {settingsError(stream.error.code) ? (
-              <button
-                type="button"
-                className="ax-btn"
-                onClick={() => void request({ type: 'ui:openOptions' }).catch(() => {})}
-              >
+            {isAiSettingsError(stream.error.code) ? (
+              <button type="button" className="ax-btn" onClick={openOptionsPage}>
                 {t('optimizer.openSettings')}
               </button>
             ) : null}
@@ -156,7 +145,7 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
             {t('optimizer.regenerate')}
           </button>
           <span className="ax-spacer" />
-          <button type="button" className="ax-btn" onClick={onClose}>
+          <button type="button" className="ax-btn" onClick={handleClose}>
             {t('common.cancel')}
           </button>
           <button

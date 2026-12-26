@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Eye, RotateCcw, Undo2 } from 'lucide-react';
+import { isAiSettingsError } from '@/ai/errors';
 import {
   actionRisk,
   buildSnapshotValidationScope,
@@ -460,7 +461,7 @@ export function SessionAiStreamStatus({
               <RotateCcw size={13} />
               {t('sidechat.retry')}
             </button>
-            {error.code === 'not_configured' || error.code === 'host_permission_required' ? (
+            {isAiSettingsError(error.code) ? (
               <button type="button" className="ax-btn" onClick={onOpenSettings}>
                 {t('sidechat.openSettings')}
               </button>

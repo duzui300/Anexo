@@ -2,7 +2,85 @@ import { z } from 'zod';
 
 export const SCHEMA_VERSION = 1;
 
+export const MAX_FOLDERS = 1_000;
+export const MAX_CONVERSATION_FOLDERS = 10_000;
+export const MAX_BOOKMARKS = 5_000;
+export const MAX_NOTES = 5_000;
+export const MAX_PROMPTS = 5_000;
+export const MAX_INSTALLED_PACKS = 500;
+export const MAX_COLLAPSED_FOLDER_IDS = MAX_FOLDERS;
+
+const FORBIDDEN_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const UNSAFE_CONVERSATION_ID_CHARS = /[/?#\\\s]/;
+const ENCODED_DELIMITER_PATTERN = /%(?:2e|2f|5c|3f|23)/i;
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isValidConversationId(value: string): boolean {
+  if (value.length < 1 || value.length > 128) return false;
+  if (FORBIDDEN_RECORD_KEYS.has(value)) return false;
+  if (value === '.' || value === '..') return false;
+  if (UNSAFE_CONVERSATION_ID_CHARS.test(value) || hasControlChars(value)) return false;
+  if (ENCODED_DELIMITER_PATTERN.test(value)) return false;
+
+  if (value.includes('%')) {
+    let current = value;
+    for (let depth = 0; depth < 3; depth += 1) {
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(current);
+      } catch {
+        return false;
+      }
+      if (
+        decoded === '.' ||
+        decoded === '..' ||
+        FORBIDDEN_RECORD_KEYS.has(decoded) ||
+        UNSAFE_CONVERSATION_ID_CHARS.test(decoded) ||
+        hasControlChars(decoded)
+      ) {
+        return false;
+      }
+      if (decoded === current) break;
+      current = decoded;
+    }
+  }
+
+  return true;
+}
+
 const idSchema = z.string().min(1).max(128);
+const recordKeySchema = idSchema.refine(
+  (key) => !FORBIDDEN_RECORD_KEYS.has(key),
+  'Invalid record key',
+);
+
+export const ConversationIdSchema = recordKeySchema.refine(
+  isValidConversationId,
+  'Invalid conversation ID',
+);
+
+function boundedRecord<V extends z.ZodType>(
+  valueSchema: V,
+  maxEntries: number,
+  label: string,
+  keySchema: z.ZodType<string> = recordKeySchema,
+) {
+  return z
+    .record(keySchema, valueSchema)
+    .refine(
+      (record) => Object.keys(record).length <= maxEntries,
+      `Too many ${label} (maximum ${maxEntries})`,
+    );
+}
 const timestampSchema = z.number().int().nonnegative();
 const colorSchema = z
   .string()
@@ -25,7 +103,7 @@ export type Folder = z.infer<typeof FolderSchema>;
 
 export const BookmarkSchema = z.object({
   id: idSchema,
-  conversationId: idSchema,
+  conversationId: ConversationIdSchema,
   messageId: z.string().max(256).nullable(),
   messageIndex: z.number().int().nonnegative(),
   role: MessageRoleSchema,
@@ -37,11 +115,14 @@ export type Bookmark = z.infer<typeof BookmarkSchema>;
 
 export const NoteSchema = z.object({
   id: idSchema,
-  conversationId: idSchema,
+  conversationId: ConversationIdSchema,
   messageId: z.string().max(256).nullable(),
   messageIndex: z.number().int().nonnegative(),
   role: MessageRoleSchema,
   anchorText: z.string().max(2_000).nullable(),
+  anchorOccurrence: z.number().int().nonnegative().optional(),
+  anchorPrefix: z.string().max(120).optional(),
+  anchorSuffix: z.string().max(120).optional(),
   text: z.string().min(1).max(20_000),
   conversationTitle: z.string().max(300).nullable(),
   createdAt: timestampSchema,
@@ -110,7 +191,7 @@ export const UiSettingsSchema = z.object({
   minimapDepth: z.enum(['prompts', 'all']),
   minimapCodeOnly: z.boolean(),
   sidebarShowCounts: z.boolean(),
-  collapsedFolderIds: z.array(z.string()),
+  collapsedFolderIds: z.array(z.string().max(128)).max(MAX_COLLAPSED_FOLDER_IDS),
 });
 export type UiSettings = z.infer<typeof UiSettingsSchema>;
 
@@ -155,12 +236,17 @@ export const DbSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   revision: z.number().int().nonnegative(),
   updatedAt: timestampSchema,
-  folders: z.record(z.string(), FolderSchema),
-  conversationFolders: z.record(z.string(), idSchema),
-  bookmarks: z.record(z.string(), BookmarkSchema),
-  notes: z.record(z.string(), NoteSchema),
-  prompts: z.record(z.string(), PromptSchema),
-  installedPacks: z.record(z.string(), InstalledPackSchema),
+  folders: boundedRecord(FolderSchema, MAX_FOLDERS, 'folders'),
+  conversationFolders: boundedRecord(
+    idSchema,
+    MAX_CONVERSATION_FOLDERS,
+    'conversation folders',
+    ConversationIdSchema,
+  ),
+  bookmarks: boundedRecord(BookmarkSchema, MAX_BOOKMARKS, 'bookmarks'),
+  notes: boundedRecord(NoteSchema, MAX_NOTES, 'notes'),
+  prompts: boundedRecord(PromptSchema, MAX_PROMPTS, 'prompts'),
+  installedPacks: boundedRecord(InstalledPackSchema, MAX_INSTALLED_PACKS, 'installed packs'),
   settings: SettingsSchema,
   flags: LocalFlagsSchema,
 });

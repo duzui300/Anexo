@@ -1,5 +1,5 @@
-import { browser } from 'wxt/browser';
+import { request } from '@/platform/messaging';
 
 export async function getLocalBytesInUse(): Promise<number> {
-  return browser.storage.local.getBytesInUse(null);
+  return request<number>({ type: 'storage:bytesInUse' });
 }

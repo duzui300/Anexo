@@ -30,6 +30,27 @@ export interface ConversationFeedResult {
   retry: () => void;
 }
 
+interface PageTotalSource {
+  pages: readonly { total: number | null }[];
+}
+
+/**
+ * Use the newest total reported across loaded pages, and never report fewer
+ * conversations than are already loaded. ChatGPT can return a stale total on
+ * the first page while later pages report the updated count, so reading only
+ * `pages[0]` leaves the "All chats" badge frozen while pagination loads more.
+ */
+function latestKnownTotal(data: PageTotalSource | undefined, loadedCount: number): number | null {
+  if (!data) return null;
+  for (let pageIndex = data.pages.length - 1; pageIndex >= 0; pageIndex -= 1) {
+    const total = data.pages[pageIndex]?.total;
+    if (typeof total === 'number' && Number.isFinite(total)) {
+      return Math.max(total, loadedCount);
+    }
+  }
+  return null;
+}
+
 export function useConversationFeed({
   query,
   enabled = true,
@@ -41,11 +62,11 @@ export function useConversationFeed({
 
   const index = useConversationIndex(enabled);
   const items = useMemo(() => conversationItems(index.data), [index.data]);
-  const total = index.data?.pages[0]?.total ?? null;
+  const total = latestKnownTotal(index.data, items.length);
 
   const serverSearch = useConversationSearch(enabled ? debouncedQuery : '');
   const searchItems = useMemo(() => conversationItems(serverSearch.data), [serverSearch.data]);
-  const searchTotal = serverSearch.data?.pages[0]?.total ?? null;
+  const searchTotal = latestKnownTotal(serverSearch.data, searchItems.length);
 
   const pending = debounceMode === 'immediate' ? immediateQuery !== debouncedQuery : false;
   const needle = (pending ? immediateQuery : debouncedQuery).toLowerCase();

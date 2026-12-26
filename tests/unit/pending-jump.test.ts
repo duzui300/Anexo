@@ -9,7 +9,12 @@ vi.mock('@/platform/messaging', () => ({
   request: (message: RuntimeRequest) => mocks.request(message),
 }));
 
-import { setPendingJump, takePendingJump } from '@/app/rail/pending-jump';
+import {
+  clearPendingJump,
+  getPendingJump,
+  setPendingJump,
+  takePendingJump,
+} from '@/app/rail/pending-jump';
 
 describe('pending-jump adapter', () => {
   beforeEach(() => {
@@ -107,6 +112,51 @@ describe('pending-jump adapter', () => {
       mocks.request.mockResolvedValueOnce(stored);
 
       await expect(takePendingJump('conv-1')).resolves.toEqual(stored);
+    });
+  });
+
+  describe('getPendingJump', () => {
+    it('validates conversationId and sends handoff:getPendingJump', async () => {
+      await expect(getPendingJump('')).rejects.toThrow();
+      expect(mocks.request).not.toHaveBeenCalled();
+
+      const stored = {
+        conversationId: 'conv-1',
+        messageId: 'msg-9',
+        messageIndex: 2,
+        preview: 'Peeked message',
+        role: 'user' as const,
+        at: 1_700_000_000_000,
+      };
+      mocks.request.mockResolvedValueOnce(stored);
+
+      await expect(getPendingJump('conv-1')).resolves.toEqual(stored);
+      expect(mocks.request).toHaveBeenCalledWith({
+        type: 'handoff:getPendingJump',
+        conversationId: 'conv-1',
+      });
+    });
+
+    it('returns null for null, invalid, or mismatched conversation payloads', async () => {
+      mocks.request.mockResolvedValueOnce(null);
+      await expect(getPendingJump('conv-1')).resolves.toBeNull();
+
+      mocks.request.mockResolvedValueOnce({
+        conversationId: 'conv-other',
+        messageIndex: 0,
+        preview: 'Wrong chat',
+        at: 1_700_000_000_000,
+      });
+      await expect(getPendingJump('conv-1')).resolves.toBeNull();
+    });
+  });
+
+  describe('clearPendingJump', () => {
+    it('sends handoff:clearPendingJump', async () => {
+      mocks.request.mockResolvedValueOnce(true);
+
+      await clearPendingJump();
+      expect(mocks.request).toHaveBeenCalledWith({ type: 'handoff:clearPendingJump' });
     });
   });
 });

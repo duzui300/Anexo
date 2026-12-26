@@ -29,7 +29,18 @@ export type DbCommand =
   | {
       kind: 'note/update';
       id: string;
-      patch: Partial<Pick<Note, 'text' | 'anchorText' | 'orphaned' | 'conversationTitle'>>;
+      patch: Partial<
+        Pick<
+          Note,
+          | 'text'
+          | 'anchorText'
+          | 'anchorOccurrence'
+          | 'anchorPrefix'
+          | 'anchorSuffix'
+          | 'orphaned'
+          | 'conversationTitle'
+        >
+      >;
     }
   | { kind: 'note/remove'; id: string }
   | { kind: 'prompt/add'; prompt: Prompt }
@@ -172,7 +183,15 @@ export function applyCommand(current: AnexoDb, command: DbCommand): AnexoDb {
     case 'note/update': {
       const note = db.notes[command.id];
       if (!note) throw new Error(`Note not found: ${command.id}`);
-      db.notes[command.id] = { ...note, ...command.patch, updatedAt: Date.now() };
+      const definedKeys = (Object.keys(command.patch) as Array<keyof typeof command.patch>).filter(
+        (key) => command.patch[key] !== undefined,
+      );
+      const isOrphanOnly = definedKeys.length > 0 && definedKeys.every((key) => key === 'orphaned');
+      db.notes[command.id] = {
+        ...note,
+        ...command.patch,
+        updatedAt: isOrphanOnly ? note.updatedAt : Date.now(),
+      };
       return db;
     }
 

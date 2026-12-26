@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   Bookmark,
   Lightbulb,
@@ -21,11 +21,13 @@ import { useUiStore } from '@/stores/ui-store';
 import { AnexoMark } from '@/ui/AnexoMark';
 import { BookmarksPanel } from './BookmarksPanel';
 import { FollowupsPanel } from './FollowupsPanel';
-import { jumpToMessage } from './jump';
+import { runRailJump } from './jump-controller';
 import { MinimapPanel } from './MinimapPanel';
 import { NotesPanel } from './NotesPanel';
-import { takePendingJump } from './pending-jump';
+import { clearPendingJump, getPendingJump } from './pending-jump';
 import { SideChatPanel } from './SideChatPanel';
+
+const CLOSED_RAIL_NOTICE_MS = 6_000;
 
 const TABS: { id: RailTab; label: MessageKey; icon: LucideIcon }[] = [
   { id: 'minimap', label: 'rail.minimap', icon: Map },
@@ -46,33 +48,75 @@ function RailBody({ tab }: { tab: RailTab }) {
 export function RailApp({ host }: { host: HTMLElement }) {
   const settings = useSettings();
   const openCommandCenter = useUiStore((state) => state.openCommandCenter);
+  const jumpFeedback = useUiStore((state) => state.jumpFeedback);
+  const clearJumpFeedback = useUiStore((state) => state.clearJumpFeedback);
   const conversationId = useCurrentConversationId();
   const { railOpen, railTab, railWidth } = settings.ui;
   const detail = useConversationDetail(conversationId, railOpen);
+  const detailDataRef = useRef(detail.data);
+  detailDataRef.current = detail.data;
 
   useEffect(() => {
-    if (!detail.data || !conversationId) return;
+    clearJumpFeedback();
+  }, [conversationId, clearJumpFeedback]);
+
+  useEffect(() => {
+    if (!conversationId) return;
     let active = true;
-    const visibleCount = groupConversationTurns(detail.data.messages).length;
-    void takePendingJump(conversationId)
-      .then((pending) => {
+    const controller = new AbortController();
+
+    void getPendingJump(conversationId)
+      .then(async (pending) => {
         if (!active || !pending) return;
-        void jumpToMessage({
-          messageId: pending.messageId ?? null,
-          index: pending.messageIndex,
-          total: visibleCount || pending.messageIndex + 1,
-          preview: pending.preview,
-          role: pending.role ?? null,
+        const currentDetail = detailDataRef.current;
+        const visibleCount =
+          currentDetail && currentDetail.id === conversationId
+            ? groupConversationTurns(currentDetail.messages).length
+            : 0;
+        await runRailJump({
+          target: {
+            messageId: pending.messageId ?? null,
+            index: pending.messageIndex,
+            total: visibleCount || pending.messageIndex + 1,
+            preview: pending.preview,
+            role: pending.role ?? null,
+          },
+          conversationId,
+          source: 'handoff',
+          options: { signal: controller.signal },
         });
+        if (!active || controller.signal.aborted) return;
+        await clearPendingJump().catch(() => {});
       })
       .catch(() => {});
+
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [detail.data, conversationId]);
+  }, [conversationId]);
   const availableTabs = TABS.filter((tab) => isRailTabAvailable(settings.features, tab.id));
   const active = availableTabs.find((tab) => tab.id === railTab) ?? availableTabs[0] ?? null;
   const hasTools = active !== null;
+
+  const panelDisplaysJumpError =
+    railOpen &&
+    active !== null &&
+    (active.id === 'minimap' || active.id === 'bookmarks' || active.id === 'notes');
+  const floatingJumpNotice =
+    !panelDisplaysJumpError && jumpFeedback && jumpFeedback.conversationId === conversationId
+      ? jumpFeedback
+      : null;
+
+  useEffect(() => {
+    if (!floatingJumpNotice) return;
+    const timer = window.setTimeout(() => {
+      clearJumpFeedback();
+    }, CLOSED_RAIL_NOTICE_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [floatingJumpNotice, clearJumpFeedback]);
 
   useEffect(() => {
     host.style.width = railOpen ? `${railWidth}px` : '44px';
@@ -134,6 +178,21 @@ export function RailApp({ host }: { host: HTMLElement }) {
           );
         })}
       </div>
+
+      {floatingJumpNotice ? (
+        <div className="ax-error ax-rail__notice" role="alert">
+          <span className="ax-rail__notice-text">{floatingJumpNotice.message}</span>
+          <button
+            type="button"
+            className="ax-icon-btn ax-rail__notice-close"
+            title={t('common.close')}
+            aria-label={t('common.close')}
+            onClick={clearJumpFeedback}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      ) : null}
 
       {railOpen ? (
         <section className="ax-rail__panel" data-tab={active.id} aria-label={t(active.label)}>

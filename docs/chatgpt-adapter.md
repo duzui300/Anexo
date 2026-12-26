@@ -19,8 +19,8 @@ without notice.
 | Chat history / sidebar | `#history`, `#ds-sidebar` — read for capabilities, not used as an Anexo mount                                                  |
 | Toolbar                | `[data-testid*="copy-turn"]`, `.turn-actions`                                                                                  |
 
-The selector module (`src/chatgpt/selectors.ts`) is the single source of ChatGPT DOM knowledge and
-exposes a capabilities object (`sidebar`, `composer`, `messageIds`, `timestamps`, `toolbar`,
+The selector modules (`src/chatgpt/selectors/`) are the single source of ChatGPT DOM knowledge and
+expose a capabilities object (`sidebar`, `composer`, `messageIds`, `timestamps`, `toolbar`,
 `streaming`, `historyApi`). A surface whose capability is missing hides itself and reports a
 non-blocking diagnostic instead of throwing.
 

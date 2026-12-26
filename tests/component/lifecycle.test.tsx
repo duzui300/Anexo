@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultDb } from '@/data/defaults';
+import type { DbUpdateMeta } from '@/data/repository';
 import type { AnexoDb, Theme } from '@/data/schema';
 import type { ResolvedTheme } from '@/app/theme';
 import { conversationQueryClient } from '@/features/conversations/query-client';
 import { useDbStore } from '@/stores/db-store';
+import { useSessionAiStore } from '@/stores/session-ai-store';
+import { useSideChatStore } from '@/stores/sidechat-store';
 import { useUiStore } from '@/stores/ui-store';
 
 interface MockSurface {
@@ -21,8 +24,10 @@ const mocks = vi.hoisted(() => ({
   invalidateChatGptAccessToken: vi.fn(),
   getConversationId: vi.fn<() => string | null>(),
   fetchDbSnapshot: vi.fn<() => Promise<AnexoDb>>(),
-  watchDb: vi.fn<(listener: (db: AnexoDb) => void) => () => void>(),
+  watchDbUpdates: vi.fn<(listener: (db: AnexoDb, meta?: DbUpdateMeta) => void) => () => void>(),
   hydratePendingFolderAssignment: vi.fn<() => Promise<void>>(),
+  resetPendingFolderCache: vi.fn(),
+  clearFollowupsCache: vi.fn(),
   applyTheme: vi.fn(),
   createSurface: vi.fn<(name: string) => MockSurface>(),
   resolveTheme: vi.fn<(theme: Theme) => ResolvedTheme>(),
@@ -58,11 +63,17 @@ vi.mock('@/chatgpt/selectors', () => ({
 
 vi.mock('@/data/repository', () => ({
   fetchDbSnapshot: () => mocks.fetchDbSnapshot(),
-  watchDb: (listener: (db: AnexoDb) => void) => mocks.watchDb(listener),
+  watchDbUpdates: (listener: (db: AnexoDb, meta?: DbUpdateMeta) => void) =>
+    mocks.watchDbUpdates(listener),
 }));
 
 vi.mock('@/app/sidebar/pending-folder', () => ({
   hydratePendingFolderAssignment: () => mocks.hydratePendingFolderAssignment(),
+  resetPendingFolderCache: () => mocks.resetPendingFolderCache(),
+}));
+
+vi.mock('@/app/rail/FollowupsPanel', () => ({
+  clearFollowupsCache: () => mocks.clearFollowupsCache(),
 }));
 
 vi.mock('@/app/surface-host', () => ({
@@ -88,6 +99,7 @@ vi.mock('@/app/overlay/App', () => ({ OverlayApp: () => null }));
 vi.mock('@/app/rail/App', () => ({ RailApp: () => null }));
 vi.mock('@/app/sidebar/App', () => ({ SidebarApp: () => null }));
 vi.mock('@/app/turn-decorations', () => ({ TurnDecorations: () => null }));
+vi.mock('@/app/live-turn-watcher', () => ({ LiveTurnWatcher: () => null }));
 
 import { boot } from '@/app/lifecycle';
 
@@ -133,7 +145,7 @@ function makeSurface(name: string): MockSurface {
 describe('app lifecycle boot and teardown', () => {
   let cleanups: Array<() => void> = [];
   let createdSurfaces: MockSurface[] = [];
-  let watchDbListener: ((db: AnexoDb) => void) | undefined;
+  let watchDbListener: ((db: AnexoDb, meta?: DbUpdateMeta) => void) | undefined;
   let watchDbUnsubscribe: ReturnType<typeof vi.fn<() => void>>;
   let themeCallbacks: Array<(resolved: ResolvedTheme) => void> = [];
   let themeDisposers: Array<ReturnType<typeof vi.fn<() => void>>> = [];
@@ -153,7 +165,9 @@ describe('app lifecycle boot and teardown', () => {
     mocks.getConversationId.mockReset().mockReturnValue('conv-123');
     mocks.fetchDbSnapshot.mockReset().mockResolvedValue(makeDb({ revision: 1 }));
     mocks.hydratePendingFolderAssignment.mockReset().mockResolvedValue(undefined);
-    mocks.watchDb.mockReset().mockImplementation((listener) => {
+    mocks.resetPendingFolderCache.mockReset();
+    mocks.clearFollowupsCache.mockReset();
+    mocks.watchDbUpdates.mockReset().mockImplementation((listener) => {
       watchDbListener = listener;
       return watchDbUnsubscribe;
     });
@@ -176,6 +190,8 @@ describe('app lifecycle boot and teardown', () => {
     mocks.logError.mockReset();
 
     useDbStore.setState({ db: createDefaultDb(), hydrated: false, error: null });
+    useSessionAiStore.getState().clear();
+    useSideChatStore.getState().clear();
     useUiStore.setState({
       commandCenterOpen: false,
       commandCenterSection: 'general',
@@ -417,5 +433,61 @@ describe('app lifecycle boot and teardown', () => {
     await boot(registerBootCleanup());
     expect(createdSurfaces).toHaveLength(3);
     expect(mocks.logDebug).toHaveBeenCalledWith('Anexo booted', { conversationId: 'conv-123' });
+  });
+
+  it('purges transient tab state on db/reset broadcast without destroying surfaces and preserves it on resetWorkspace', async () => {
+    await boot(registerBootCleanup());
+
+    useSessionAiStore.getState().appendTurn({ id: 't1', role: 'user', content: 'Private turn' });
+    useSideChatStore.getState().add({ role: 'user', content: 'Private sidechat' });
+    conversationQueryClient.setQueryData(['conversations'], ['c1']);
+
+    // Workspace reset preserves AI stores, query cache, and bearer token.
+    watchDbListener?.(makeDb({ revision: 2 }), { reason: 'resetWorkspace' });
+    expect(useSessionAiStore.getState().messages).toHaveLength(1);
+    expect(useSideChatStore.getState().messages).toHaveLength(1);
+    expect(conversationQueryClient.getQueryCache().getAll()).toHaveLength(1);
+    expect(mocks.invalidateChatGptAccessToken).not.toHaveBeenCalled();
+    expect(mocks.clearFollowupsCache).not.toHaveBeenCalled();
+    expect(mocks.resetPendingFolderCache).not.toHaveBeenCalled();
+
+    // Full reset clears all transient tab state without destroying Shadow DOM hosts.
+    watchDbListener?.(makeDb({ revision: 3 }), { reason: 'reset' });
+    expect(useSessionAiStore.getState().messages).toEqual([]);
+    expect(useSideChatStore.getState().messages).toEqual([]);
+    expect(conversationQueryClient.getQueryCache().getAll()).toEqual([]);
+    expect(mocks.invalidateChatGptAccessToken).toHaveBeenCalledTimes(1);
+    expect(mocks.clearFollowupsCache).toHaveBeenCalledTimes(1);
+    expect(mocks.resetPendingFolderCache).toHaveBeenCalledTimes(1);
+    for (const surface of createdSurfaces) {
+      expect(surface.destroy).not.toHaveBeenCalled();
+    }
+  });
+
+  it('clears AI stores, follow-ups cache, and pending folder cache during cleanup', async () => {
+    let onInvalidatedCb: (() => void) | undefined;
+    await boot({
+      onInvalidated: (cb) => {
+        onInvalidatedCb = cb;
+      },
+    });
+
+    useSessionAiStore.getState().appendTurn({ id: 't1', role: 'user', content: 'Session turn' });
+    useSideChatStore.getState().add({ role: 'assistant', content: 'Sidechat reply' });
+    conversationQueryClient.setQueryData(['conv'], 'cached');
+
+    onInvalidatedCb?.();
+
+    expect(useSessionAiStore.getState().messages).toEqual([]);
+    expect(useSideChatStore.getState().messages).toEqual([]);
+    expect(conversationQueryClient.getQueryCache().getAll()).toEqual([]);
+    expect(mocks.invalidateChatGptAccessToken).toHaveBeenCalledTimes(1);
+    expect(mocks.clearFollowupsCache).toHaveBeenCalledTimes(1);
+    expect(mocks.resetPendingFolderCache).toHaveBeenCalledTimes(1);
+
+    // Calling cleanup again is idempotent.
+    onInvalidatedCb?.();
+    expect(mocks.clearFollowupsCache).toHaveBeenCalledTimes(1);
+    expect(mocks.resetPendingFolderCache).toHaveBeenCalledTimes(1);
   });
 });

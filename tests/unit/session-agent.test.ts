@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   actionRisk,
+  buildLocalUndoCommands,
   buildSessionSnapshot,
   buildSnapshotValidationScope,
   compileLocalActionsToCommands,
+  createLocalUndoCheckpoint,
   extractSessionAgentOutput,
   parseValidSessionActions,
   validateActionsAgainstSnapshot,
@@ -115,6 +117,60 @@ describe('compileLocalActionsToCommands', () => {
     expect(next.folders['new-child']?.name).toBe('Child');
     expect(next.conversationFolders.c1).toBeUndefined();
   });
+
+  it('moves conversations to an existing folderId, unfiles, renames, and validates reassign targets', () => {
+    let db = createDefaultDb(1000);
+    const folder = (id: string, name: string, parentId: string | null, order: number) => ({
+      id,
+      name,
+      color: '#4f7c85',
+      parentId,
+      order,
+      createdAt: 1000,
+      updatedAt: 1000,
+    });
+    db = applyCommand(db, { kind: 'folder/create', folder: folder('f-target', 'Target', null, 0) });
+    db = applyCommand(db, { kind: 'folder/create', folder: folder('f-old', 'Old', null, 1) });
+    db = applyCommand(db, {
+      kind: 'folder/create',
+      folder: folder('f-old-child', 'Old Child', 'f-old', 2),
+    });
+    db = applyCommand(db, { kind: 'conversation/move', conversationId: 'c2', folderId: 'f-old' });
+
+    let nextId = 1;
+    const compiled = compileLocalActionsToCommands(
+      [
+        {
+          type: 'create_folder',
+          name: 'Subtarget',
+          parentFolderName: 'Target',
+          color: '#112233',
+        },
+        { type: 'rename_folder', folderId: 'f-target', name: 'Target' }, // no-op same name
+        { type: 'rename_folder', folderId: 'f-target', name: 'Renamed Target' },
+        { type: 'move_conversations', conversationIds: ['c1'], folderId: 'f-target' },
+        { type: 'move_conversations', conversationIds: ['c3'], folderId: null },
+        { type: 'move_conversations', conversationIds: ['c4'], folderName: 'Does Not Exist' },
+        { type: 'delete_folder', folderId: 'f-old', reassignToFolderId: 'f-target' },
+      ],
+      db,
+      { now: 2000, createId: () => `new-${nextId++}` },
+    );
+
+    expect(compiled.createdFolders).toBe(1);
+    expect(compiled.renamedFolders).toBe(1);
+    expect(compiled.deletedFolders).toBe(1);
+    expect(compiled.movedConversations).toBe(2);
+
+    const next = applyCommand(db, { kind: 'batch', commands: compiled.commands });
+    expect(next.folders['new-1']?.parentId).toBe('f-target');
+    expect(next.folders['new-1']?.color).toBe('#112233');
+    expect(next.folders['f-target']?.name).toBe('Renamed Target');
+    expect(next.conversationFolders.c1).toBe('f-target');
+    expect(next.conversationFolders.c2).toBe('f-target');
+    expect(next.conversationFolders.c3).toBeUndefined();
+    expect(next.conversationFolders.c4).toBeUndefined();
+  });
 });
 
 describe('buildSessionSnapshot', () => {
@@ -225,5 +281,124 @@ describe('parseValidSessionActions', () => {
     expect(parseValidSessionActions(raw, { clampInspectIds: true, maxActions: 1 })).toEqual([
       { type: 'inspect_conversations', conversationIds: ['1', '2', '3', '4', '5'] },
     ]);
+  });
+});
+
+describe('buildLocalUndoCommands', () => {
+  const makeFolder = (
+    id: string,
+    name: string,
+    parentId: string | null = null,
+    order = 0,
+    color: string | null = '#4f7c85',
+  ) => ({
+    id,
+    name,
+    color,
+    parentId,
+    order,
+    createdAt: 1000,
+    updatedAt: 1000,
+  });
+
+  it('deletes batch-created nested folders deepest-first and preserves ancestors with later descendants or assignments', () => {
+    const before = createDefaultDb(1000);
+    let after = applyCommand(before, {
+      kind: 'folder/create',
+      folder: makeFolder('root', 'Root', null, 0),
+    });
+    after = applyCommand(after, {
+      kind: 'folder/create',
+      folder: makeFolder('child', 'Child', 'root', 1),
+    });
+    after = applyCommand(after, {
+      kind: 'folder/create',
+      folder: makeFolder('grandchild', 'Grandchild', 'child', 2),
+    });
+    after = applyCommand(after, {
+      kind: 'conversation/move',
+      conversationId: 'c1',
+      folderId: 'grandchild',
+    });
+
+    const checkpoint = createLocalUndoCheckpoint(before, after);
+
+    // Clean undo deletes grandchild -> child -> root after moving c1 back to unfiled.
+    const cleanCommands = buildLocalUndoCommands(checkpoint, after);
+    expect(cleanCommands).toEqual([
+      { kind: 'conversation/move', conversationId: 'c1', folderId: null },
+      { kind: 'folder/delete', id: 'grandchild', reassignTo: null },
+      { kind: 'folder/delete', id: 'child', reassignTo: null },
+      { kind: 'folder/delete', id: 'root', reassignTo: null },
+    ]);
+
+    // Adding a later child under grandchild prevents deleting grandchild, child, and root.
+    const withLaterChild = applyCommand(after, {
+      kind: 'folder/create',
+      folder: makeFolder('later-leaf', 'Later Leaf', 'grandchild', 3),
+    });
+    const childProtectedCommands = buildLocalUndoCommands(checkpoint, withLaterChild);
+    expect(childProtectedCommands).toEqual([
+      { kind: 'conversation/move', conversationId: 'c1', folderId: null },
+    ]);
+
+    // Adding a later conversation inside grandchild also protects the entire ancestor chain.
+    const withLaterAssignment = applyCommand(after, {
+      kind: 'conversation/move',
+      conversationId: 'c2',
+      folderId: 'grandchild',
+    });
+    const assignmentProtectedCommands = buildLocalUndoCommands(checkpoint, withLaterAssignment);
+    expect(assignmentProtectedCommands).toEqual([
+      { kind: 'conversation/move', conversationId: 'c1', folderId: null },
+    ]);
+  });
+
+  it('recreates deleted nested folders shallowest-first and reverts updated folder metadata', () => {
+    let before = createDefaultDb(1000);
+    before = applyCommand(before, {
+      kind: 'folder/create',
+      folder: makeFolder('parent', 'Parent', null, 0, '#111111'),
+    });
+    before = applyCommand(before, {
+      kind: 'folder/create',
+      folder: makeFolder('child', 'Child', 'parent', 1, '#222222'),
+    });
+    before = applyCommand(before, {
+      kind: 'folder/create',
+      folder: makeFolder('edited', 'Before Name', null, 2, '#333333'),
+    });
+    before = applyCommand(before, {
+      kind: 'conversation/move',
+      conversationId: 'c1',
+      folderId: 'child',
+    });
+
+    let after = applyCommand(before, {
+      kind: 'folder/delete',
+      id: 'parent',
+      reassignTo: 'edited',
+    });
+    after = applyCommand(after, {
+      kind: 'folder/update',
+      id: 'edited',
+      patch: { name: 'After Name', color: '#444444', order: 9 },
+    });
+
+    const checkpoint = createLocalUndoCheckpoint(before, after);
+    const commands = buildLocalUndoCommands(checkpoint, after);
+
+    const createIds = commands
+      .filter((cmd) => cmd.kind === 'folder/create')
+      .map((cmd) => cmd.folder.id);
+    expect(createIds).toEqual(['parent', 'child']);
+
+    const restored = applyCommand(after, { kind: 'batch', commands });
+    expect(restored.folders.parent?.name).toBe('Parent');
+    expect(restored.folders.child?.parentId).toBe('parent');
+    expect(restored.folders.edited?.name).toBe('Before Name');
+    expect(restored.folders.edited?.color).toBe('#333333');
+    expect(restored.folders.edited?.order).toBe(2);
+    expect(restored.conversationFolders.c1).toBe('child');
   });
 });

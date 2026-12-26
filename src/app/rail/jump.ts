@@ -6,7 +6,12 @@ import {
   getThreadDomSignal,
   hasMessageIdAttributes,
 } from '@/chatgpt/selectors';
-import { findTextRange, normalizeSearchText, stripMarkdownToPlainText } from '@/chatgpt/text-range';
+import {
+  findTextRange,
+  normalizeSearchText,
+  stripMarkdownToPlainText,
+  type TextRangeMatchOptions,
+} from '@/chatgpt/text-range';
 
 export interface JumpTarget {
   messageId?: string | null;
@@ -14,24 +19,66 @@ export interface JumpTarget {
   total: number;
   preview?: string | null;
   role?: string | null;
+  anchorOccurrence?: number;
+  anchorPrefix?: string;
+  anchorSuffix?: string;
 }
+
+export type JumpOutcome = 'found' | 'not_found' | 'superseded';
+
+export interface JumpOptions {
+  /** Maximum milliseconds to wait for the thread scroll container or target to mount. */
+  waitForDomMs?: number;
+  /** Optional abort signal to cancel an in-flight jump cleanly on unmount or navigation. */
+  signal?: AbortSignal;
+}
+
+export const DEFAULT_DOM_READY_TIMEOUT_MS = 5_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
+const MAX_PLAIN_NEEDLE_RAW_LENGTH = 1_000;
+
+/** Replace `<...>` tags with spaces in linear time without regex backtracking. */
+function stripHtmlTags(text: string): string {
+  const out: string[] = [];
+  let i = 0;
+
+  while (i < text.length) {
+    const open = text.indexOf('<', i);
+    if (open === -1) {
+      out.push(text.slice(i));
+      break;
+    }
+    if (open > i) out.push(text.slice(i, open));
+
+    const close = text.indexOf('>', open + 1);
+    if (close === -1) {
+      out.push(text.slice(open));
+      break;
+    }
+
+    out.push(close === open + 1 ? '<>' : ' ');
+    i = close + 1;
+  }
+
+  return out.join('');
+}
+
 /** Strip the markdown syntax ChatGPT removes when it renders a message. */
 function searchable(text: string): string {
   return normalizeSearchText(
-    stripMarkdownToPlainText(text)
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/[#>*_`~|]/g, ' '),
+    stripHtmlTags(stripMarkdownToPlainText(text)).replace(/[#>*_`~|]/g, ' '),
   );
 }
 
 /** A normalized needle that can still be located in the rendered text. */
 function plainNeedle(text: string): string | null {
-  const plain = normalizeSearchText(stripMarkdownToPlainText(text).replace(/[>|]/g, ' '));
+  const plain = normalizeSearchText(
+    stripMarkdownToPlainText(text.slice(0, MAX_PLAIN_NEEDLE_RAW_LENGTH)).replace(/[>|]/g, ' '),
+  );
   return plain.length >= 16 ? plain.slice(0, 100) : null;
 }
 
@@ -44,6 +91,18 @@ interface TextCandidate {
 interface JumpHit {
   element: HTMLElement;
   text?: string;
+  matchOptions?: TextRangeMatchOptions;
+}
+
+function matchOptionsFor(target: JumpTarget): TextRangeMatchOptions | undefined {
+  if (target.anchorOccurrence === undefined && !target.anchorPrefix && !target.anchorSuffix) {
+    return undefined;
+  }
+  return {
+    occurrence: target.anchorOccurrence,
+    prefix: target.anchorPrefix,
+    suffix: target.anchorSuffix,
+  };
 }
 
 function textCandidates(): TextCandidate[] {
@@ -96,6 +155,8 @@ function findByText(target: JumpTarget, uniqueOnly = false): JumpHit | null {
   }
 
   const plain = plainNeedle(preview);
+  const matchOptions = matchOptionsFor(target);
+  const anchorText = matchOptions && preview.trim() ? preview.trim() : undefined;
   for (const needle of needles) {
     const exact = candidates.filter((candidate) => candidate.text === needle.value);
     const matches =
@@ -110,7 +171,8 @@ function findByText(target: JumpTarget, uniqueOnly = false): JumpHit | null {
       if (matches.length === 1) {
         return {
           element: matches[0]!.element,
-          text: needle.exact ? undefined : (plain ?? undefined),
+          text: anchorText ?? (needle.exact ? undefined : (plain ?? undefined)),
+          matchOptions,
         };
       }
       continue;
@@ -119,7 +181,9 @@ function findByText(target: JumpTarget, uniqueOnly = false): JumpHit | null {
     if (picked) {
       return {
         element: picked.element,
-        text: matches.length === 1 && !needle.exact ? (plain ?? undefined) : undefined,
+        text:
+          anchorText ?? (matches.length === 1 && !needle.exact ? (plain ?? undefined) : undefined),
+        matchOptions,
       };
     }
   }
@@ -130,7 +194,15 @@ function findByText(target: JumpTarget, uniqueOnly = false): JumpHit | null {
 function findTarget(target: JumpTarget): JumpHit | null {
   if (target.messageId) {
     const byId = findMessageElementById(target.messageId);
-    if (byId) return { element: byId };
+    if (byId) {
+      const matchOptions = matchOptionsFor(target);
+      const previewText = matchOptions ? target.preview?.trim() : undefined;
+      return {
+        element: byId,
+        text: previewText || undefined,
+        matchOptions,
+      };
+    }
     // ChatGPT renders some consecutive assistant messages as one node and keeps
     // only one id on it. A unique text match still lands on the right response.
     if (hasMessageIdAttributes()) return findByText(target, true);
@@ -180,8 +252,8 @@ function flashElement(element: HTMLElement): void {
 }
 
 function flash(hit: JumpHit): void {
-  const { element, text } = hit;
-  const range = text ? findTextRange(document, element, text) : null;
+  const { element, text, matchOptions } = hit;
+  const range = text ? findTextRange(document, element, text, matchOptions) : null;
   const rangeRect = range?.getBoundingClientRect();
   if (range && rangeRect && rangeRect.height > 0) {
     const scroller = findThreadScrollContainer();
@@ -221,13 +293,109 @@ async function waitForGrowth(
 }
 
 let activeJumpSeq = 0;
+let cancelActiveWaiter: (() => void) | null = null;
+
+type DomReadyResult =
+  | { kind: 'hit'; hit: JumpHit }
+  | { kind: 'scroller'; scroller: HTMLElement }
+  | { kind: 'timeout' }
+  | { kind: 'superseded' };
+
+function waitForThreadDomReady(
+  target: JumpTarget,
+  seq: number,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<DomReadyResult> {
+  const isStale = () => seq !== activeJumpSeq || Boolean(signal?.aborted);
+  if (isStale()) return Promise.resolve({ kind: 'superseded' });
+
+  const initialHit = findTarget(target);
+  if (initialHit) return Promise.resolve({ kind: 'hit', hit: initialHit });
+
+  const initialScroller = findThreadScrollContainer();
+  if (initialScroller) return Promise.resolve({ kind: 'scroller', scroller: initialScroller });
+
+  if (timeoutMs <= 0) return Promise.resolve({ kind: 'timeout' });
+
+  return new Promise<DomReadyResult>((resolve) => {
+    let settled = false;
+    let observer: MutationObserver | null = null;
+    let timer: number | null = null;
+
+    const finish = (result: DomReadyResult) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      observer?.disconnect();
+      observer = null;
+      signal?.removeEventListener('abort', onAbort);
+      if (cancelActiveWaiter === onSuperseded) {
+        cancelActiveWaiter = null;
+      }
+      resolve(result);
+    };
+
+    const check = () => {
+      if (isStale()) {
+        finish({ kind: 'superseded' });
+        return;
+      }
+      const hit = findTarget(target);
+      if (hit) {
+        finish({ kind: 'hit', hit });
+        return;
+      }
+      const scroller = findThreadScrollContainer();
+      if (scroller) {
+        finish({ kind: 'scroller', scroller });
+      }
+    };
+
+    const onAbort = () => finish({ kind: 'superseded' });
+    const onSuperseded = () => finish({ kind: 'superseded' });
+
+    cancelActiveWaiter = onSuperseded;
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    const root = document.body ?? document.documentElement;
+    if (typeof MutationObserver !== 'undefined' && root) {
+      observer = new MutationObserver(() => {
+        check();
+      });
+      observer.observe(root, { childList: true, subtree: true });
+    }
+
+    timer = window.setTimeout(() => {
+      if (isStale()) {
+        finish({ kind: 'superseded' });
+        return;
+      }
+      const hit = findTarget(target);
+      if (hit) {
+        finish({ kind: 'hit', hit });
+        return;
+      }
+      const scroller = findThreadScrollContainer();
+      if (scroller) {
+        finish({ kind: 'scroller', scroller });
+        return;
+      }
+      finish({ kind: 'timeout' });
+    }, timeoutMs);
+  });
+}
 
 async function findAfterLoading(
   target: JumpTarget,
   scroller: HTMLElement,
   seq: number,
+  signal?: AbortSignal,
 ): Promise<JumpHit | null> {
-  const stale = () => seq !== activeJumpSeq;
+  const stale = () => seq !== activeJumpSeq || Boolean(signal?.aborted);
   const maxTop = (): number => Math.max(0, scroller.scrollHeight - scroller.clientHeight);
   const ratio = target.total > 1 ? Math.min(1, Math.max(0, target.index / (target.total - 1))) : 0;
   const initialTop = scroller.scrollTop;
@@ -249,9 +417,9 @@ async function findAfterLoading(
   for (let attempt = 0; attempt < 8; attempt += 1) {
     if (stale()) return null;
     const height = scroller.scrollHeight;
-    const signal = getThreadDomSignal();
+    const signalStr = getThreadDomSignal();
     scroller.scrollTop = edge === 'top' ? 0 : maxTop();
-    const grew = await waitForGrowth(scroller, height, signal, 1_400);
+    const grew = await waitForGrowth(scroller, height, signalStr, 1_400);
     if (stale()) return null;
     const found = findTarget(target);
     if (found) return found;
@@ -277,22 +445,45 @@ async function findAfterLoading(
 /**
  * Jump to a backend message in ChatGPT's virtualized transcript. Message ids are
  * the only reliable mapping: a turn groups a prompt and its answer, so a backend
- * message index does not equal a DOM turn index. When fewer turns are mounted than
- * the conversation contains, progressively load older history before matching.
+ * message index does not equal a DOM turn index. When the transcript is still
+ * hydrating, waits within a bounded timeout for the scroll container or target
+ * to mount, then progressively loads older history before matching.
  */
-export async function jumpToMessage(target: JumpTarget): Promise<boolean> {
+export async function jumpToMessage(
+  target: JumpTarget,
+  options?: JumpOptions,
+): Promise<JumpOutcome> {
+  const signal = options?.signal;
+  if (signal?.aborted) return 'superseded';
+
   const seq = ++activeJumpSeq;
+  cancelActiveWaiter?.();
+
   const direct = findTarget(target);
   if (direct) {
     flash(direct);
-    return true;
+    return 'found';
   }
 
-  const scroller = findThreadScrollContainer();
-  if (!scroller) return false;
+  let scroller = findThreadScrollContainer();
+  if (!scroller) {
+    const waitMs = options?.waitForDomMs ?? DEFAULT_DOM_READY_TIMEOUT_MS;
+    const ready = await waitForThreadDomReady(target, seq, waitMs, signal);
+    if (ready.kind === 'superseded') return 'superseded';
+    if (ready.kind === 'hit') {
+      if (seq !== activeJumpSeq || signal?.aborted) return 'superseded';
+      flash(ready.hit);
+      return 'found';
+    }
+    if (ready.kind === 'timeout') {
+      return seq !== activeJumpSeq || signal?.aborted ? 'superseded' : 'not_found';
+    }
+    scroller = ready.scroller;
+  }
 
-  const loaded = await findAfterLoading(target, scroller, seq);
-  if (!loaded || seq !== activeJumpSeq) return false;
+  const loaded = await findAfterLoading(target, scroller, seq, signal);
+  if (seq !== activeJumpSeq || signal?.aborted) return 'superseded';
+  if (!loaded) return 'not_found';
   flash(loaded);
-  return true;
+  return 'found';
 }

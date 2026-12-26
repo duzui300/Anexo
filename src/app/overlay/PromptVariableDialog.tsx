@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { setComposerText } from '@/chatgpt/composer';
+import { insertComposerText } from '@/chatgpt/composer';
 import type { Prompt } from '@/data/schema';
 import { t } from '@/i18n';
 import { useUiStore } from '@/stores/ui-store';
@@ -15,7 +15,7 @@ function PromptVariableDialogInner({ prompt, onClose }: { prompt: Prompt; onClos
   useDialogFocus(dialogRef, onClose, firstInputRef);
 
   const handleSubmit = (rendered: string) => {
-    if (setComposerText(rendered)) {
+    if (insertComposerText(rendered)) {
       setNotice(null);
       onClose();
       return;

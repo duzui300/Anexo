@@ -9,7 +9,7 @@ import { getConversationId } from '@/chatgpt/selectors';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { heuristicFollowups } from '@/domain/followup-heuristic';
 import { t } from '@/i18n';
-import { request } from '@/platform/messaging';
+import { openOptionsPage } from '@/platform/messaging';
 import { useSettings } from '@/stores/db-store';
 
 const CACHE_LIMIT = 50;
@@ -37,9 +37,14 @@ function recall(key: string): string[] | null {
   return items;
 }
 
+export function clearFollowupsCache(): void {
+  cache.clear();
+}
+
 export function FollowupsPanel() {
   const settings = useSettings();
   const mode = settings.features.followUps;
+  const aiEnabled = settings.ai.enabled;
   const conversationId = useCurrentConversationId();
   const stream = useAiStream();
   const [items, setItems] = useState<string[]>([]);
@@ -74,6 +79,21 @@ export function FollowupsPanel() {
     keyRef.current = '';
     handledRef.current = '';
   }, [cancel, conversationId]);
+
+  useEffect(() => {
+    if (mode !== 'off' && aiEnabled) return;
+    runIdRef.current += 1;
+    cancel();
+    setPreparing(false);
+    setItems([]);
+    setSource(null);
+    setNotice(null);
+    setError(null);
+    answerRef.current = '';
+    keyRef.current = '';
+    handledRef.current = '';
+    clearFollowupsCache();
+  }, [aiEnabled, cancel, mode]);
 
   useEffect(() => {
     if (stream.status !== 'done' || !answerRef.current) return;
@@ -236,11 +256,7 @@ export function FollowupsPanel() {
       ) : null}
 
       {mode === 'ai' && !settings.ai.enabled ? (
-        <button
-          type="button"
-          className="ax-btn ax-btn--ghost"
-          onClick={() => void request({ type: 'ui:openOptions' }).catch(() => {})}
-        >
+        <button type="button" className="ax-btn ax-btn--ghost" onClick={openOptionsPage}>
           {t('sidechat.openSettings')}
         </button>
       ) : null}

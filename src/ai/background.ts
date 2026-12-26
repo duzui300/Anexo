@@ -9,6 +9,7 @@ import { AiError, errorPayload } from './errors';
 import { buildPrompt } from './prompts';
 import {
   AI_REQUEST_LIMITS,
+  AI_RUNTIME_LIMITS,
   AiSemanticRequestSchema,
   SESSION_AGENT_LIMITS,
   type AiClientMessage,
@@ -16,7 +17,7 @@ import {
   type AiServerMessage,
 } from './types';
 
-export { AI_REQUEST_LIMITS, SESSION_AGENT_LIMITS };
+export { AI_REQUEST_LIMITS, AI_RUNTIME_LIMITS, SESSION_AGENT_LIMITS };
 
 async function resolveProvider(requestKind?: AiSemanticRequest['kind'], requireEnabled = true) {
   const db = await getDb();
@@ -104,7 +105,34 @@ async function runRequest(
   }
 }
 
+function postError(
+  port: { postMessage: (message: AiServerMessage) => void },
+  requestId: string,
+  error: unknown,
+): void {
+  const payload = errorPayload(error);
+  try {
+    port.postMessage({
+      type: 'error',
+      requestId,
+      ...payload,
+    } satisfies AiServerMessage);
+  } catch {
+    // Ignore disconnected port.
+  }
+}
+
 export function registerAiPort(): void {
+  const activeGlobalControllers = new Set<AbortController>();
+  const startTimestamps: number[] = [];
+
+  const pruneStartTimestamps = (now: number) => {
+    const cutoff = now - AI_RUNTIME_LIMITS.rateWindowMs;
+    while (startTimestamps.length > 0 && startTimestamps[0]! <= cutoff) {
+      startTimestamps.shift();
+    }
+  };
+
   browser.runtime.onConnect.addListener((port) => {
     if (port.name !== 'anexo-ai') return;
     if (!port.sender || !isTrustedSender(port.sender as SenderInfo)) {
@@ -114,10 +142,21 @@ export function registerAiPort(): void {
 
     const controllers = new Map<string, AbortController>();
 
+    const releaseController = (requestId: string, controller: AbortController) => {
+      if (controllers.get(requestId) === controller) {
+        controllers.delete(requestId);
+      }
+      activeGlobalControllers.delete(controller);
+    };
+
     port.onMessage.addListener((message: unknown) => {
       const value = message as AiClientMessage;
       if (value?.type === 'cancel' && typeof value.requestId === 'string') {
-        controllers.get(value.requestId)?.abort();
+        const existing = controllers.get(value.requestId);
+        if (existing) {
+          releaseController(value.requestId, existing);
+          existing.abort();
+        }
         return;
       }
 
@@ -127,22 +166,63 @@ export function registerAiPort(): void {
 
       const parsed = AiSemanticRequestSchema.safeParse(value.request);
       if (!parsed.success) {
-        try {
-          port.postMessage({
-            type: 'error',
-            requestId: value.requestId,
-            code: 'invalid_request',
-            message: 'Unsupported AI request type.',
-          } satisfies AiServerMessage);
-        } catch {
-          // Ignore disconnected port.
-        }
+        postError(
+          port,
+          value.requestId,
+          new AiError('invalid_request', 'Unsupported AI request type.'),
+        );
         return;
       }
 
-      controllers.get(value.requestId)?.abort();
+      const existing = controllers.get(value.requestId);
+      if (!existing) {
+        if (controllers.size >= AI_RUNTIME_LIMITS.maxConcurrentPerPort) {
+          postError(
+            port,
+            value.requestId,
+            new AiError(
+              'rate_limited',
+              'Too many AI requests are already running in this tab. Wait for one to finish and try again.',
+            ),
+          );
+          return;
+        }
+        if (activeGlobalControllers.size >= AI_RUNTIME_LIMITS.maxConcurrentGlobal) {
+          postError(
+            port,
+            value.requestId,
+            new AiError(
+              'rate_limited',
+              'Too many AI requests are already running. Wait for one to finish and try again.',
+            ),
+          );
+          return;
+        }
+      }
+
+      const now = Date.now();
+      pruneStartTimestamps(now);
+      if (startTimestamps.length >= AI_RUNTIME_LIMITS.maxStartsPerWindow) {
+        postError(
+          port,
+          value.requestId,
+          new AiError(
+            'rate_limited',
+            'Too many AI requests in a short period. Please wait a moment and try again.',
+          ),
+        );
+        return;
+      }
+
+      startTimestamps.push(now);
+      if (existing) {
+        releaseController(value.requestId, existing);
+        existing.abort();
+      }
+
       const controller = new AbortController();
       controllers.set(value.requestId, controller);
+      activeGlobalControllers.add(controller);
       void runRequest(
         port,
         value.requestId,
@@ -150,14 +230,15 @@ export function registerAiPort(): void {
         controller,
         () => controllers.get(value.requestId) === controller,
       ).finally(() => {
-        if (controllers.get(value.requestId) === controller) {
-          controllers.delete(value.requestId);
-        }
+        releaseController(value.requestId, controller);
       });
     });
 
     port.onDisconnect.addListener(() => {
-      for (const controller of controllers.values()) controller.abort();
+      for (const controller of controllers.values()) {
+        activeGlobalControllers.delete(controller);
+        controller.abort();
+      }
       controllers.clear();
     });
   });

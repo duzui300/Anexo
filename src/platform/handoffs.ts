@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { z } from 'zod';
 import { PENDING_FOLDER_SESSION_PREFIX, PENDING_JUMP_SESSION_PREFIX } from '@/data/keys';
-import { MessageRoleSchema } from '@/data/schema';
+import { ConversationIdSchema as SchemaConversationId, MessageRoleSchema } from '@/data/schema';
 
 export const PENDING_JUMP_MAX_AGE_MS = 2 * 60_000;
 export const PENDING_FOLDER_MAX_AGE_MS = 10 * 60_000;
@@ -10,10 +10,10 @@ const CLOCK_SKEW_MS = 60_000;
 const idSchema = z.string().min(1).max(128);
 const timestampSchema = z.number().int().nonnegative();
 
-export const ConversationIdSchema = idSchema;
+export const ConversationIdSchema = SchemaConversationId;
 
 export const PendingJumpInputSchema = z.object({
-  conversationId: idSchema,
+  conversationId: ConversationIdSchema,
   messageId: z.string().max(256).nullable().optional(),
   messageIndex: z.number().int().nonnegative(),
   preview: z.string().max(2_000),
@@ -30,8 +30,8 @@ export type StoredPendingJump = z.infer<typeof StoredPendingJumpSchema>;
 
 export const PendingFolderInputSchema = z.object({
   folderId: idSchema,
-  knownIds: z.array(idSchema).max(2_000),
-  fromId: idSchema.nullable(),
+  knownIds: z.array(ConversationIdSchema).max(2_000),
+  fromId: ConversationIdSchema.nullable(),
 });
 
 export type PendingFolderInput = z.infer<typeof PendingFolderInputSchema>;
@@ -74,7 +74,7 @@ export async function setTabPendingJump(
   return true;
 }
 
-export async function takeTabPendingJump(
+export async function getTabPendingJump(
   tabId: number,
   conversationId: unknown,
   now = Date.now(),
@@ -95,8 +95,24 @@ export async function takeTabPendingJump(
     return null;
   }
 
-  await browser.storage.session.remove(key).catch(() => {});
   return parsed.data;
+}
+
+export async function clearTabPendingJump(tabId: number): Promise<boolean> {
+  await browser.storage.session.remove(jumpKey(tabId)).catch(() => {});
+  return true;
+}
+
+export async function takeTabPendingJump(
+  tabId: number,
+  conversationId: unknown,
+  now = Date.now(),
+): Promise<StoredPendingJump | null> {
+  const pending = await getTabPendingJump(tabId, conversationId, now);
+  if (!pending) return null;
+
+  await browser.storage.session.remove(jumpKey(tabId)).catch(() => {});
+  return pending;
 }
 
 export async function setTabPendingFolder(
@@ -157,4 +173,22 @@ export async function clearTabPendingFolder(tabId: number): Promise<boolean> {
 
 export async function clearTabHandoffs(tabId: number): Promise<void> {
   await browser.storage.session.remove([jumpKey(tabId), folderKey(tabId)]).catch(() => {});
+}
+
+export async function clearAllTabHandoffs(): Promise<void> {
+  const session = browser.storage?.session;
+  if (!session?.get || !session?.remove) return;
+  try {
+    const all = await session.get(null);
+    const keys = Object.keys(all).filter(
+      (key) =>
+        key.startsWith(PENDING_JUMP_SESSION_PREFIX) ||
+        key.startsWith(PENDING_FOLDER_SESSION_PREFIX),
+    );
+    if (keys.length > 0) {
+      await session.remove(keys);
+    }
+  } catch {
+    // Non-fatal: session storage may be unavailable in some contexts.
+  }
 }

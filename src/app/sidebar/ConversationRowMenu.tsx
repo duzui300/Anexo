@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import { addOutsidePointerDownListener } from '@/app/surface-host';
+import { buildConversationUrl } from '@/chatgpt/origin';
 import type { Folder } from '@/data/schema';
 import { folderColor } from '@/domain/folder-colors';
 import { formatConversationError } from '@/features/conversations/format-conversation-error';
@@ -21,8 +22,12 @@ export interface ConversationRowMenuProps {
   anchor: HTMLElement | null;
   exportEnabled: boolean;
   exporting: boolean;
+  notesEnabled: boolean;
   onClose: () => void;
   onMove: (folderId: string | null) => Promise<void> | void;
+  onOpenInNewTab: () => void;
+  onAddNote: () => void;
+  onOpenDetails: () => void;
   onToggleStar: () => void;
   onRename: () => void;
   onExport: (format: ConversationExportFormat) => Promise<void> | void;
@@ -37,8 +42,12 @@ export function ConversationRowMenu({
   anchor,
   exportEnabled,
   exporting,
+  notesEnabled,
   onClose,
   onMove,
+  onOpenInNewTab,
+  onAddNote,
+  onOpenDetails,
   onToggleStar,
   onRename,
   onExport,
@@ -119,7 +128,8 @@ export function ConversationRowMenu({
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(`https://chatgpt.com/c/${conversation.id}`);
+      const url = buildConversationUrl(conversation.id);
+      await navigator.clipboard.writeText(url);
       if (mountedRef.current) setCopied(true);
     } catch {
       if (mountedRef.current) setCopied(false);
@@ -189,6 +199,35 @@ export function ConversationRowMenu({
 
       <div className="ax-divider" />
 
+      <button
+        type="button"
+        onClick={() => {
+          onOpenInNewTab();
+          onClose();
+        }}
+      >
+        {t('sidebar.openInNewTab')}
+      </button>
+      {notesEnabled ? (
+        <button
+          type="button"
+          onClick={() => {
+            onAddNote();
+            onClose();
+          }}
+        >
+          {t('sidebar.addNote')}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        onClick={() => {
+          onOpenDetails();
+          onClose();
+        }}
+      >
+        {t('sidebar.details')}
+      </button>
       <button
         type="button"
         onClick={() => {

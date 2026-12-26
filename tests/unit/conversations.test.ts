@@ -9,6 +9,7 @@ import {
   normalizeConversationDetail,
   normalizeConversationSummary,
   patchConversation,
+  searchConversationPage,
   toTimestamp,
 } from '../../src/chatgpt/conversations';
 
@@ -270,6 +271,58 @@ describe('normalizeConversationDetail', () => {
       text: 'Here is the tier comparison.',
     });
   });
+
+  it('summarizes structured parts with content_type identically with or without asset_pointer', () => {
+    const detail = normalizeConversationDetail({
+      id: 'conv-assets',
+      title: 'Assets',
+      current_node: 'n3',
+      mapping: {
+        n1: {
+          parent: null,
+          children: ['n2'],
+          message: {
+            id: 'm1',
+            author: { role: 'assistant' },
+            content: {
+              content_type: 'multimodal_text',
+              parts: [{ content_type: 'image_asset_pointer', asset_pointer: 'file-service://abc' }],
+            },
+          },
+        },
+        n2: {
+          parent: 'n1',
+          children: ['n3'],
+          message: {
+            id: 'm2',
+            author: { role: 'assistant' },
+            content: {
+              content_type: 'multimodal_text',
+              parts: [{ content_type: 'image_asset_pointer' }],
+            },
+          },
+        },
+        n3: {
+          parent: 'n2',
+          children: [],
+          message: {
+            id: 'm3',
+            author: { role: 'assistant' },
+            content: {
+              content_type: 'multimodal_text',
+              parts: [{ asset_pointer: 'file-service://raw-only' }],
+            },
+          },
+        },
+      },
+    });
+
+    expect(detail?.messages.map((message) => message.text)).toEqual([
+      '[image_asset_pointer]',
+      '[image_asset_pointer]',
+      '{"asset_pointer":"file-service://raw-only"}',
+    ]);
+  });
 });
 
 describe('backend calls', () => {
@@ -455,5 +508,77 @@ describe('backend calls', () => {
     });
     patchCtrl.abort();
     await expect(patchPromise).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('forwards AbortSignal in listConversationPage, searchConversationPage, and listProjects and rejects with AbortError', async () => {
+    vi.stubGlobal('location', { origin: 'https://chatgpt.com' });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/auth/session') {
+        return jsonResponse({
+          accessToken: 'session-token',
+          expires: new Date(Date.now() + 3_600_000).toISOString(),
+        });
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+        });
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Pre-aborted signals reject immediately with AbortError and never call fetch
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await expect(
+      listConversationPage({ offset: 0, limit: 20 }, { signal: preAborted.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(
+      searchConversationPage('hello', null, { signal: preAborted.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(listProjects({ signal: preAborted.signal })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // In-flight aborts propagate AbortError for listConversationPage
+    const listCtrl = new AbortController();
+    const listPromise = listConversationPage({ offset: 0, limit: 20 }, { signal: listCtrl.signal });
+    await vi.waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes('/backend-api/conversations?'),
+        ),
+      ).toBe(true);
+    });
+    listCtrl.abort();
+    await expect(listPromise).rejects.toMatchObject({ name: 'AbortError' });
+
+    // In-flight aborts propagate AbortError for searchConversationPage
+    const searchCtrl = new AbortController();
+    const searchPromise = searchConversationPage('hello', 'cur-1', { signal: searchCtrl.signal });
+    await vi.waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes('/backend-api/conversations/search?'),
+        ),
+      ).toBe(true);
+    });
+    searchCtrl.abort();
+    await expect(searchPromise).rejects.toMatchObject({ name: 'AbortError' });
+
+    // In-flight aborts propagate AbortError for listProjects
+    const projectsCtrl = new AbortController();
+    const projectsPromise = listProjects({ signal: projectsCtrl.signal });
+    await vi.waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes('/backend-api/gizmos/snorlax/sidebar?'),
+        ),
+      ).toBe(true);
+    });
+    projectsCtrl.abort();
+    await expect(projectsPromise).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

@@ -1,7 +1,7 @@
 import { chatCompletionsUrl, modelsUrl, providerOrigin } from './config';
 import { AiError, asAiError, mapHttpStatus, redactSecrets } from './errors';
 import { extractChatChunk, parseSseJson, SSE_DONE, SseDecoder } from './sse';
-import type { ChatMessage, ProviderConfig } from './types';
+import { AI_RUNTIME_LIMITS, type ChatMessage, type ProviderConfig } from './types';
 
 export interface CompletionOptions {
   messages: ChatMessage[];
@@ -69,17 +69,130 @@ const CONNECT_TIMEOUT_MS = 30_000;
 const IDLE_TIMEOUT_MS = 45_000;
 const DEFAULT_TOTAL_TIMEOUT_MS = 60_000;
 
+function parseContentLength(headers: Pick<Headers, 'get'> | undefined): number | null {
+  const raw = headers?.get('content-length');
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return Math.floor(parsed);
+}
+
+async function readBoundedText(
+  response: Response,
+  maxBytes: number,
+  options: {
+    truncateOnLimit: boolean;
+    onLimitExceeded?: () => void;
+    onActivity?: () => void;
+  },
+): Promise<string> {
+  const contentLength = parseContentLength(response.headers);
+  if (contentLength !== null && contentLength > maxBytes) {
+    options.onLimitExceeded?.();
+    await response.body?.cancel().catch(() => {});
+    if (options.truncateOnLimit) return '';
+    throw new AiError('parse_error', 'The provider response exceeded the maximum allowed size.');
+  }
+
+  if (!response.body) {
+    const raw = await response.text();
+    if (new TextEncoder().encode(raw).byteLength > maxBytes) {
+      options.onLimitExceeded?.();
+      if (options.truncateOnLimit) return raw.slice(0, maxBytes);
+      throw new AiError('parse_error', 'The provider response exceeded the maximum allowed size.');
+    }
+    return raw;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let totalBytes = 0;
+  let text = '';
+  let reachedEof = false;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        reachedEof = true;
+        break;
+      }
+      if (!value) continue;
+      if (totalBytes + value.byteLength > maxBytes) {
+        options.onLimitExceeded?.();
+        if (options.truncateOnLimit) {
+          const remaining = maxBytes - totalBytes;
+          if (remaining > 0) {
+            text += decoder.decode(value.subarray(0, remaining), { stream: false });
+          } else {
+            text += decoder.decode();
+          }
+          return text;
+        }
+        throw new AiError(
+          'parse_error',
+          'The provider response exceeded the maximum allowed size.',
+        );
+      }
+      totalBytes += value.byteLength;
+      options.onActivity?.();
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+    return text;
+  } finally {
+    if (!reachedEof) {
+      await reader.cancel().catch(() => {});
+    }
+    reader.releaseLock();
+  }
+}
+
+async function readBoundedJson(
+  response: Response,
+  maxBytes: number,
+  options: {
+    onLimitExceeded?: () => void;
+    onActivity?: () => void;
+  } = {},
+): Promise<unknown> {
+  const contentLength = parseContentLength(response.headers);
+  if (contentLength !== null && contentLength > maxBytes) {
+    options.onLimitExceeded?.();
+    await response.body?.cancel().catch(() => {});
+    throw new AiError('parse_error', 'The provider response exceeded the maximum allowed size.');
+  }
+
+  if (!response.body) {
+    return await response.json().catch(() => null);
+  }
+
+  const raw = await readBoundedText(response, maxBytes, {
+    truncateOnLimit: false,
+    onLimitExceeded: options.onLimitExceeded,
+    onActivity: options.onActivity,
+  });
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 async function consumeStream(
   body: ReadableStream<Uint8Array>,
   onDelta: ((text: string) => void) | undefined,
   onActivity?: () => void,
   secret?: string,
+  onAbortRequest?: () => void,
 ): Promise<CompletionResult> {
   const reader = body.getReader();
-  const decoder = new SseDecoder();
+  const decoder = new SseDecoder(AI_RUNTIME_LIMITS.maxSseFrameChars);
   let text = '';
   let usage: unknown = null;
   let done = false;
+  let totalBytes = 0;
 
   const handleEvents = (events: string[]) => {
     for (const data of events) {
@@ -98,6 +211,12 @@ async function consumeStream(
       const chunk = extractChatChunk(parsed);
       if (chunk.usage) usage = chunk.usage;
       if (chunk.text) {
+        if (text.length + chunk.text.length > AI_RUNTIME_LIMITS.maxStreamTextChars) {
+          throw new AiError(
+            'parse_error',
+            'The provider response exceeded the maximum allowed length.',
+          );
+        }
         text += chunk.text;
         onDelta?.(chunk.text);
       }
@@ -116,10 +235,21 @@ async function consumeStream(
         reachedEof = true;
         break;
       }
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > AI_RUNTIME_LIMITS.maxStreamBytes) {
+        throw new AiError(
+          'parse_error',
+          'The provider stream exceeded the maximum allowed response size.',
+        );
+      }
       onActivity?.();
       handleEvents(decoder.push(value));
     }
     if (!done) handleEvents(decoder.flush());
+  } catch (error) {
+    onAbortRequest?.();
+    throw error;
   } finally {
     if (!reachedEof) {
       await reader.cancel().catch(() => {});
@@ -177,13 +307,20 @@ export async function completeChat(
     armIdle();
 
     if (!response.ok) {
-      const detail = await response.text().catch(() => '');
+      const detail = await readBoundedText(response, AI_RUNTIME_LIMITS.maxErrorBodyBytes, {
+        truncateOnLimit: true,
+        onLimitExceeded: () => controller.abort(),
+        onActivity: armIdle,
+      }).catch(() => '');
       throw mapHttpStatus(response.status, detail, config.apiKey);
     }
 
     const contentType = response.headers.get('content-type') ?? '';
     if (!wantsStream || !contentType.includes('text/event-stream') || !response.body) {
-      const json = (await response.json().catch(() => null)) as unknown;
+      const json = await readBoundedJson(response, AI_RUNTIME_LIMITS.maxJsonResponseBytes, {
+        onLimitExceeded: () => controller.abort(),
+        onActivity: armIdle,
+      });
       if (json === null) {
         throw new AiError('parse_error', 'The provider returned an invalid JSON response.');
       }
@@ -191,11 +328,19 @@ export async function completeChat(
       if (!chunk.text) {
         throw new AiError('parse_error', 'The provider response did not contain text.');
       }
+      if (chunk.text.length > AI_RUNTIME_LIMITS.maxStreamTextChars) {
+        throw new AiError(
+          'parse_error',
+          'The provider response exceeded the maximum allowed length.',
+        );
+      }
       options.onDelta?.(chunk.text);
       return { text: chunk.text, usage: chunk.usage };
     }
 
-    return await consumeStream(response.body, options.onDelta, armIdle, config.apiKey);
+    return await consumeStream(response.body, options.onDelta, armIdle, config.apiKey, () =>
+      controller.abort(),
+    );
   } catch (error) {
     if (options.signal?.aborted) throw new AiError('aborted', 'The request was aborted.');
     if (timedOut) throw new AiError('timeout', 'The provider did not respond in time.');
@@ -240,7 +385,9 @@ export async function testProvider(config: ProviderConfig): Promise<ConnectionTe
     });
 
     if (response.ok) {
-      const json = (await response.json().catch(() => null)) as { data?: unknown } | null;
+      const json = (await readBoundedJson(response, AI_RUNTIME_LIMITS.maxJsonResponseBytes, {
+        onLimitExceeded: () => controller.abort(),
+      })) as { data?: unknown } | null;
       return {
         latencyMs: Math.round(performance.now() - started),
         models: Array.isArray(json?.data) ? json.data.length : null,
@@ -249,7 +396,11 @@ export async function testProvider(config: ProviderConfig): Promise<ConnectionTe
     }
 
     if (response.status !== 404 && response.status !== 405) {
-      throw mapHttpStatus(response.status, await response.text().catch(() => ''), config.apiKey);
+      const detail = await readBoundedText(response, AI_RUNTIME_LIMITS.maxErrorBodyBytes, {
+        truncateOnLimit: true,
+        onLimitExceeded: () => controller.abort(),
+      }).catch(() => '');
+      throw mapHttpStatus(response.status, detail, config.apiKey);
     }
   } catch (error) {
     if (error instanceof AiError) throw error;
