@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildChatGptBackendUrl,
   buildChatGptSessionUrl,
+  buildConversationPath,
+  buildConversationUrl,
   getChatGptOrigin,
   isAllowedChatGptOrigin,
 } from '@/chatgpt/origin';
@@ -105,6 +107,71 @@ describe('chatgpt origin and path validation', () => {
     ])('rejects unsafe path %s', (path) => {
       stubOrigin('https://chatgpt.com');
       expect(() => buildChatGptBackendUrl(path)).toThrow(/Invalid ChatGPT API path/);
+    });
+  });
+
+  describe('conversation path and URL builders', () => {
+    it('builds validated encoded /c/ paths and origin URLs for legitimate IDs', () => {
+      stubOrigin('https://chatgpt.com');
+      expect(buildConversationPath('67a1b2c3-d4e5-4f67-89ab-cdef01234567')).toBe(
+        '/c/67a1b2c3-d4e5-4f67-89ab-cdef01234567',
+      );
+      expect(buildConversationPath('conv_123')).toBe('/c/conv_123');
+      expect(buildConversationPath('local-chatgpt:e74d477d-0c25-49d6-9809-4907a11171a4')).toBe(
+        '/c/local-chatgpt%3Ae74d477d-0c25-49d6-9809-4907a11171a4',
+      );
+
+      expect(buildConversationUrl('conv-123')).toBe('https://chatgpt.com/c/conv-123');
+      expect(buildConversationUrl('local-chatgpt:abc-123')).toBe(
+        'https://chatgpt.com/c/local-chatgpt%3Aabc-123',
+      );
+
+      stubOrigin('https://chat.openai.com');
+      expect(buildConversationUrl('conv-123')).toBe('https://chat.openai.com/c/conv-123');
+    });
+
+    it('rejects disallowed origins and ignores mutated document.baseURI in buildConversationUrl', () => {
+      stubOrigin('https://evil.example');
+      expect(() => buildConversationUrl('conv-123')).toThrow(/Disallowed ChatGPT origin/);
+
+      stubOrigin('https://chatgpt.com');
+      const base = document.createElement('base');
+      base.href = 'https://evil.example/phish/';
+      document.head.appendChild(base);
+
+      expect(buildConversationPath('conv-123')).toBe('/c/conv-123');
+      expect(buildConversationUrl('conv-123')).toBe('https://chatgpt.com/c/conv-123');
+    });
+
+    it.each([
+      '',
+      '.',
+      '..',
+      '../auth/logout',
+      '/api/auth/session',
+      'conv/sub',
+      'conv\\sub',
+      '%2e%2e',
+      '%2E%2E',
+      'conv%2fsub',
+      'conv%252fsub',
+      'conv%5csub',
+      'conv?foo=1',
+      'conv#bar',
+      'conv%3ffoo=1',
+      'conv%23bar',
+      'conv with space',
+      'conv\twith\ttab',
+      'conv\u0000null',
+      '__proto__',
+      'constructor',
+      'prototype',
+      '%E0%A4%A',
+      'a'.repeat(129),
+    ])('rejects unsafe conversation ID %j', (badId) => {
+      stubOrigin('https://chatgpt.com');
+      expect(() => buildConversationPath(badId)).toThrow(/Invalid conversation ID/);
+      expect(() => buildConversationUrl(badId)).toThrow(/Invalid conversation ID/);
     });
   });
 });

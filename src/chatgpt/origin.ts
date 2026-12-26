@@ -1,4 +1,7 @@
-const PRODUCTION_CHATGPT_ORIGINS = new Set(['https://chatgpt.com', 'https://chat.openai.com']);
+import { isValidConversationId } from '@/data/schema';
+
+const CANONICAL_CHATGPT_ORIGIN = 'https://chatgpt.com';
+const PRODUCTION_CHATGPT_ORIGINS = new Set([CANONICAL_CHATGPT_ORIGIN, 'https://chat.openai.com']);
 const E2E_CHATGPT_ORIGINS = new Set(['http://localhost:4173', 'http://127.0.0.1:4173']);
 
 function isE2eBuild(): boolean {
@@ -54,5 +57,54 @@ export function buildChatGptBackendUrl(path: string): string {
     throw new Error(`Invalid ChatGPT API path: ${path}`);
   }
 
+  return resolved.toString();
+}
+
+function encodeConversationSegment(conversationId: string): string {
+  if (!isValidConversationId(conversationId)) {
+    throw new Error(`Invalid conversation ID: ${conversationId}`);
+  }
+  const encoded = encodeURIComponent(conversationId);
+  if (
+    !encoded ||
+    encoded === '.' ||
+    encoded === '..' ||
+    encoded.includes('/') ||
+    encoded.includes('\\')
+  ) {
+    throw new Error(`Invalid conversation ID: ${conversationId}`);
+  }
+  return encoded;
+}
+
+export function buildConversationPath(conversationId: string): string {
+  const encoded = encodeConversationSegment(conversationId);
+  const expectedPath = `/c/${encoded}`;
+  const resolved = new URL(expectedPath, CANONICAL_CHATGPT_ORIGIN);
+  if (
+    resolved.origin !== CANONICAL_CHATGPT_ORIGIN ||
+    resolved.pathname !== expectedPath ||
+    !resolved.pathname.startsWith('/c/') ||
+    resolved.search !== '' ||
+    resolved.hash !== ''
+  ) {
+    throw new Error(`Invalid conversation ID: ${conversationId}`);
+  }
+  return resolved.pathname;
+}
+
+export function buildConversationUrl(conversationId: string): string {
+  const path = buildConversationPath(conversationId);
+  const origin = getChatGptOrigin();
+  const resolved = new URL(path, origin);
+  if (
+    resolved.origin !== origin ||
+    resolved.pathname !== path ||
+    !resolved.pathname.startsWith('/c/') ||
+    resolved.search !== '' ||
+    resolved.hash !== ''
+  ) {
+    throw new Error(`Invalid conversation ID: ${conversationId}`);
+  }
   return resolved.toString();
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Bookmark, CheckSquare, Search, Sparkles, Square, StickyNote, X } from 'lucide-react';
+import { buildConversationPath } from '@/chatgpt/origin';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import { countAssignedConversations, folderDescendantIds } from '@/domain/folder-tree';
 import { countByConversationId, listFolderPaths } from '@/domain/session-board';
@@ -266,9 +267,22 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   };
 
   const openConversation = (id: string) => {
+    if (id === currentConversationId) {
+      onClose();
+      return;
+    }
+    let targetPath: string;
+    try {
+      targetPath = buildConversationPath(id);
+    } catch (pathError) {
+      setNotice({
+        text: pathError instanceof Error ? pathError.message : String(pathError),
+        error: true,
+      });
+      return;
+    }
     onClose();
-    if (id === currentConversationId) return;
-    window.location.assign(`/c/${id}`);
+    window.location.assign(targetPath);
   };
 
   const startDrag = (event: DragEvent<HTMLElement>, id: string) => {

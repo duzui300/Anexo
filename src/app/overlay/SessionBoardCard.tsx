@@ -1,5 +1,6 @@
 import type { CSSProperties, DragEvent } from 'react';
 import { Bookmark, ChevronDown, Clock3, FolderInput, Star, StickyNote } from 'lucide-react';
+import { buildConversationPath } from '@/chatgpt/origin';
 import type { Folder as FolderRecord } from '@/data/schema';
 import { folderColor } from '@/domain/folder-colors';
 import { formatRelativeTimestamp } from '@/domain/session-board';
@@ -92,6 +93,12 @@ export function SessionBoardCard({
         }).format(conversation.updateTime);
   const chipLabel = folder ? (folderPath ?? folder.name) : t('sidebar.unfiled');
   const accent = folder ? folderColor(folder.color) : 'var(--ax-border-strong)';
+  let conversationHref: string | undefined;
+  try {
+    conversationHref = buildConversationPath(conversation.id);
+  } catch {
+    conversationHref = undefined;
+  }
 
   return (
     <article
@@ -182,7 +189,8 @@ export function SessionBoardCard({
 
       <a
         className="ax-board-card__title"
-        href={`/c/${conversation.id}`}
+        href={conversationHref}
+        aria-disabled={conversationHref === undefined ? true : undefined}
         title={conversation.title}
         onClick={(event) => {
           event.preventDefault();

@@ -19,6 +19,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { captureComposerSelection, insertComposerText } from '@/chatgpt/composer';
+import { buildConversationPath, buildConversationUrl } from '@/chatgpt/origin';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { UiSettings } from '@/data/schema';
 import { mergeConversationSummaries } from '@/domain/conversation-list';
@@ -184,9 +185,14 @@ export function CommandPalette() {
         label: t('palette.copyLink'),
         icon: Link2,
         run: () => {
-          void navigator.clipboard
-            .writeText(`https://chatgpt.com/c/${currentConversationId}`)
-            .catch(() => {});
+          let url: string;
+          try {
+            url = buildConversationUrl(currentConversationId);
+          } catch (urlError) {
+            setNotice(urlError instanceof Error ? urlError.message : String(urlError));
+            return false;
+          }
+          void navigator.clipboard.writeText(url).catch(() => {});
         },
       });
     }
@@ -217,7 +223,14 @@ export function CommandPalette() {
       icon: MessageSquare,
       run: () => {
         if (conversation.id === currentConversationId) return;
-        window.location.assign(`/c/${conversation.id}`);
+        let targetPath: string;
+        try {
+          targetPath = buildConversationPath(conversation.id);
+        } catch (pathError) {
+          setNotice(pathError instanceof Error ? pathError.message : String(pathError));
+          return false;
+        }
+        window.location.assign(targetPath);
       },
     }));
   }, [currentConversationId, debouncedQuery, indexItems, query, serverItems]);

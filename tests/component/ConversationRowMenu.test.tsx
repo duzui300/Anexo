@@ -71,7 +71,13 @@ function renderMenu(overrides: Partial<ConversationRowMenuProps> = {}) {
   return { ...render(<ConversationRowMenu {...props} />), props, anchor };
 }
 
+const originalLocation = window.location;
+
 beforeEach(() => {
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: { ...originalLocation, origin: 'https://chatgpt.com' },
+  });
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
     value: { writeText: vi.fn(async () => {}) },
@@ -81,6 +87,10 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   document.body.innerHTML = '';
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: originalLocation,
+  });
   vi.useRealTimers();
 });
 
@@ -127,6 +137,20 @@ describe('ConversationRowMenu', () => {
     act(() => {
       vi.advanceTimersByTime(1500);
     });
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
+  });
+
+  it('refuses to copy links for unsafe conversation IDs', async () => {
+    renderMenu({
+      conversation: { ...sampleConversation, id: '../auth/logout' },
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+      await Promise.resolve();
+    });
+
+    expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
   });
 

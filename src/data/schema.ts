@@ -11,6 +11,51 @@ export const MAX_INSTALLED_PACKS = 500;
 export const MAX_COLLAPSED_FOLDER_IDS = MAX_FOLDERS;
 
 const FORBIDDEN_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const UNSAFE_CONVERSATION_ID_CHARS = /[/?#\\\s]/;
+const ENCODED_DELIMITER_PATTERN = /%(?:2e|2f|5c|3f|23)/i;
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isValidConversationId(value: string): boolean {
+  if (value.length < 1 || value.length > 128) return false;
+  if (FORBIDDEN_RECORD_KEYS.has(value)) return false;
+  if (value === '.' || value === '..') return false;
+  if (UNSAFE_CONVERSATION_ID_CHARS.test(value) || hasControlChars(value)) return false;
+  if (ENCODED_DELIMITER_PATTERN.test(value)) return false;
+
+  if (value.includes('%')) {
+    let current = value;
+    for (let depth = 0; depth < 3; depth += 1) {
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(current);
+      } catch {
+        return false;
+      }
+      if (
+        decoded === '.' ||
+        decoded === '..' ||
+        FORBIDDEN_RECORD_KEYS.has(decoded) ||
+        UNSAFE_CONVERSATION_ID_CHARS.test(decoded) ||
+        hasControlChars(decoded)
+      ) {
+        return false;
+      }
+      if (decoded === current) break;
+      current = decoded;
+    }
+  }
+
+  return true;
+}
 
 const idSchema = z.string().min(1).max(128);
 const recordKeySchema = idSchema.refine(
@@ -18,9 +63,19 @@ const recordKeySchema = idSchema.refine(
   'Invalid record key',
 );
 
-function boundedRecord<V extends z.ZodType>(valueSchema: V, maxEntries: number, label: string) {
+export const ConversationIdSchema = recordKeySchema.refine(
+  isValidConversationId,
+  'Invalid conversation ID',
+);
+
+function boundedRecord<V extends z.ZodType>(
+  valueSchema: V,
+  maxEntries: number,
+  label: string,
+  keySchema: z.ZodType<string> = recordKeySchema,
+) {
   return z
-    .record(recordKeySchema, valueSchema)
+    .record(keySchema, valueSchema)
     .refine(
       (record) => Object.keys(record).length <= maxEntries,
       `Too many ${label} (maximum ${maxEntries})`,
@@ -48,7 +103,7 @@ export type Folder = z.infer<typeof FolderSchema>;
 
 export const BookmarkSchema = z.object({
   id: idSchema,
-  conversationId: idSchema,
+  conversationId: ConversationIdSchema,
   messageId: z.string().max(256).nullable(),
   messageIndex: z.number().int().nonnegative(),
   role: MessageRoleSchema,
@@ -60,7 +115,7 @@ export type Bookmark = z.infer<typeof BookmarkSchema>;
 
 export const NoteSchema = z.object({
   id: idSchema,
-  conversationId: idSchema,
+  conversationId: ConversationIdSchema,
   messageId: z.string().max(256).nullable(),
   messageIndex: z.number().int().nonnegative(),
   role: MessageRoleSchema,
@@ -179,7 +234,12 @@ export const DbSchema = z.object({
   revision: z.number().int().nonnegative(),
   updatedAt: timestampSchema,
   folders: boundedRecord(FolderSchema, MAX_FOLDERS, 'folders'),
-  conversationFolders: boundedRecord(idSchema, MAX_CONVERSATION_FOLDERS, 'conversation folders'),
+  conversationFolders: boundedRecord(
+    idSchema,
+    MAX_CONVERSATION_FOLDERS,
+    'conversation folders',
+    ConversationIdSchema,
+  ),
   bookmarks: boundedRecord(BookmarkSchema, MAX_BOOKMARKS, 'bookmarks'),
   notes: boundedRecord(NoteSchema, MAX_NOTES, 'notes'),
   prompts: boundedRecord(PromptSchema, MAX_PROMPTS, 'prompts'),

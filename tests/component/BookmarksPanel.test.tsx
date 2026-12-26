@@ -189,6 +189,24 @@ describe('BookmarksPanel', () => {
     });
   });
 
+  it('aborts navigation and shows an error for bookmarks with an unsafe conversationId', async () => {
+    seedDbStore((db) => {
+      db.bookmarks.bBad = makeBookmark({
+        id: 'bBad',
+        conversationId: '../auth/logout',
+        preview: 'Crafted bookmark',
+      });
+    });
+
+    render(<BookmarksPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    fireEvent.click(screen.getByText('Crafted bookmark'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Invalid conversation ID/);
+    expect(mocks.setPendingJump).not.toHaveBeenCalled();
+    expect(assignMock).not.toHaveBeenCalled();
+  });
+
   it('removes a bookmark and surfaces errors if deletion fails', async () => {
     seedDbStore((db) => {
       db.bookmarks.b1 = makeBookmark({

@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { z } from 'zod';
 import { PENDING_FOLDER_SESSION_PREFIX, PENDING_JUMP_SESSION_PREFIX } from '@/data/keys';
-import { MessageRoleSchema } from '@/data/schema';
+import { ConversationIdSchema as SchemaConversationId, MessageRoleSchema } from '@/data/schema';
 
 export const PENDING_JUMP_MAX_AGE_MS = 2 * 60_000;
 export const PENDING_FOLDER_MAX_AGE_MS = 10 * 60_000;
@@ -10,10 +10,10 @@ const CLOCK_SKEW_MS = 60_000;
 const idSchema = z.string().min(1).max(128);
 const timestampSchema = z.number().int().nonnegative();
 
-export const ConversationIdSchema = idSchema;
+export const ConversationIdSchema = SchemaConversationId;
 
 export const PendingJumpInputSchema = z.object({
-  conversationId: idSchema,
+  conversationId: ConversationIdSchema,
   messageId: z.string().max(256).nullable().optional(),
   messageIndex: z.number().int().nonnegative(),
   preview: z.string().max(2_000),
@@ -30,8 +30,8 @@ export type StoredPendingJump = z.infer<typeof StoredPendingJumpSchema>;
 
 export const PendingFolderInputSchema = z.object({
   folderId: idSchema,
-  knownIds: z.array(idSchema).max(2_000),
-  fromId: idSchema.nullable(),
+  knownIds: z.array(ConversationIdSchema).max(2_000),
+  fromId: ConversationIdSchema.nullable(),
 });
 
 export type PendingFolderInput = z.infer<typeof PendingFolderInputSchema>;

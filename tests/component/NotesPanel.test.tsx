@@ -262,6 +262,24 @@ describe('NotesPanel', () => {
     });
   });
 
+  it('aborts navigation and shows an error for notes with an unsafe conversationId', async () => {
+    seedDbStore((db) => {
+      db.notes.nBad = makeNote({
+        id: 'nBad',
+        conversationId: '../auth/logout',
+        text: 'Crafted note',
+      });
+    });
+
+    render(<NotesPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    fireEvent.click(screen.getByText('Crafted note'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Invalid conversation ID/);
+    expect(mocks.setPendingJump).not.toHaveBeenCalled();
+    expect(assignMock).not.toHaveBeenCalled();
+  });
+
   it('strips Markdown from default anchorText and renders a clean anchor preview', async () => {
     mocks.messages = [
       { id: 'm1', role: 'user', text: 'Explain the API', createTime: null },
