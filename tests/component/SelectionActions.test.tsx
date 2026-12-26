@@ -8,6 +8,12 @@ import { makeBookmark } from '../helpers/test-harness';
 const mocks = vi.hoisted(() => ({
   currentConversationId: 'selection-a',
   detailTitle: 'Mock',
+  detailMessages: [] as Array<{
+    id: string;
+    role: 'user' | 'assistant';
+    text: string;
+    createTime: number | null;
+  }>,
   dispatchAndCommit: vi.fn(async (_cmd?: unknown) => {}),
   updateSettings: vi.fn(async (_patch?: unknown) => {}),
 }));
@@ -18,7 +24,7 @@ vi.mock('@/chatgpt/use-current-conversation', () => ({
 
 vi.mock('@/features/conversations/hooks', () => ({
   useConversationDetail: () => ({
-    data: { id: 'mock', title: mocks.detailTitle, messages: [] },
+    data: { id: 'mock', title: mocks.detailTitle, messages: mocks.detailMessages },
   }),
 }));
 
@@ -72,6 +78,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   mocks.currentConversationId = 'selection-a';
   mocks.detailTitle = 'Mock';
+  mocks.detailMessages = [];
   mocks.dispatchAndCommit.mockReset().mockResolvedValue(undefined);
   mocks.updateSettings.mockReset().mockResolvedValue(undefined);
   const db = createDefaultDb(1000);
@@ -269,5 +276,61 @@ describe('SelectionActions note button', () => {
     expect(mocks.updateSettings).toHaveBeenCalledWith({
       ui: { railTab: 'notes', railOpen: true },
     });
+  });
+});
+
+describe('SelectionActions DOM-order turn index fallback', () => {
+  it('resolves the real DOM turn index when cached detail is behind and conversation-turn testids are absent', () => {
+    const db = createDefaultDb(1000);
+    db.settings.features.selectionActions = true;
+    db.settings.features.bookmarks = true;
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    // Cached detail only contains the first two turns
+    mocks.detailMessages = [
+      { id: 'msg-1', role: 'user', text: 'First prompt', createTime: 1000 },
+      { id: 'msg-2', role: 'assistant', text: 'First reply', createTime: 1001 },
+    ];
+
+    const nodes = [
+      { id: 'msg-1', role: 'user', text: 'First prompt' },
+      { id: 'msg-2', role: 'assistant', text: 'First reply' },
+      { id: 'msg-3', role: 'user', text: 'Second prompt' },
+      { id: 'msg-4', role: 'assistant', text: 'Brand new streamed reply' },
+    ].map(({ id, role, text }) => {
+      const el = document.createElement('div');
+      el.dataset.messageAuthorRole = role;
+      el.dataset.messageId = id;
+      const p = document.createElement('p');
+      p.textContent = text;
+      el.appendChild(p);
+      document.body.appendChild(el);
+      return p;
+    });
+
+    const newReplyParagraph = nodes[3]!;
+    vi.spyOn(window, 'getSelection').mockReturnValue(
+      selectionFor(newReplyParagraph, 'Brand new streamed reply') as unknown as Selection,
+    );
+
+    render(<SelectionActions />);
+    act(() => {
+      document.dispatchEvent(new Event('selectionchange'));
+      vi.advanceTimersByTime(120);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bookmark' }));
+
+    expect(mocks.dispatchAndCommit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'bookmark/add',
+        bookmark: expect.objectContaining({
+          conversationId: 'selection-a',
+          messageId: 'msg-4',
+          messageIndex: 3,
+          role: 'assistant',
+        }),
+      }),
+    );
   });
 });
