@@ -291,3 +291,138 @@ test('opens SessionAiDrawer, applies a local plan, and undoes local changes', as
 
   await page.close();
 });
+
+test('SessionAiDrawer requests inspect consent, fetches only checked chats, and streams follow-up plan', async ({
+  configureByok,
+  openChatGptPage,
+  chatGptMock,
+}) => {
+  const { apiKey } = await configureByok({ model: 'mock-session-agent-inspect' });
+
+  const page = await openChatGptPage();
+  const sidebar = page.locator('#anexo-sidebar-host');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(2, { timeout: 20_000 });
+
+  await sidebar.getByRole('button', { name: 'Open session board' }).click();
+  const board = page.locator('#anexo-overlay-host .ax-board');
+  await expect(board).toBeVisible();
+
+  await board.locator('.ax-board-ai-toggle').click();
+  const drawer = board.locator('.ax-board-ai');
+  await expect(drawer).toBeVisible();
+
+  const input = drawer.locator('.ax-board-ai__input');
+  await input.fill('Inspect my chats before filing them');
+  await input.press('Enter');
+
+  // Inspect consent card should list both chats checked by default.
+  const inspectCard = drawer.locator('.ax-board-ai__inspect-card');
+  await expect(inspectCard).toBeVisible({ timeout: 20_000 });
+  await expect(inspectCard).toContainText('Inspect chats (2)');
+  await expect(inspectCard).toContainText('Need excerpts to classify accurately.');
+  await expect(inspectCard).toContainText(
+    'Up to 4 short message excerpts per selected chat will be sent to your configured external AI provider.',
+  );
+
+  const inspectBoxes = inspectCard.getByRole('checkbox');
+  await expect(inspectBoxes).toHaveCount(2);
+  await expect(inspectBoxes.nth(0)).toBeChecked();
+  await expect(inspectBoxes.nth(1)).toBeChecked();
+
+  // Uncheck the second conversation so only conv-anexo-1 is inspected.
+  await inspectBoxes.nth(1).uncheck();
+  await expect(inspectCard.getByRole('button', { name: 'Inspect selected (1)' })).toBeEnabled();
+
+  chatGptMock.fetchedConversationIds.length = 0;
+  await inspectCard.getByRole('button', { name: 'Inspect selected (1)' }).click();
+
+  // Follow-up plan should arrive after fetching only conv-anexo-1.
+  const followUpPlan = drawer.locator('.ax-board-ai__plan').last();
+  await expect(followUpPlan).toBeVisible({ timeout: 20_000 });
+  await expect(followUpPlan).toContainText('Create folder "Inspected Research"');
+  await expect(followUpPlan).toContainText('Move 1 chat(s) -> Inspected Research');
+
+  expect(chatGptMock.fetchedConversationIds).toContain('conv-anexo-1');
+  expect(chatGptMock.fetchedConversationIds).not.toContain('conv-anexo-2');
+
+  const lastRequest = await fetchLastOpenAiRequest({ token: apiKey });
+  expect(lastRequest).toMatchObject({
+    model: 'mock-session-agent-inspect',
+    hasInspectedExcerpts: true,
+  });
+
+  await page.close();
+});
+
+test('SessionAiDrawer defaults remote actions unchecked, excludes unknown IDs, and applies opted-in remote/destructive actions', async ({
+  configureByok,
+  openChatGptPage,
+  chatGptMock,
+}) => {
+  await configureByok({ model: 'mock-session-agent-mixed' });
+
+  const page = await openChatGptPage();
+  const sidebar = page.locator('#anexo-sidebar-host');
+  await expect(sidebar.locator('.ax-conv-row__link')).toHaveCount(2, { timeout: 20_000 });
+
+  await sidebar.getByRole('button', { name: 'Open session board' }).click();
+  const board = page.locator('#anexo-overlay-host .ax-board');
+  await expect(board).toBeVisible();
+
+  await board.locator('.ax-board-ai-toggle').click();
+  const drawer = board.locator('.ax-board-ai');
+  await expect(drawer).toBeVisible();
+
+  const input = drawer.locator('.ax-board-ai__input');
+  await input.fill('Organize, rename, archive, and clean up');
+  await input.press('Enter');
+
+  const plan = drawer.locator('.ax-board-ai__plan');
+  await expect(plan).toBeVisible({ timeout: 20_000 });
+  await expect(plan).toContainText('2 unknown chat IDs excluded');
+
+  // Local actions (0, 1) checked by default; remote/destructive actions (2, 3, 4) unchecked.
+  const checkboxes = plan.getByRole('checkbox');
+  await expect(checkboxes).toHaveCount(5);
+  await expect(checkboxes.nth(0)).toBeChecked();
+  await expect(checkboxes.nth(1)).toBeChecked();
+  await expect(checkboxes.nth(2)).not.toBeChecked();
+  await expect(checkboxes.nth(3)).not.toBeChecked();
+  await expect(checkboxes.nth(4)).not.toBeChecked();
+  await expect(plan.getByRole('button', { name: 'Apply selected (2)' })).toBeVisible();
+
+  // Opt in to rename, archive, and delete.
+  await checkboxes.nth(2).check();
+  await checkboxes.nth(3).check();
+  await checkboxes.nth(4).check();
+  await expect(plan.getByRole('button', { name: 'Apply selected (5)' })).toBeVisible();
+
+  // First click requires permanent-delete confirmation; second click executes all 5 actions.
+  await plan.getByRole('button', { name: 'Apply selected (5)' }).click();
+  const confirmDelete = plan.getByRole('button', { name: 'Confirm permanent delete' });
+  await expect(confirmDelete).toBeVisible();
+  await confirmDelete.click();
+
+  await expect(plan.locator('.ax-board-ai__status')).toContainText('2 local changes applied', {
+    timeout: 20_000,
+  });
+  await expect(plan.locator('.ax-board-ai__status')).toContainText('3 ChatGPT updates applied');
+
+  // Verify local folder was created.
+  await expect(
+    board.locator('.ax-board-rail__row').filter({ hasText: 'Mixed Plan Folder' }),
+  ).toBeVisible();
+
+  // Verify remote mutations only targeted valid in-snapshot conversation IDs.
+  expect(chatGptMock.patchedConversations).toEqual(
+    expect.arrayContaining([
+      { id: 'conv-anexo-1', body: { title: 'Bookmark Architecture Notes' } },
+      { id: 'conv-anexo-1', body: { is_archived: true } },
+    ]),
+  );
+  expect(chatGptMock.patchedConversations.some((entry) => entry.id === 'ghost-conv-1')).toBe(false);
+  expect(chatGptMock.deletedConversationIds.has('conv-anexo-2')).toBe(true);
+  expect(chatGptMock.deletedConversationIds.has('ghost-conv-2')).toBe(false);
+
+  await page.close();
+});
