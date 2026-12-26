@@ -33,6 +33,7 @@ jobs:
           path: |
             .output/*.zip
             SHA256SUMS.txt
+          include-hidden-files: true
           if-no-files-found: error
 
   publish:
