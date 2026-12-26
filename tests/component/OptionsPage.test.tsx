@@ -161,6 +161,7 @@ describe('OptionsPage', () => {
     render(<OptionsPage />);
 
     await screen.findByText(/Saved key ends in •••• 9999/);
+    expect(screen.getByText('Configured')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Clear key' })).toBeInTheDocument();
 
     const presetSelect = screen.getByLabelText('Preset');
@@ -171,6 +172,11 @@ describe('OptionsPage', () => {
     expect(
       screen.getByText('Provider changed — no API key is saved for this host yet.'),
     ).toBeInTheDocument();
+    expect(screen.getByLabelText('Model')).toHaveAttribute('placeholder', 'e.g. llama3.2');
+    expect(screen.getByLabelText('Utility model')).toHaveAttribute(
+      'placeholder',
+      'e.g. llama3.2:3b',
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -190,6 +196,8 @@ describe('OptionsPage', () => {
         },
       }),
     );
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(screen.getByText('Configured')).toBeInTheDocument();
   });
 
   it('disables AI and clears stale key when switching to another HTTPS host with blank key input', async () => {
@@ -221,6 +229,11 @@ describe('OptionsPage', () => {
         },
       }),
     );
+    expect(await screen.findByText('Not configured')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Settings saved, but AI features stay off until you add: API key.',
+    );
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
   });
 
   it('migrates the origin-bound key cleanly when changing storage mode without changing origin', async () => {
@@ -282,6 +295,11 @@ describe('OptionsPage', () => {
         },
       }),
     );
+    expect(await screen.findByText('Not configured')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Settings saved, but AI features stay off until you add: API key.',
+    );
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
   });
 
   it('saves a newly entered API key, tests provider connectivity, and clears the key', async () => {
@@ -311,12 +329,13 @@ describe('OptionsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
     expect(await screen.findByText('401 Unauthorized')).toBeInTheDocument();
 
-    // Clear key reconciles permissions
+    // Clear key reconciles permissions and flips readiness badge immediately
     fireEvent.click(screen.getByRole('button', { name: 'Clear key' }));
     await waitFor(() => {
       expect(mocks.clearApiKey).toHaveBeenCalledTimes(1);
       expect(mocks.reconcileOptionalHostPermissions).toHaveBeenCalledTimes(1);
     });
+    expect(await screen.findByText('Not configured')).toBeInTheDocument();
   });
 
   it('handles denied and errored host permission requests during save and test', async () => {
@@ -457,6 +476,81 @@ describe('OptionsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => {
       expect(mocks.dispatchDbCommand).toHaveBeenCalledWith({ kind: 'db/reset' });
+    });
+  });
+
+  it('shows Not configured and missing-field warning when saving with a blank model, then clears warning on edit', async () => {
+    render(<OptionsPage />);
+    await screen.findByText(/Saved key ends in •••• 9999/);
+    expect(screen.getByText('Configured')).toBeInTheDocument();
+
+    const modelInput = screen.getByLabelText('Model');
+    expect(modelInput).toHaveAttribute('placeholder', 'e.g. gpt-5');
+    fireEvent.change(modelInput, { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Not configured')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Settings saved, but AI features stay off until you add: Model.',
+    );
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+
+    // Editing the model field clears the incomplete-save warning
+    fireEvent.change(modelInput, { target: { value: 'gpt-5' } });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('updates preset-specific placeholders and saves utility model, reasoning, thinking budget, temperature, max tokens, and streaming', async () => {
+    render(<OptionsPage />);
+    await screen.findByText(/Saved key ends in •••• 9999/);
+
+    // Switch to Anthropic preset and verify example placeholders
+    fireEvent.change(screen.getByLabelText('Preset'), { target: { value: 'anthropic' } });
+    expect(screen.getByLabelText('Model')).toHaveAttribute('placeholder', 'e.g. claude-sonnet-4-5');
+    expect(screen.getByLabelText('Utility model')).toHaveAttribute(
+      'placeholder',
+      'e.g. claude-haiku-4-5',
+    );
+
+    // Switch back to OpenAI so existing bound key applies
+    fireEvent.change(screen.getByLabelText('Preset'), { target: { value: 'openai' } });
+
+    fireEvent.change(screen.getByLabelText('Utility model'), {
+      target: { value: 'gpt-5-mini' },
+    });
+    fireEvent.change(screen.getByLabelText('Reasoning effort'), {
+      target: { value: 'high' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Thinking budget/), {
+      target: { value: '4096' },
+    });
+    fireEvent.change(screen.getByLabelText('Temperature'), {
+      target: { value: '0.7' },
+    });
+    fireEvent.change(screen.getByLabelText('Max output tokens'), {
+      target: { value: '4096' },
+    });
+    fireEvent.click(screen.getByRole('switch', { name: 'Stream responses' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(mocks.dispatchDbCommand).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'settings/patch',
+          patch: {
+            ai: expect.objectContaining({
+              utilityModel: 'gpt-5-mini',
+              reasoningEffort: 'high',
+              thinkingBudget: 4096,
+              temperature: 0.7,
+              maxOutputTokens: 4096,
+              stream: false,
+              enabled: true,
+            }),
+          },
+        }),
+      );
     });
   });
 });

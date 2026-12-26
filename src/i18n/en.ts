@@ -398,6 +398,12 @@ export const en = {
   'options.stream': 'Stream responses',
   'options.save': 'Save',
   'options.saved': 'Saved',
+  'options.savedIncomplete': 'Settings saved, but AI features stay off until you add: {fields}.',
+  'options.missingBaseUrl': 'Base URL',
+  'options.missingModel': 'Model',
+  'options.missingApiKey': 'API key',
+  'options.missingFieldsSeparator': ', ',
+  'options.modelPlaceholder': 'e.g. {example}',
   'options.test': 'Test connection',
   'options.dataTitle': 'Data',
   'options.dataDesc':

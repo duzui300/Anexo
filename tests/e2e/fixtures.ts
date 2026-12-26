@@ -398,7 +398,7 @@ export const test = base.extend<InternalFixtures>({
       await page
         .getByPlaceholder('https://api.openai.com/v1')
         .fill(options.baseUrl ?? MOCK_OPENAI_BASE_URL);
-      await page.getByPlaceholder('gpt-5', { exact: true }).fill(options.model);
+      await page.getByLabel('Model', { exact: true }).fill(options.model);
       if (options.reasoningEffort) {
         await page.locator('select').nth(1).selectOption(options.reasoningEffort);
       }
@@ -422,7 +422,7 @@ export const test = base.extend<InternalFixtures>({
       const options = await extensionContext.newPage();
       await options.goto(`chrome-extension://${extensionId}/options.html`, { waitUntil: 'load' });
       await expect(options.getByRole('heading', { name: 'Anexo settings' })).toBeVisible();
-      await options.getByPlaceholder('gpt-5', { exact: true }).fill(model);
+      await options.getByLabel('Model', { exact: true }).fill(model);
       await options.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(options.locator('.ax-badge').filter({ hasText: 'Saved' })).toBeVisible();
       await options.close();
