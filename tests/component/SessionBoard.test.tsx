@@ -9,6 +9,12 @@ import type * as ExportBulk from '@/domain/export-bulk';
 const mocks = vi.hoisted(() => ({
   items: [] as ConversationSummary[],
   projects: [] as ProjectSummary[],
+  total: null as number | null,
+  error: null as unknown,
+  hasNextPage: false,
+  isFetchingNextPage: false,
+  fetchNextPage: vi.fn(),
+  refetch: vi.fn(),
   dispatch: vi.fn(async (command: unknown) => command),
   getConversation: vi.fn(),
   downloadBlob: vi.fn(),
@@ -39,13 +45,13 @@ vi.mock('@/features/conversations/hooks', () => ({
   conversationItems: (data: { pages?: { items?: ConversationSummary[] }[] } | undefined) =>
     data?.pages?.flatMap((page) => page.items ?? []) ?? [],
   useConversationIndex: () => ({
-    data: { pages: [{ items: mocks.items, total: mocks.items.length }] },
+    data: { pages: [{ items: mocks.items, total: mocks.total ?? mocks.items.length }] },
     isPending: false,
-    error: null,
-    hasNextPage: false,
-    isFetchingNextPage: false,
-    fetchNextPage: vi.fn(),
-    refetch: vi.fn(),
+    error: mocks.error,
+    hasNextPage: mocks.hasNextPage,
+    isFetchingNextPage: mocks.isFetchingNextPage,
+    fetchNextPage: mocks.fetchNextPage,
+    refetch: mocks.refetch,
   }),
   useConversationSearch: () => ({
     data: { pages: [{ items: [], total: 0 }] },
@@ -101,6 +107,12 @@ function fireDrag(element: Element, type: 'dragover' | 'drop', types: string[]) 
 
 beforeEach(() => {
   mocks.dispatch.mockClear();
+  mocks.total = null;
+  mocks.error = null;
+  mocks.hasNextPage = false;
+  mocks.isFetchingNextPage = false;
+  mocks.fetchNextPage.mockReset();
+  mocks.refetch.mockReset();
   mocks.getConversation.mockReset();
   mocks.downloadBlob.mockReset();
   mocks.printBulkConversationsAsPdf.mockReset();
@@ -456,5 +468,92 @@ describe('SessionBoard safe conversation navigation', () => {
         value: originalLocation,
       });
     }
+  });
+});
+
+describe('SessionBoard bounded auto-pagination and partial-load states', () => {
+  it('shows partial-load empty state instead of false empty state, auto-fetches until match or 5-page cap, and supports manual Load more', () => {
+    mocks.total = 200;
+    mocks.hasNextPage = true;
+    const { container, rerender } = render(<SessionBoard onClose={vi.fn()} />);
+
+    // Select folder f1 which has 0 loaded matches
+    const folder = container.querySelector<HTMLElement>('.ax-board-rail__folder')!;
+    fireEvent.click(folder);
+
+    expect(container.textContent).not.toContain('No chats match this view.');
+    expect(container.textContent).toContain('No matches in loaded chats yet.');
+    expect(container.textContent).toContain('Loaded 1 of 200 conversations.');
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(1);
+
+    // Load 5 pages without matches -> hits burst cap
+    for (let page = 2; page <= 6; page += 1) {
+      mocks.items = [
+        ...mocks.items,
+        {
+          id: `conv-extra-${page}`,
+          title: `Other ${page}`,
+          createTime: page,
+          updateTime: page,
+          isArchived: false,
+          isStarred: false,
+          gizmoId: null,
+        },
+      ];
+      rerender(<SessionBoard onClose={vi.fn()} />);
+    }
+
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(5);
+    expect(container.textContent).toContain('Paused automatic loading to avoid rate limits.');
+
+    // Click manual Load more -> resets burst and fetches next page
+    const loadMoreBtn = container.querySelector<HTMLButtonElement>('.ax-conv-load-more')!;
+    expect(loadMoreBtn).toBeTruthy();
+    fireEvent.click(loadMoreBtn);
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(6);
+
+    // Once a matching chat arrives while hasNextPage is still true, shows partial-loaded note and sentinel Load more button
+    const db = useDbStore.getState().db;
+    act(() => {
+      useDbStore.setState({
+        db: {
+          ...db,
+          conversationFolders: { ...db.conversationFolders, 'conv-match': 'f1' },
+        },
+      });
+    });
+    mocks.items = [
+      ...mocks.items,
+      {
+        id: 'conv-match',
+        title: 'Older Work Chat',
+        createTime: 10,
+        updateTime: 10,
+        isArchived: false,
+        isStarred: false,
+        gizmoId: null,
+      },
+    ];
+    rerender(<SessionBoard onClose={vi.fn()} />);
+
+    expect(container.textContent).toContain('Older Work Chat');
+    expect(container.querySelector('.ax-board__partial-note')?.textContent).toContain(
+      'Showing matches from 7 of 200 loaded chats',
+    );
+    expect(container.querySelector('.ax-conv-sentinel .ax-conv-load-more')).toBeTruthy();
+  });
+
+  it('halts auto-pagination on error and invokes refetch when Retry is clicked', () => {
+    mocks.hasNextPage = true;
+    mocks.error = new Error('HTTP 429');
+    const { container } = render(<SessionBoard onClose={vi.fn()} />);
+
+    const folder = container.querySelector<HTMLElement>('.ax-board-rail__folder')!;
+    fireEvent.click(folder);
+    expect(mocks.fetchNextPage).not.toHaveBeenCalled();
+
+    const retryBtn = within(container).getByRole('button', { name: 'Retry' });
+    fireEvent.click(retryBtn);
+    expect(mocks.refetch).toHaveBeenCalledTimes(1);
   });
 });

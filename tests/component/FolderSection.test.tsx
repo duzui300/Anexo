@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FolderSection, type FolderSelection } from '@/app/sidebar/FolderSection';
 import { FOLDER_COLORS, nextFolderColor } from '@/domain/folder-colors';
+import { setLocale } from '@/i18n';
 import { makeFolder, seedDbStore } from '../helpers/test-harness';
 
 const mocks = vi.hoisted(() => ({
@@ -80,6 +81,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  setLocale('en');
 });
 
 describe('FolderSection', () => {
@@ -201,6 +203,82 @@ describe('FolderSection', () => {
         reassignTo: null,
       });
     });
+  });
+
+  it('shows exact descendant subfolder count in delete confirmation for 1 child, multi-level subtree, and collapsed parent (English & Chinese)', () => {
+    // 1) Parent with 1 child (English)
+    seedDbStore((db) => {
+      db.folders.p1 = makeFolder({ id: 'p1', name: 'Work', order: 0 });
+      db.folders.c1 = makeFolder({ id: 'c1', name: 'Specs', parentId: 'p1', order: 0 });
+    });
+
+    const { unmount } = renderFolderSection();
+    const deleteButtonsOne = screen.getAllByRole('button', { name: 'Delete folder' });
+    fireEvent.click(deleteButtonsOne[0]!);
+    expect(
+      screen.getByText(
+        'Delete “Work” and its 1 subfolder? All their conversations move to Unfiled.',
+      ),
+    ).toBeInTheDocument();
+
+    // Leaf child still uses the flat confirmation prompt
+    fireEvent.click(deleteButtonsOne[1]!);
+    expect(
+      screen.getByText('Delete “Specs”? Its conversations move to Unfiled.'),
+    ).toBeInTheDocument();
+    unmount();
+
+    // 2) Multi-level subtree with collapsed parent (3 descendants: child1, grandchild, child2)
+    seedDbStore((db) => {
+      db.folders.root = makeFolder({ id: 'root', name: 'Engineering', order: 0 });
+      db.folders.child1 = makeFolder({
+        id: 'child1',
+        name: 'Frontend',
+        parentId: 'root',
+        order: 0,
+      });
+      db.folders.grand = makeFolder({ id: 'grand', name: 'UI', parentId: 'child1', order: 0 });
+      db.folders.child2 = makeFolder({ id: 'child2', name: 'Backend', parentId: 'root', order: 1 });
+      db.settings.ui.collapsedFolderIds = ['root'];
+    });
+
+    const collapsedRender = renderFolderSection();
+    expect(screen.queryByText('Frontend')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete folder' }));
+    expect(
+      screen.getByText(
+        'Delete “Engineering” and its 3 subfolders? All their conversations move to Unfiled.',
+      ),
+    ).toBeInTheDocument();
+    collapsedRender.unmount();
+
+    // 3) Chinese locale for 1 child and multi-level subtree
+    setLocale('zh-CN');
+    seedDbStore((db) => {
+      db.folders.p1 = makeFolder({ id: 'p1', name: '工作', order: 0 });
+      db.folders.c1 = makeFolder({ id: 'c1', name: '文档', parentId: 'p1', order: 0 });
+    });
+    const zhOne = renderFolderSection();
+    const zhButtonsOne = screen.getAllByRole('button', { name: '删除文件夹' });
+    fireEvent.click(zhButtonsOne[0]!);
+    expect(
+      screen.getByText('删除“工作”及其 1 个子文件夹？其中的所有会话会移到未分类。'),
+    ).toBeInTheDocument();
+    fireEvent.click(zhButtonsOne[1]!);
+    expect(screen.getByText('删除“文档”？其中的会话会移到未分类。')).toBeInTheDocument();
+    zhOne.unmount();
+
+    seedDbStore((db) => {
+      db.folders.root = makeFolder({ id: 'root', name: '工程', order: 0 });
+      db.folders.c1 = makeFolder({ id: 'c1', name: '前端', parentId: 'root', order: 0 });
+      db.folders.g1 = makeFolder({ id: 'g1', name: '组件', parentId: 'c1', order: 0 });
+    });
+    renderFolderSection();
+    const zhButtonsMany = screen.getAllByRole('button', { name: '删除文件夹' });
+    fireEvent.click(zhButtonsMany[0]!);
+    expect(
+      screen.getByText('删除“工程”及其 2 个子文件夹？其中的所有会话会移到未分类。'),
+    ).toBeInTheDocument();
   });
 
   it('handles before, inside, after, descendant-guard, and root drag-and-drop placements', async () => {

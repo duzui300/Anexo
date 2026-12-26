@@ -39,11 +39,17 @@ function safeConversationHref(conversationId: string): string | undefined {
 interface ConversationSectionProps {
   items: ConversationSummary[];
   total: number | null;
+  loadedCount?: number;
+  totalCount?: number | null;
+  isFiltered?: boolean;
   loading: boolean;
   error: unknown;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
+  sentinelEnabled?: boolean;
+  autoPaused?: boolean;
   onLoadMore: () => void;
+  onManualLoadMore?: () => void;
   onRetry: () => void;
   searchQuery: string;
   selected: FolderSelection;
@@ -59,11 +65,17 @@ interface ConversationSectionProps {
 export function ConversationSection({
   items,
   total,
+  loadedCount,
+  totalCount,
+  isFiltered = false,
   loading,
   error,
   hasNextPage,
   isFetchingNextPage,
+  sentinelEnabled,
+  autoPaused = false,
   onLoadMore,
+  onManualLoadMore,
   onRetry,
   searchQuery,
   selected,
@@ -84,7 +96,15 @@ export function ConversationSection({
   const { exportingId, exportNotice, exportConversation } = useConversationExport({
     onExportStart: () => setMenu(null),
   });
-  const sentinelRef = useInfiniteScrollSentinel({ enabled: hasNextPage, onLoadMore });
+  const effectiveLoadedCount = loadedCount ?? items.length;
+  const effectiveTotalCount = totalCount === undefined ? total : totalCount;
+  const handleManualLoadMore = onManualLoadMore ?? onLoadMore;
+  const sentinelRef = useInfiniteScrollSentinel({
+    enabled: sentinelEnabled ?? (hasNextPage && !error),
+    busy: isFetchingNextPage,
+    triggerKey: effectiveLoadedCount,
+    onLoadMore,
+  });
   const visibleIds = useMemo(() => items.map((item) => item.id), [items]);
   const {
     selectionActive,
@@ -210,6 +230,16 @@ export function ConversationSection({
           {t('sidebar.searchResults', { query: searchQuery })}
         </div>
       ) : null}
+      {hasNextPage && isFiltered && items.length > 0 ? (
+        <div className="ax-conv-partial-note">
+          {effectiveTotalCount !== null
+            ? t('sidebar.partialLoadedNoteWithTotal', {
+                loaded: effectiveLoadedCount,
+                total: effectiveTotalCount,
+              })
+            : t('sidebar.partialLoadedNote', { loaded: effectiveLoadedCount })}
+        </div>
+      ) : null}
       {exportNotice ? <div className="ax-sidebar__notice">{exportNotice}</div> : null}
 
       {loading && items.length === 0 ? (
@@ -230,7 +260,32 @@ export function ConversationSection({
       ) : null}
 
       {!loading && !error && items.length === 0 ? (
-        <div className="ax-empty">{emptyText}</div>
+        hasNextPage ? (
+          <div className="ax-empty ax-conv-partial-empty">
+            <span>
+              {isFetchingNextPage
+                ? t('sidebar.loading')
+                : effectiveTotalCount !== null
+                  ? t('sidebar.partialEmptyWithTotal', {
+                      loaded: effectiveLoadedCount,
+                      total: effectiveTotalCount,
+                    })
+                  : t('sidebar.partialEmpty', { loaded: effectiveLoadedCount })}
+            </span>
+            {autoPaused && !isFetchingNextPage ? <span>{t('sidebar.autoLoadPaused')}</span> : null}
+            {!isFetchingNextPage ? (
+              <button
+                type="button"
+                className="ax-btn ax-conv-load-more"
+                onClick={handleManualLoadMore}
+              >
+                {t('sidebar.loadMore')}
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <div className="ax-empty">{emptyText}</div>
+        )
       ) : null}
 
       {groups.map((group) => (
@@ -344,7 +399,20 @@ export function ConversationSection({
 
       {hasNextPage ? (
         <div ref={sentinelRef} className="ax-conv-sentinel">
-          {isFetchingNextPage ? t('sidebar.loading') : null}
+          {isFetchingNextPage ? (
+            t('sidebar.loading')
+          ) : !error && items.length > 0 ? (
+            <>
+              {autoPaused ? <span>{t('sidebar.autoLoadPaused')}</span> : null}
+              <button
+                type="button"
+                className="ax-btn ax-conv-load-more"
+                onClick={handleManualLoadMore}
+              >
+                {t('sidebar.loadMore')}
+              </button>
+            </>
+          ) : null}
         </div>
       ) : null}
 

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { ChatGptApiError } from '@/chatgpt/client';
@@ -234,5 +234,41 @@ describe('CommandCenter', () => {
       'heuristic',
     );
     expect(screen.getAllByText('Inactive while the right panel is turned off.')).toHaveLength(3);
+  });
+
+  it('shows sidebar dependency hint on Bulk actions when sidebar is off without resetting saved toggle values', async () => {
+    const db = createDefaultDb(1000);
+    db.settings.features.sidebar = false;
+    db.settings.features.bulk = true;
+    db.settings.features.export = true;
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    const { rerender } = render(<CommandCenter onClose={vi.fn()} />);
+    await screen.findByText('2.0 KB');
+
+    expect(screen.getByRole('switch', { name: 'Conversation organizer' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    expect(screen.getByRole('switch', { name: 'Bulk actions' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(screen.getByRole('switch', { name: 'Export' })).toHaveAttribute('aria-checked', 'true');
+    expect(
+      screen.getAllByText('Inactive while the conversation organizer is turned off.'),
+    ).toHaveLength(1);
+
+    // Turning sidebar back on clears the hint
+    const nextDb = createDefaultDb(2000);
+    nextDb.settings.features.sidebar = true;
+    nextDb.settings.features.bulk = true;
+    act(() => {
+      useDbStore.setState({ db: nextDb, hydrated: true, error: null });
+    });
+    rerender(<CommandCenter onClose={vi.fn()} />);
+    expect(
+      screen.queryByText('Inactive while the conversation organizer is turned off.'),
+    ).toBeNull();
   });
 });

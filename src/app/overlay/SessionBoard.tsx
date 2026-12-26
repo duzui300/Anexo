@@ -13,6 +13,7 @@ import {
   useProjects,
 } from '@/features/conversations/hooks';
 import { useBulkConversationActions } from '@/features/conversations/use-bulk-conversation-actions';
+import { useBoundedAutoPagination } from '@/features/conversations/use-bounded-auto-pagination';
 import { useConversationFeed } from '@/features/conversations/use-conversation-feed';
 import { t } from '@/i18n';
 import { useDbStore, useSettings } from '@/stores/db-store';
@@ -68,6 +69,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     items,
     sourceItems,
     total,
+    searchTotal,
     immediateQuery,
     loading,
     isSearching,
@@ -77,7 +79,6 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     loadMore,
     retry,
   } = useConversationFeed({ query, enabled: true, debounceMode: 'immediate' });
-  const sentinelRef = useInfiniteScrollSentinel({ enabled: hasNextPage, onLoadMore: loadMore });
 
   const patch = useConversationPatch();
   const deleteChat = useConversationDelete();
@@ -158,6 +159,28 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     () => JSON.stringify([scope, notesOnly, bookmarksOnly, immediateQuery]),
     [scope, notesOnly, bookmarksOnly, immediateQuery],
   );
+  const hasClientFilter = scope !== 'all' || notesOnly || bookmarksOnly;
+  const sourceTotal = immediateQuery ? searchTotal : total;
+  const { sentinelEnabled, autoPaused, onSentinelLoadMore, loadMoreManual, retryManual } =
+    useBoundedAutoPagination({
+      enabled: true,
+      hasFilter: hasClientFilter,
+      matchCount: filtered.length,
+      loadedCount: sourceItems.length,
+      hasNextPage,
+      isFetchingNextPage,
+      loading,
+      error,
+      resetKey: selectionResetKey,
+      onLoadMore: loadMore,
+      onRetry: retry,
+    });
+  const sentinelRef = useInfiniteScrollSentinel({
+    enabled: sentinelEnabled,
+    busy: isFetchingNextPage,
+    triggerKey: sourceItems.length,
+    onLoadMore: onSentinelLoadMore,
+  });
   const visibleIds = useMemo(() => filtered.map((conversation) => conversation.id), [filtered]);
 
   const {
@@ -475,6 +498,17 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
               </div>
             ) : null}
 
+            {hasNextPage && hasClientFilter && filtered.length > 0 ? (
+              <div className="ax-board__partial-note">
+                {sourceTotal !== null
+                  ? t('sidebar.partialLoadedNoteWithTotal', {
+                      loaded: sourceItems.length,
+                      total: sourceTotal,
+                    })
+                  : t('sidebar.partialLoadedNote', { loaded: sourceItems.length })}
+              </div>
+            ) : null}
+
             {loading && filtered.length === 0 ? (
               <div className="ax-board-grid" aria-label={t('sidebar.loading')}>
                 {[0, 1, 2, 3, 4, 5].map((index) => (
@@ -486,17 +520,45 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
             {error && filtered.length === 0 ? (
               <div className="ax-board-state">
                 <div className="ax-empty">{formatConversationError(error)}</div>
-                <button type="button" className="ax-btn" onClick={retry}>
+                <button type="button" className="ax-btn" onClick={retryManual}>
                   {t('sidebar.retry')}
                 </button>
               </div>
             ) : null}
 
             {!loading && !error && filtered.length === 0 ? (
-              <div className="ax-board-empty ax-empty">
-                <strong>{t('board.empty')}</strong>
-                <span>{t('board.emptyHint')}</span>
-              </div>
+              hasNextPage ? (
+                <div className="ax-board-empty ax-empty ax-conv-partial-empty">
+                  <strong>
+                    {isFetchingNextPage ? t('sidebar.loading') : t('board.partialEmpty')}
+                  </strong>
+                  <span>
+                    {sourceTotal !== null
+                      ? t('sidebar.loadedOfTotal', {
+                          loaded: sourceItems.length,
+                          total: sourceTotal,
+                        })
+                      : t('sidebar.loadedCount', { loaded: sourceItems.length })}
+                  </span>
+                  {autoPaused && !isFetchingNextPage ? (
+                    <span>{t('sidebar.autoLoadPaused')}</span>
+                  ) : null}
+                  {!isFetchingNextPage ? (
+                    <button
+                      type="button"
+                      className="ax-btn ax-conv-load-more"
+                      onClick={loadMoreManual}
+                    >
+                      {t('sidebar.loadMore')}
+                    </button>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="ax-board-empty ax-empty">
+                  <strong>{t('board.empty')}</strong>
+                  <span>{t('board.emptyHint')}</span>
+                </div>
+              )
             ) : null}
 
             {groups.map((group) => (
@@ -549,12 +611,25 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
 
             {hasNextPage ? (
               <div ref={sentinelRef} className="ax-conv-sentinel">
-                {isFetchingNextPage ? t('sidebar.loading') : null}
+                {isFetchingNextPage ? (
+                  t('sidebar.loading')
+                ) : !error && filtered.length > 0 ? (
+                  <>
+                    {autoPaused ? <span>{t('sidebar.autoLoadPaused')}</span> : null}
+                    <button
+                      type="button"
+                      className="ax-btn ax-conv-load-more"
+                      onClick={loadMoreManual}
+                    >
+                      {t('sidebar.loadMore')}
+                    </button>
+                  </>
+                ) : null}
               </div>
             ) : null}
 
             {error && filtered.length > 0 ? (
-              <button type="button" className="ax-btn" onClick={retry}>
+              <button type="button" className="ax-btn" onClick={retryManual}>
                 {t('sidebar.retry')}
               </button>
             ) : null}

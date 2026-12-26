@@ -3,6 +3,7 @@ import {
   BookOpen,
   Bookmark,
   CornerDownLeft,
+  Download,
   Folder,
   FolderTree,
   KeyRound,
@@ -43,6 +44,7 @@ import { updateSettings } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
 import { useDialogFocus } from '@/ui/use-dialog-focus';
+import { useConversationExport } from '../sidebar/use-conversation-export';
 
 type PaletteGroupKey = 'action' | 'conversation' | 'folder' | 'prompt';
 
@@ -81,6 +83,9 @@ export function CommandPalette() {
   const debouncedQuery = useDebouncedValue(query.trim(), 200);
   const [active, setActive] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const { exportingId, exportNotice, exportConversation } = useConversationExport({
+    onExportSuccess: close,
+  });
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -195,10 +200,46 @@ export function CommandPalette() {
           void navigator.clipboard.writeText(url).catch(() => {});
         },
       });
+      if (settings.features.export) {
+        push({
+          id: 'action-export-md',
+          label: t('palette.exportMarkdown'),
+          icon: Download,
+          run: () => {
+            void exportConversation(currentConversationId, 'md');
+            return false;
+          },
+        });
+        push({
+          id: 'action-export-html',
+          label: t('palette.exportHtml'),
+          icon: Download,
+          run: () => {
+            void exportConversation(currentConversationId, 'html');
+            return false;
+          },
+        });
+        push({
+          id: 'action-export-pdf',
+          label: t('palette.exportPdf'),
+          icon: Download,
+          run: () => {
+            void exportConversation(currentConversationId, 'pdf');
+            return false;
+          },
+        });
+      }
     }
 
     return list;
-  }, [currentConversationId, openBoard, openCommandCenter, requestOrganizer, settings.features]);
+  }, [
+    currentConversationId,
+    exportConversation,
+    openBoard,
+    openCommandCenter,
+    requestOrganizer,
+    settings.features,
+  ]);
 
   const chatEntries = useMemo(() => {
     const immediate = query.trim();
@@ -474,7 +515,9 @@ export function CommandPalette() {
         </div>
 
         <div className="ax-palette__footer">
-          <span>{notice ?? t('palette.hint')}</span>
+          <span>
+            {exportingId ? t('sidebar.exporting') : (exportNotice ?? notice ?? t('palette.hint'))}
+          </span>
         </div>
       </div>
     </div>

@@ -5,7 +5,11 @@ import { checkBackend } from '@/chatgpt/conversations';
 import { getConversationId, probeCapabilities, type Capabilities } from '@/chatgpt/selectors';
 import { downloadText, exportFileName, serializeDb } from '@/data/import-export';
 import type { DeepPartial, Settings } from '@/data/schema';
-import { isNotesInteractive, isRailTabAvailable } from '@/domain/feature-capabilities';
+import {
+  isBulkAvailable,
+  isNotesInteractive,
+  isRailTabAvailable,
+} from '@/domain/feature-capabilities';
 import { setLocale, t, type MessageKey } from '@/i18n';
 import { request } from '@/platform/messaging';
 import { getLocalBytesInUse } from '@/platform/storage';
@@ -318,6 +322,11 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
                     <ToggleRow
                       labelKey="settings.bulk"
                       descriptionKey="settings.bulkDesc"
+                      hint={
+                        settings.features.bulk && !isBulkAvailable(settings.features)
+                          ? t('settings.requiresSidebar')
+                          : undefined
+                      }
                       checked={settings.features.bulk}
                       onChange={(value) => void patch({ features: { bulk: value } })}
                     />
