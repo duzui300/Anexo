@@ -72,14 +72,18 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
   };
 
   return (
-    <div className="ax-backdrop ax-optimizer-backdrop" onClick={handleClose}>
+    <div
+      className="ax-backdrop ax-optimizer-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) handleClose();
+      }}
+    >
       <div
         ref={dialogRef}
         className="ax-optimizer"
         role="dialog"
         aria-modal="true"
         aria-label={t('optimizer.title')}
-        onClick={(event) => event.stopPropagation()}
       >
         <div className="ax-optimizer__header">
           <Sparkles size={16} />

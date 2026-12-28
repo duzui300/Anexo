@@ -136,7 +136,9 @@ function PromptPaletteInner({ onClose }: { onClose: () => void }) {
     <div
       className="ax-backdrop ax-prompt-backdrop"
       style={{ paddingBottom: bottomInset }}
-      onClick={dismiss}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) dismiss();
+      }}
     >
       <div
         ref={dialogRef}
@@ -145,7 +147,6 @@ function PromptPaletteInner({ onClose }: { onClose: () => void }) {
         aria-modal="true"
         aria-label={t('prompts.title')}
         style={{ maxHeight }}
-        onClick={(event) => event.stopPropagation()}
       >
         {selectedPrompt ? (
           <>
