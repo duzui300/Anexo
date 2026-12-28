@@ -24,6 +24,14 @@ function dateLabel(value: number): string {
   }
 }
 
+function isConversationNote(note: {
+  messageId: string | null;
+  role: string;
+  anchorText: string | null;
+}): boolean {
+  return note.messageId === null && note.role === 'unknown' && !note.anchorText?.trim();
+}
+
 export function NotesPanel() {
   const conversationId = useCurrentConversationId();
   const detail = useConversationDetail(conversationId);
@@ -114,6 +122,9 @@ export function NotesPanel() {
           orphaned: false,
         },
       });
+      if (target.conversationId !== conversationId) {
+        setScope('all');
+      }
       setDraft('');
       closeNoteTarget();
     } catch (saveError) {
@@ -155,6 +166,7 @@ export function NotesPanel() {
           total: turns.length || note.messageIndex + 1,
           preview: note.anchorText ?? '',
           role: note.role,
+          ...(note.anchorText ? { anchorText: note.anchorText } : {}),
           ...(note.anchorOccurrence !== undefined
             ? { anchorOccurrence: note.anchorOccurrence }
             : {}),
@@ -174,16 +186,24 @@ export function NotesPanel() {
       return;
     }
     setError(null);
-    try {
-      await setPendingJump({
-        conversationId: note.conversationId,
-        messageId: note.messageId,
-        messageIndex: note.messageIndex,
-        preview: note.anchorText ?? '',
-        role: note.role,
-      });
-    } catch {
-      // Handoff failure should not prevent opening the target conversation.
+    if (!isConversationNote(note)) {
+      try {
+        await setPendingJump({
+          conversationId: note.conversationId,
+          messageId: note.messageId,
+          messageIndex: note.messageIndex,
+          preview: note.anchorText ?? '',
+          role: note.role,
+          ...(note.anchorText ? { anchorText: note.anchorText } : {}),
+          ...(note.anchorOccurrence !== undefined
+            ? { anchorOccurrence: note.anchorOccurrence }
+            : {}),
+          ...(note.anchorPrefix !== undefined ? { anchorPrefix: note.anchorPrefix } : {}),
+          ...(note.anchorSuffix !== undefined ? { anchorSuffix: note.anchorSuffix } : {}),
+        });
+      } catch {
+        // Handoff failure should not prevent opening the target conversation.
+      }
     }
     window.location.assign(targetPath);
   };
@@ -226,8 +246,24 @@ export function NotesPanel() {
       {target ? (
         <div className="ax-note-editor">
           <div className="ax-note-editor__anchor">
-            <span>{t('rail.noteOnMessage', { index: String(target.messageIndex + 1) })}</span>
-            <span>{previewText(target.anchorText ?? target.previewText ?? '', 120)}</span>
+            {isConversationNote(target) ? (
+              <>
+                <span>{t('rail.noteOnConversation')}</span>
+                <span>
+                  {previewText(
+                    target.conversationTitle?.trim() ||
+                      target.previewText?.trim() ||
+                      t('rail.untitled'),
+                    120,
+                  )}
+                </span>
+              </>
+            ) : (
+              <>
+                <span>{t('rail.noteOnMessage', { index: String(target.messageIndex + 1) })}</span>
+                <span>{previewText(target.anchorText ?? target.previewText ?? '', 120)}</span>
+              </>
+            )}
           </div>
           <textarea
             className="ax-input ax-note-editor__input"
@@ -311,7 +347,8 @@ export function NotesPanel() {
                 >
                   <span className="ax-outline-row__text">{previewText(note.text, 240)}</span>
                   <span className="ax-outline-row__meta">
-                    {note.conversationTitle || t('rail.untitled')} · #{note.messageIndex + 1} ·{' '}
+                    {note.conversationTitle || t('rail.untitled')}
+                    {isConversationNote(note) ? '' : ` · #${note.messageIndex + 1}`} ·{' '}
                     {dateLabel(note.updatedAt)}
                   </span>
                   {note.anchorText ? (

@@ -6,20 +6,24 @@ export interface BulkProgressNoticeProps {
   progress: BulkProgress;
   action: BulkActionKind | null;
   busy: boolean;
+  exportFetchedCount?: number;
   actionsClassName?: string;
   onResume: () => void;
   onStop: () => void;
   onRetryFailed: () => void;
+  onExportFetched?: () => void;
 }
 
 export function BulkProgressNotice({
   progress,
   action,
   busy,
+  exportFetchedCount = 0,
   actionsClassName = 'ax-bulk-bar__actions',
   onResume,
   onStop,
   onRetryFailed,
+  onExportFetched,
 }: BulkProgressNoticeProps) {
   const statusText =
     progress.status === 'running'
@@ -45,6 +49,13 @@ export function BulkProgressNotice({
                 count: progress.failedIds.length,
               });
 
+  const canExportFetched =
+    !busy &&
+    progress.failedIds.length > 0 &&
+    (action === 'export-zip' || action === 'export-pdf') &&
+    exportFetchedCount > 0 &&
+    Boolean(onExportFetched);
+
   return (
     <div className="ax-bulk-bar__notice" role="status" aria-live="polite">
       <div>{statusText}</div>
@@ -63,6 +74,11 @@ export function BulkProgressNotice({
           {!busy && progress.failedIds.length > 0 ? (
             <button type="button" className="ax-btn" onClick={onRetryFailed}>
               {t('sidebar.bulkRetryFailed', { count: progress.failedIds.length })}
+            </button>
+          ) : null}
+          {canExportFetched ? (
+            <button type="button" className="ax-btn ax-btn--primary" onClick={onExportFetched}>
+              {t('sidebar.bulkExportFetched', { count: exportFetchedCount })}
             </button>
           ) : null}
         </div>

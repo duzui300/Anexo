@@ -18,6 +18,10 @@ export const PendingJumpInputSchema = z.object({
   messageIndex: z.number().int().nonnegative(),
   preview: z.string().max(2_000),
   role: MessageRoleSchema.nullable().optional(),
+  anchorText: z.string().max(2_000).nullable().optional(),
+  anchorOccurrence: z.number().int().nonnegative().optional(),
+  anchorPrefix: z.string().max(120).optional(),
+  anchorSuffix: z.string().max(120).optional(),
 });
 
 export type PendingJumpInput = z.infer<typeof PendingJumpInputSchema>;

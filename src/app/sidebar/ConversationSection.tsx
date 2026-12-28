@@ -111,6 +111,7 @@ export function ConversationSection({
     onLoadMore,
   });
   const visibleIds = useMemo(() => items.map((item) => item.id), [items]);
+  const validFolderIds = useMemo(() => Object.keys(folders), [folders]);
   const {
     selectionActive,
     selectedIds,
@@ -121,6 +122,7 @@ export function ConversationSection({
     bulkAction,
     bulkBusy,
     bulkExportNotice,
+    bulkExportFetchedCount,
     toggleSelectMode,
     toggleSelected,
     bulkStar,
@@ -128,6 +130,7 @@ export function ConversationSection({
     bulkDelete,
     bulkExportZip,
     bulkExportPdf,
+    exportBulkFetched,
     bulkMove,
     retryBulkFailed,
     resumeBulk,
@@ -136,6 +139,7 @@ export function ConversationSection({
     enabled: bulkEnabled,
     resetKey: selectionResetKey,
     visibleIds,
+    validFolderIds,
     initialMoveTarget: 'unfiled',
     autoEnterSelection: false,
     exitOnComplete: false,
@@ -460,6 +464,7 @@ export function ConversationSection({
           action={bulkAction}
           busy={bulkBusy}
           exportNotice={bulkExportNotice}
+          exportFetchedCount={bulkExportFetchedCount}
           onCancel={toggleSelectMode}
           onMoveTargetChange={setBulkMoveTarget}
           onMove={() => void bulkMove()}
@@ -471,6 +476,7 @@ export function ConversationSection({
           onResume={resumeBulk}
           onStop={stopBulk}
           onRetryFailed={retryBulkFailed}
+          onExportFetched={exportBulkFetched}
         />
       ) : null}
 

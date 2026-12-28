@@ -56,6 +56,48 @@ describe('pending-jump adapter', () => {
 
       expect(mocks.request).not.toHaveBeenCalled();
     });
+
+    it('preserves optional anchor fields and rejects out-of-bounds anchor metadata', async () => {
+      mocks.request.mockResolvedValueOnce(true);
+
+      await setPendingJump({
+        conversationId: 'conv-1',
+        messageId: 'msg-42',
+        messageIndex: 3,
+        preview: 'rate limits',
+        role: 'assistant',
+        anchorText: 'rate limits',
+        anchorOccurrence: 1,
+        anchorPrefix: 'about',
+        anchorSuffix: 'in beta',
+      });
+
+      expect(mocks.request).toHaveBeenCalledWith({
+        type: 'handoff:setPendingJump',
+        payload: {
+          conversationId: 'conv-1',
+          messageId: 'msg-42',
+          messageIndex: 3,
+          preview: 'rate limits',
+          role: 'assistant',
+          anchorText: 'rate limits',
+          anchorOccurrence: 1,
+          anchorPrefix: 'about',
+          anchorSuffix: 'in beta',
+        },
+      });
+
+      mocks.request.mockClear();
+      await expect(
+        setPendingJump({
+          conversationId: 'conv-1',
+          messageIndex: 0,
+          preview: 'ok',
+          anchorPrefix: 'x'.repeat(121),
+        }),
+      ).rejects.toThrow();
+      expect(mocks.request).not.toHaveBeenCalled();
+    });
   });
 
   describe('takePendingJump', () => {
@@ -148,6 +190,24 @@ describe('pending-jump adapter', () => {
         at: 1_700_000_000_000,
       });
       await expect(getPendingJump('conv-1')).resolves.toBeNull();
+    });
+
+    it('preserves optional anchor fields on stored pending jumps', async () => {
+      const stored = {
+        conversationId: 'conv-1',
+        messageId: 'msg-9',
+        messageIndex: 2,
+        preview: 'rate limits',
+        role: 'assistant' as const,
+        anchorText: 'rate limits',
+        anchorOccurrence: 2,
+        anchorPrefix: 'before',
+        anchorSuffix: 'after',
+        at: 1_700_000_000_000,
+      };
+      mocks.request.mockResolvedValueOnce(stored);
+
+      await expect(getPendingJump('conv-1')).resolves.toEqual(stored);
     });
   });
 

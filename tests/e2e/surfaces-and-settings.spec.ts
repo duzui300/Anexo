@@ -413,6 +413,8 @@ test('fills multiline template variables from Prompt Library and preserves newli
   await modal.getByLabel('code').fill(snippet);
   await modal.getByRole('button', { name: 'Insert' }).click();
   await expect(modal).toBeHidden();
+  await expect(command).toBeHidden();
+  await expect(page.locator('#prompt-textarea')).toBeFocused();
 
   const composerText = await page.locator('#prompt-textarea').innerText();
   expect(composerText).toContain('Review the following TypeScript change');
@@ -420,6 +422,7 @@ test('fills multiline template variables from Prompt Library and preserves newli
   expect(composerText).toContain('return fetch(url);');
 
   // Restore dark theme so subsequent tests start cleanly
+  await openCommandCenter(page);
   await command.locator('.ax-nav-item', { hasText: 'General' }).click();
   await command
     .getByRole('group', { name: 'Theme' })

@@ -204,6 +204,41 @@ describe('RailApp cross-chat pending jump orchestration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('forwards anchorText and disambiguation fields from getPendingJump to jumpToMessage', async () => {
+    mocks.getPendingJump.mockResolvedValueOnce({
+      conversationId: 'conv-target',
+      messageId: 'msg-42',
+      messageIndex: 3,
+      preview: 'rate limits',
+      role: 'assistant',
+      anchorText: 'rate limits',
+      anchorOccurrence: 2,
+      anchorPrefix: 'second note about',
+      anchorSuffix: 'in beta.',
+      at: 1_700_000_000_000,
+    });
+
+    render(<RailApp host={host} />);
+
+    await waitFor(() => {
+      expect(mocks.jumpToMessage).toHaveBeenCalledWith(
+        {
+          messageId: 'msg-42',
+          index: 3,
+          total: 4,
+          preview: 'rate limits',
+          role: 'assistant',
+          anchorText: 'rate limits',
+          anchorOccurrence: 2,
+          anchorPrefix: 'second note about',
+          anchorSuffix: 'in beta.',
+        },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+      expect(mocks.clearPendingJump).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 describe('RailApp navigation and controls', () => {

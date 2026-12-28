@@ -15,6 +15,15 @@ export function packSource(slug: string): string {
   return `pack:${slug}`;
 }
 
+export function isDefaultPackPrompt(
+  pack: PromptPack,
+  prompt: Pick<PromptPackItem, 'label' | 'content'>,
+): boolean {
+  return pack.prompts.some(
+    (item) => item.label === prompt.label && item.content === prompt.content,
+  );
+}
+
 export const PROMPT_PACKS: readonly PromptPack[] = [
   {
     slug: 'code-review',

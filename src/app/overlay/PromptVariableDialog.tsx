@@ -11,12 +11,18 @@ function PromptVariableDialogInner({ prompt, onClose }: { prompt: Prompt; onClos
   const [notice, setNotice] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const firstInputRef = useRef<HTMLElement | null>(null);
+  const skipFocusRestoreRef = useRef(false);
 
-  useDialogFocus(dialogRef, onClose, firstInputRef);
+  useDialogFocus(dialogRef, onClose, firstInputRef, undefined, () => !skipFocusRestoreRef.current);
 
   const handleSubmit = (rendered: string) => {
     if (insertComposerText(rendered)) {
+      skipFocusRestoreRef.current = true;
       setNotice(null);
+      const ui = useUiStore.getState();
+      if (ui.commandCenterOpen) {
+        ui.closeCommandCenter({ restoreFocus: false });
+      }
       onClose();
       return;
     }
