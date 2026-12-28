@@ -278,6 +278,64 @@ describe('jumpToMessage', () => {
       expect(result).toBe('not_found');
       expect(scrollIntoViewMock).not.toHaveBeenCalled();
     });
+
+    it('matches text-fallback jumps on legacy data-message-author-role threads by role', async () => {
+      document.body.innerHTML = `
+        <article data-testid="conversation-turn-1">
+          <div data-message-author-role="user" data-message-id="legacy-u1">
+            Shared phrasing for legacy turn role disambiguation
+          </div>
+        </article>
+        <article data-testid="conversation-turn-2">
+          <div data-message-author-role="assistant" data-message-id="legacy-a1">
+            Shared phrasing for legacy turn role disambiguation
+          </div>
+        </article>
+      `;
+      const legacyUser = document.querySelector<HTMLElement>('[data-message-id="legacy-u1"]')!;
+      const legacyAssistant = document.querySelector<HTMLElement>('[data-message-id="legacy-a1"]')!;
+
+      expect(
+        await jumpToMessage({
+          index: 0,
+          total: 2,
+          role: 'user',
+          preview: 'Shared phrasing for legacy turn role disambiguation',
+        }),
+      ).toBe('found');
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(legacyUser);
+
+      expect(
+        await jumpToMessage({
+          index: 1,
+          total: 2,
+          role: 'assistant',
+          preview: 'Shared phrasing for legacy turn role disambiguation',
+        }),
+      ).toBe('found');
+      expect(scrollIntoViewMock.mock.instances[1]).toBe(legacyAssistant);
+    });
+
+    it('matches text-fallback jumps on bare modern user bubbles without search-message-ids', async () => {
+      document.body.innerHTML = `
+        <article data-turn-key="user-2">
+          <div data-user-message-bubble="true">Bare modern user bubble question without wrapper</div>
+          <div data-dil-message-id="asst-2">Bare modern user bubble question without wrapper</div>
+        </article>
+      `;
+      const bareBubble = document.querySelector<HTMLElement>('[data-user-message-bubble="true"]')!;
+
+      expect(
+        await jumpToMessage({
+          index: 0,
+          total: 2,
+          role: 'user',
+          preview: 'Bare modern user bubble question without wrapper',
+        }),
+      ).toBe('found');
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(bareBubble);
+    });
   });
 
   describe('stale jump cancellation', () => {
@@ -463,6 +521,41 @@ describe('jumpToMessage', () => {
       const lateMsg = document.createElement('div');
       lateMsg.setAttribute('data-chatgpt-selection-message-id', 'late-a2');
       lateMsg.textContent = 'Lazily loaded reply';
+      lateTurn.appendChild(lateMsg);
+      scroller.appendChild(lateTurn);
+
+      await vi.advanceTimersByTimeAsync(300);
+      expect(await pending).toBe('found');
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(lateMsg);
+    });
+
+    it('detects newly mounted legacy turns during progressive loading via getThreadDomSignal', async () => {
+      vi.useFakeTimers();
+      const scroller = createScroller({ clientHeight: 400, scrollHeight: 2000 });
+      const existingTurn = document.createElement('article');
+      existingTurn.setAttribute('data-testid', 'conversation-turn-1');
+      const existingMsg = document.createElement('div');
+      existingMsg.setAttribute('data-message-author-role', 'user');
+      existingMsg.setAttribute('data-message-id', 'legacy-u1');
+      existingMsg.textContent = 'Initial legacy prompt';
+      existingTurn.appendChild(existingMsg);
+      scroller.appendChild(existingTurn);
+
+      const pending = jumpToMessage({
+        index: 0,
+        total: 10,
+        role: 'assistant',
+        preview: 'Lazily loaded legacy assistant response',
+      });
+
+      await vi.advanceTimersByTimeAsync(350);
+      const lateTurn = document.createElement('article');
+      lateTurn.setAttribute('data-testid', 'conversation-turn-2');
+      const lateMsg = document.createElement('div');
+      lateMsg.setAttribute('data-message-author-role', 'assistant');
+      lateMsg.setAttribute('data-message-id', 'legacy-a2');
+      lateMsg.textContent = 'Lazily loaded legacy assistant response';
       lateTurn.appendChild(lateMsg);
       scroller.appendChild(lateTurn);
 
