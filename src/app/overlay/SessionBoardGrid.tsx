@@ -107,6 +107,7 @@ export function buildBoardBulkBarProps(
     action: bulk.bulkAction,
     busy: bulk.bulkBusy,
     exportNotice: bulk.bulkExportNotice,
+    exportFetchedCount: bulk.bulkExportFetchedCount,
     onCancel: bulk.exitSelection,
     onMoveTargetChange: (target) => {
       bulk.setBulkMoveTarget(target);
@@ -121,6 +122,7 @@ export function buildBoardBulkBarProps(
     onResume: bulk.resumeBulk,
     onStop: bulk.stopBulk,
     onRetryFailed: bulk.retryBulkFailed,
+    onExportFetched: bulk.exportBulkFetched,
   };
 }
 

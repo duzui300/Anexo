@@ -106,6 +106,7 @@ export const zhCN: Record<MessageKey, string> = {
   'sidebar.bulkStopped': '已停止（已完成 {completed} / {total}）。',
   'sidebar.bulkFailed': '有 {count} 个会话操作失败。',
   'sidebar.bulkRetryFailed': '重试失败项（{count}）',
+  'sidebar.bulkExportFetched': '导出已获取（{count}）',
   'sidebar.bulkMove': '移动',
   'sidebar.bulkExport': '导出 ZIP',
   'sidebar.bulkExporting': '正在导出…',

@@ -66,10 +66,12 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
   const resetKey = JSON.stringify([scope, notesOnly, bookmarksOnly, feed.immediateQuery]);
   const hasClientFilter = scope !== 'all' || notesOnly || bookmarksOnly;
   const pagination = useBoardPagination(feed, view.filtered.length, hasClientFilter, resetKey);
+  const validFolderIds = useMemo(() => Object.keys(db.folders), [db.folders]);
   const bulk = useBulkConversationActions({
     enabled: settings.features.bulk,
     resetKey,
     visibleIds: view.visibleIds,
+    validFolderIds,
     initialMoveTarget: '',
     autoEnterSelection: true,
     exitOnComplete: true,
@@ -85,15 +87,28 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     patchConversation: (input) => patch.mutateAsync(input),
     deleteConversation: (input) => deleteChat.mutateAsync(input),
   });
+  const hasBulkRunState = bulk.bulkBusy || bulk.bulkProgress !== null || bulk.bulkAction !== null;
+  const dndSelectedIds = useMemo(
+    () => (hasBulkRunState ? new Set<string>() : bulk.selectedIds),
+    [hasBulkRunState, bulk.selectedIds],
+  );
   const dnd = useSessionBoardDnd({
-    selectedIds: bulk.selectedIds,
-    onMoveConversations: bulk.moveConversations,
+    selectedIds: dndSelectedIds,
+    onMoveConversations: (ids, folderId) => {
+      const clearSelection =
+        !hasBulkRunState &&
+        bulk.selectedIds.size > 0 &&
+        ids.length === bulk.selectedIds.size &&
+        ids.every((id) => bulk.selectedIds.has(id));
+      return bulk.moveConversations(ids, folderId, { clearSelection });
+    },
   });
   clearDropTargetRef.current = dnd.clearDropTarget;
   const { moveMenu, openMoveMenu, closeMoveMenu, chooseMoveTarget } = useSessionMoveMenu({
     resetKey,
     conversationFolders: db.conversationFolders,
-    onMoveConversation: (id, folderId) => bulk.moveConversations([id], folderId),
+    onMoveConversation: (id, folderId) =>
+      bulk.moveConversations([id], folderId, { clearSelection: false }),
   });
   useDialogFocus(dialogRef, onClose, searchRef, () => {
     if (!moveMenu) return false;

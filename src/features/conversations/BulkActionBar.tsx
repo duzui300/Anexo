@@ -19,6 +19,7 @@ export interface BulkActionBarProps {
   action: BulkActionKind | null;
   busy: boolean;
   exportNotice: string | null;
+  exportFetchedCount?: number;
   onCancel: () => void;
   onMoveTargetChange: (target: string) => void;
   onMove: () => void;
@@ -30,6 +31,7 @@ export interface BulkActionBarProps {
   onResume: () => void;
   onStop: () => void;
   onRetryFailed: () => void;
+  onExportFetched?: () => void;
 }
 
 export function BulkActionBar({
@@ -43,6 +45,7 @@ export function BulkActionBar({
   action,
   busy,
   exportNotice,
+  exportFetchedCount,
   onCancel,
   onMoveTargetChange,
   onMove,
@@ -54,6 +57,7 @@ export function BulkActionBar({
   onResume,
   onStop,
   onRetryFailed,
+  onExportFetched,
 }: BulkActionBarProps) {
   const isBoard = variant === 'board';
   const rootClassName = isBoard ? 'ax-board-bulk' : 'ax-bulk-bar';
@@ -61,6 +65,8 @@ export function BulkActionBar({
   const actionsClassName = isBoard ? 'ax-board-bulk__actions' : 'ax-bulk-bar__actions';
   const cancelClassName = isBoard ? 'ax-board-clear' : 'ax-link';
   const actionsDisabled = selectedCount === 0 || busy;
+  const hasValidMoveTarget =
+    moveTarget === 'unfiled' || folderOptions.some((option) => option.value === moveTarget);
 
   const moveControls = (
     <>
@@ -87,7 +93,7 @@ export function BulkActionBar({
       <button
         type="button"
         className="ax-btn"
-        disabled={actionsDisabled || !moveTarget}
+        disabled={actionsDisabled || !hasValidMoveTarget}
         onClick={onMove}
       >
         {t('sidebar.bulkMove')}
@@ -177,10 +183,12 @@ export function BulkActionBar({
           progress={progress}
           action={action}
           busy={busy}
+          exportFetchedCount={exportFetchedCount}
           actionsClassName={actionsClassName}
           onResume={onResume}
           onStop={onStop}
           onRetryFailed={onRetryFailed}
+          onExportFetched={onExportFetched}
         />
       ) : null}
     </div>

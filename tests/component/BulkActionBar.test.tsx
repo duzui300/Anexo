@@ -130,4 +130,28 @@ describe('BulkActionBar', () => {
     expect(screen.getByText('Exported 2 conversations.')).toBeInTheDocument();
     expect(screen.getByText('Processing 1 / 2…')).toBeInTheDocument();
   });
+
+  it('disables Move for an unknown moveTarget and forwards Export fetched to BulkProgressNotice', () => {
+    const onExportFetched = vi.fn();
+    renderBar({
+      moveTarget: 'deleted-folder',
+      progress: {
+        status: 'completed',
+        completed: 2,
+        total: 2,
+        succeededIds: ['c1'],
+        failedIds: ['c2'],
+        remainingIds: [],
+        pausedReason: null,
+      },
+      action: 'export-zip',
+      busy: false,
+      exportFetchedCount: 1,
+      onExportFetched,
+    });
+
+    expect(screen.getByRole('button', { name: 'Move' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Export fetched (1)' }));
+    expect(onExportFetched).toHaveBeenCalledTimes(1);
+  });
 });

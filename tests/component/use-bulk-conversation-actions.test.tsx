@@ -579,4 +579,355 @@ describe('useBulkConversationActions', () => {
     expect(fetchConversation).not.toHaveBeenCalled();
     expect(mocks.dispatchAndCommit).not.toHaveBeenCalled();
   });
+
+  it('keeps active, paused, and retryable bulk runs and export buffers intact during non-bulk moveConversations', async () => {
+    const d1 = makeDetail('c1');
+    const gate = deferred<ConversationDetail | null>();
+    let failC2 = true;
+    const fetchConversation = vi.fn(async (id: string) => {
+      if (id === 'c1') return gate.promise;
+      if (id === 'c2' && failC2) {
+        failC2 = false;
+        throw new ChatGptApiError(429, 'Too Many Requests');
+      }
+      return makeDetail(id);
+    });
+    const onMoveComplete = vi.fn();
+
+    const { result } = renderHook(() =>
+      useBulkConversationActions({
+        enabled: true,
+        exitOnComplete: true,
+        awaitMove: true,
+        onMoveComplete,
+        patchConversation: vi.fn(async () => {}),
+        deleteConversation: vi.fn(async () => {}),
+        fetchConversation,
+      }),
+    );
+
+    act(() => {
+      result.current.toggleSelectMode();
+      result.current.toggleSelected('c1', true);
+      result.current.toggleSelected('c2', true);
+    });
+
+    act(() => {
+      result.current.bulkExportZip();
+    });
+    expect(result.current.bulkBusy).toBe(true);
+
+    // Move while running (default clearSelection: false)
+    await act(async () => {
+      await result.current.moveConversations(['c3'], 'folder-1');
+    });
+    expect(onMoveComplete).toHaveBeenCalledWith({ count: 1, failed: 0 });
+    expect(result.current.selecting).toBe(true);
+    expect(result.current.bulkBusy).toBe(true);
+
+    // Resolve c1 -> c2 hits 429 pause
+    act(() => {
+      gate.resolve(d1);
+    });
+    await waitFor(() => {
+      expect(result.current.bulkProgress?.status).toBe('paused');
+      expect(result.current.bulkExportFetchedCount).toBe(1);
+    });
+
+    // Move while paused (even with clearSelection: true, pending bulk state blocks exitSelection)
+    await act(async () => {
+      await result.current.moveConversations(['c1'], 'folder-1', { clearSelection: true });
+    });
+    expect(result.current.selecting).toBe(true);
+    expect(result.current.bulkProgress?.status).toBe('paused');
+    expect(result.current.bulkExportFetchedCount).toBe(1);
+
+    // Resume and complete with permanent failure on c2
+    fetchConversation.mockResolvedValueOnce(null);
+    act(() => {
+      result.current.resumeBulk();
+    });
+    await waitFor(() => {
+      expect(result.current.bulkProgress?.status).toBe('completed');
+      expect(result.current.bulkProgress?.failedIds).toEqual(['c2']);
+    });
+
+    // Move while retry state and export buffer are pending
+    await act(async () => {
+      await result.current.moveConversations(['c2'], 'folder-1', { clearSelection: true });
+    });
+    expect(result.current.selecting).toBe(true);
+    expect(result.current.bulkProgress?.failedIds).toEqual(['c2']);
+    expect(result.current.bulkExportFetchedCount).toBe(1);
+  });
+
+  it('supports exportBulkFetched for ZIP and PDF in original order with rapid-click safety and zero-fetched guard', async () => {
+    const d1 = makeDetail('c1');
+    const d3 = makeDetail('c3');
+    const fetchConversation = vi.fn(async (id: string) => {
+      if (id === 'c2') return null;
+      return id === 'c1' ? d1 : d3;
+    });
+
+    const { result } = renderHook(() =>
+      useBulkConversationActions({
+        enabled: true,
+        patchConversation: vi.fn(async () => {}),
+        deleteConversation: vi.fn(async () => {}),
+        fetchConversation,
+      }),
+    );
+
+    act(() => {
+      result.current.toggleSelectMode();
+      result.current.toggleSelected('c1', true);
+      result.current.toggleSelected('c2', true);
+      result.current.toggleSelected('c3', true);
+    });
+
+    act(() => {
+      result.current.bulkExportZip();
+    });
+
+    await waitFor(() => {
+      expect(result.current.bulkProgress?.status).toBe('completed');
+      expect(result.current.bulkProgress?.failedIds).toEqual(['c2']);
+      expect(result.current.bulkExportFetchedCount).toBe(2);
+    });
+
+    // Rapid double-click should only export once
+    act(() => {
+      result.current.exportBulkFetched();
+      result.current.exportBulkFetched();
+    });
+
+    await waitFor(() => {
+      expect(result.current.bulkProgress).toBeNull();
+      expect(result.current.bulkAction).toBeNull();
+      expect(result.current.bulkExportFetchedCount).toBe(0);
+      expect(result.current.bulkExportNotice).toBe('Exported 2 conversations.');
+    });
+    expect(mocks.buildConversationZip).toHaveBeenCalledTimes(1);
+    expect(mocks.buildConversationZip).toHaveBeenCalledWith([d1, d3], expect.any(Date), {
+      includePrintableHtml: true,
+    });
+    expect(mocks.downloadBlob).toHaveBeenCalledTimes(1);
+
+    // Now test PDF partial export
+    act(() => {
+      result.current.toggleSelected('c1', true);
+      result.current.toggleSelected('c2', true);
+      result.current.toggleSelected('c3', true);
+    });
+    act(() => {
+      result.current.bulkExportPdf();
+    });
+
+    await waitFor(() => {
+      expect(result.current.bulkProgress?.status).toBe('completed');
+      expect(result.current.bulkProgress?.failedIds).toEqual(['c2']);
+      expect(result.current.bulkExportFetchedCount).toBe(2);
+    });
+
+    act(() => {
+      result.current.exportBulkFetched();
+    });
+
+    await waitFor(() => {
+      expect(result.current.bulkProgress).toBeNull();
+      expect(result.current.bulkAction).toBeNull();
+      expect(result.current.bulkExportFetchedCount).toBe(0);
+    });
+    expect(mocks.printBulkConversationsAsPdf).toHaveBeenCalledTimes(1);
+    expect(mocks.printBulkConversationsAsPdf).toHaveBeenCalledWith([d1, d3]);
+
+    // Zero-fetched failure shows bulkExportNone and exportBulkFetched is a no-op
+    act(() => {
+      result.current.setSelectedIds(new Set(['c2']));
+    });
+    act(() => {
+      result.current.bulkExportZip();
+    });
+    await waitFor(() => {
+      expect(result.current.bulkProgress?.status).toBe('completed');
+      expect(result.current.bulkExportFetchedCount).toBe(0);
+      expect(result.current.bulkExportNotice).toBe('No conversations could be exported.');
+    });
+    act(() => {
+      result.current.exportBulkFetched();
+    });
+    expect(mocks.downloadBlob).toHaveBeenCalledTimes(1);
+  });
+
+  it('reconciles bulkMoveTarget on folder deletion, resets on exit/toggle, guards invalid moves, and settles rejected unawaited moves', async () => {
+    const { result, rerender } = renderHook(
+      ({ validFolderIds }) =>
+        useBulkConversationActions({
+          enabled: true,
+          validFolderIds,
+          initialMoveTarget: 'unfiled',
+          awaitMove: false,
+          exitOnComplete: false,
+          patchConversation: vi.fn(async () => {}),
+          deleteConversation: vi.fn(async () => {}),
+        }),
+      {
+        initialProps: { validFolderIds: ['f1', 'f2'] as readonly string[] },
+      },
+    );
+
+    act(() => {
+      result.current.toggleSelectMode();
+      result.current.toggleSelected('c1', true);
+      result.current.toggleSelected('c2', true);
+      result.current.setBulkMoveTarget('f1');
+    });
+    expect(result.current.bulkMoveTarget).toBe('f1');
+
+    // Deleting f1 resets bulkMoveTarget to initialMoveTarget ('unfiled')
+    rerender({ validFolderIds: ['f2'] });
+    await waitFor(() => {
+      expect(result.current.bulkMoveTarget).toBe('unfiled');
+    });
+
+    // Sentinel 'unfiled' is preserved even when validFolderIds is empty
+    rerender({ validFolderIds: [] });
+    expect(result.current.bulkMoveTarget).toBe('unfiled');
+
+    // Setting an invalid target directly is blocked in bulkMove
+    rerender({ validFolderIds: ['f2'] });
+    act(() => {
+      result.current.setBulkMoveTarget('f2');
+    });
+    expect(result.current.bulkMoveTarget).toBe('f2');
+
+    // toggleSelectMode resets bulkMoveTarget back to initialMoveTarget
+    act(() => {
+      result.current.toggleSelectMode();
+    });
+    expect(result.current.bulkMoveTarget).toBe('unfiled');
+
+    // Re-enter selection, set f2, then exitSelection resets bulkMoveTarget
+    act(() => {
+      result.current.toggleSelectMode();
+      result.current.toggleSelected('c1', true);
+      result.current.toggleSelected('c2', true);
+      result.current.setBulkMoveTarget('f2');
+    });
+    act(() => {
+      result.current.exitSelection();
+    });
+    expect(result.current.bulkMoveTarget).toBe('unfiled');
+
+    // Rejected moves when awaitMove: false settle cleanly and retain only failed IDs
+    mocks.dispatchAndCommit
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Folder not found'));
+    act(() => {
+      result.current.toggleSelectMode();
+      result.current.toggleSelected('c1', true);
+      result.current.toggleSelected('c2', true);
+      result.current.setBulkMoveTarget('f2');
+    });
+
+    await act(async () => {
+      await result.current.bulkMove();
+    });
+    expect(mocks.dispatchAndCommit).toHaveBeenCalledTimes(2);
+    expect([...result.current.selectedIds]).toEqual(['c2']);
+  });
+
+  it('restores exportOrderRef when retrying failed items after stopping bulk ZIP and PDF exports', async () => {
+    const d1 = makeDetail('c1');
+    let failC1 = true;
+    const fetchConversation = vi.fn(
+      (id: string, options?: { signal?: AbortSignal }) =>
+        new Promise<ConversationDetail | null>((resolve, reject) => {
+          if (id === 'c1') {
+            if (failC1) {
+              failC1 = false;
+              resolve(null);
+              return;
+            }
+            resolve(d1);
+            return;
+          }
+          options?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          });
+        }),
+    );
+
+    const { result } = renderHook(() =>
+      useBulkConversationActions({
+        enabled: true,
+        patchConversation: vi.fn(async () => {}),
+        deleteConversation: vi.fn(async () => {}),
+        fetchConversation,
+      }),
+    );
+
+    // 1. Bulk ZIP: c1 fails, c2 hangs -> stop -> retryFailed -> exports d1
+    act(() => {
+      result.current.toggleSelectMode();
+      result.current.toggleSelected('c1', true);
+      result.current.toggleSelected('c2', true);
+    });
+    act(() => {
+      result.current.bulkExportZip();
+    });
+
+    await waitFor(() => {
+      expect(fetchConversation).toHaveBeenCalledWith('c2', expect.any(Object));
+    });
+
+    act(() => {
+      result.current.stopBulk();
+    });
+    await waitFor(() => {
+      expect(result.current.bulkProgress?.status).toBe('stopped');
+      expect(result.current.bulkProgress?.failedIds).toEqual(['c1']);
+    });
+
+    act(() => {
+      result.current.retryBulkFailed();
+    });
+    await waitFor(() => {
+      expect(result.current.bulkProgress).toBeNull();
+      expect(result.current.bulkExportNotice).toBe('Exported 1 conversations.');
+    });
+    expect(mocks.buildConversationZip).toHaveBeenCalledWith([d1], expect.any(Date), {
+      includePrintableHtml: true,
+    });
+    expect(mocks.downloadBlob).toHaveBeenCalledTimes(1);
+
+    // 2. Bulk PDF: c1 fails, c2 hangs -> stop -> retryFailed -> prints d1
+    failC1 = true;
+    act(() => {
+      result.current.setSelectedIds(new Set(['c1', 'c2']));
+    });
+    act(() => {
+      result.current.bulkExportPdf();
+    });
+
+    await waitFor(() => {
+      expect(fetchConversation.mock.calls.filter(([id]) => id === 'c2')).toHaveLength(2);
+    });
+
+    act(() => {
+      result.current.stopBulk();
+    });
+    await waitFor(() => {
+      expect(result.current.bulkProgress?.status).toBe('stopped');
+      expect(result.current.bulkProgress?.failedIds).toEqual(['c1']);
+    });
+
+    act(() => {
+      result.current.retryBulkFailed();
+    });
+    await waitFor(() => {
+      expect(result.current.bulkProgress).toBeNull();
+    });
+    expect(mocks.printBulkConversationsAsPdf).toHaveBeenCalledWith([d1]);
+  });
 });
