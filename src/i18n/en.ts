@@ -333,6 +333,8 @@ export const en = {
     'Curated local prompt sets. Install or remove anytime with no network requests.',
   'prompts.packInstall': 'Install',
   'prompts.packRemove': 'Remove',
+  'prompts.packRemoveConfirm':
+    'Remove unedited prompts from this pack? Prompts you edited stay saved.',
   'prompts.packInstalled': 'Installed',
   'prompts.packCount': '{count} prompts',
   'settings.aboutTitle': 'About Anexo',

@@ -151,6 +151,72 @@ describe('library commands', () => {
     expect(db.notes.note).toBeUndefined();
     expect(db.prompts.prompt).toBeUndefined();
   });
+
+  it('detaches pack prompts to manual when label or content changes, but keeps pack source on no-op saves', () => {
+    let db = createDefaultDb(1000);
+    const packPrompt: Prompt = {
+      id: 'pack_p1',
+      label: 'Review diff',
+      content: 'Original content',
+      source: 'pack:code-review',
+      sourceMessageId: null,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const importPrompt: Prompt = {
+      id: 'import_p1',
+      label: 'Imported',
+      content: 'Imported content',
+      source: 'import',
+      sourceMessageId: null,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    db = applyCommand(db, { kind: 'prompt/add', prompt: packPrompt });
+    db = applyCommand(db, { kind: 'prompt/add', prompt: importPrompt });
+
+    // No-op save keeps pack:<slug> source
+    const afterNoOp = applyCommand(db, {
+      kind: 'prompt/update',
+      id: 'pack_p1',
+      patch: { label: 'Review diff', content: 'Original content' },
+    });
+    expect(afterNoOp.prompts.pack_p1?.source).toBe('pack:code-review');
+
+    // Changing label detaches pack prompt to manual
+    const afterLabelEdit = applyCommand(db, {
+      kind: 'prompt/update',
+      id: 'pack_p1',
+      patch: { label: 'Custom review diff' },
+    });
+    expect(afterLabelEdit.prompts.pack_p1?.source).toBe('manual');
+    expect(afterLabelEdit.prompts.pack_p1?.label).toBe('Custom review diff');
+
+    // Changing content detaches pack prompt to manual
+    const afterContentEdit = applyCommand(db, {
+      kind: 'prompt/update',
+      id: 'pack_p1',
+      patch: { content: 'Updated content' },
+    });
+    expect(afterContentEdit.prompts.pack_p1?.source).toBe('manual');
+    expect(afterContentEdit.prompts.pack_p1?.content).toBe('Updated content');
+
+    // Explicit source patch detaches legacy pack prompt
+    const afterExplicitDetach = applyCommand(db, {
+      kind: 'prompt/update',
+      id: 'pack_p1',
+      patch: { source: 'manual' },
+    });
+    expect(afterExplicitDetach.prompts.pack_p1?.source).toBe('manual');
+
+    // Editing a non-pack prompt preserves its existing source
+    const afterImportEdit = applyCommand(db, {
+      kind: 'prompt/update',
+      id: 'import_p1',
+      patch: { label: 'Imported v2' },
+    });
+    expect(afterImportEdit.prompts.import_p1?.source).toBe('import');
+  });
 });
 
 describe('settings commands', () => {
