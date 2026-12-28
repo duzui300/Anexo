@@ -331,6 +331,7 @@ export const zhCN: Record<MessageKey, string> = {
   'prompts.packsDesc': '精选本地提示词合集，可随时安装或移除，不产生网络请求。',
   'prompts.packInstall': '安装',
   'prompts.packRemove': '移除',
+  'prompts.packRemoveConfirm': '移除此提示词包中未编辑的提示词？你编辑过的提示词会保留。',
   'prompts.packInstalled': '已安装',
   'prompts.packCount': '{count} 条提示词',
   'settings.aboutTitle': '关于 Anexo',
