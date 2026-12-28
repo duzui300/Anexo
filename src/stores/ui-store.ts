@@ -34,6 +34,7 @@ export interface JumpFeedback {
 interface UiState {
   commandCenterOpen: boolean;
   commandCenterSection: CommandCenterSection;
+  commandCenterSuppressFocusRestore: boolean;
   boardOpen: boolean;
   optimizerOpen: boolean;
   optimizerInput: string;
@@ -46,7 +47,7 @@ interface UiState {
   pendingPrompt: Prompt | null;
   jumpFeedback: JumpFeedback | null;
   openCommandCenter: (section?: CommandCenterSection) => void;
-  closeCommandCenter: () => void;
+  closeCommandCenter: (options?: { restoreFocus?: boolean }) => void;
   openBoard: () => void;
   closeBoard: () => void;
   openOptimizer: (input: string) => void;
@@ -74,6 +75,7 @@ let jumpFeedbackNonce = 0;
 export const useUiStore = create<UiState>((set) => ({
   commandCenterOpen: false,
   commandCenterSection: 'general',
+  commandCenterSuppressFocusRestore: false,
   boardOpen: false,
   optimizerOpen: false,
   optimizerInput: '',
@@ -86,8 +88,18 @@ export const useUiStore = create<UiState>((set) => ({
   pendingPrompt: null,
   jumpFeedback: null,
   openCommandCenter: (section = 'general') =>
-    set({ commandCenterOpen: true, commandCenterSection: section, boardOpen: false }),
-  closeCommandCenter: () => set({ commandCenterOpen: false, commandCenterSection: 'general' }),
+    set({
+      commandCenterOpen: true,
+      commandCenterSection: section,
+      commandCenterSuppressFocusRestore: false,
+      boardOpen: false,
+    }),
+  closeCommandCenter: (options) =>
+    set({
+      commandCenterOpen: false,
+      commandCenterSection: 'general',
+      commandCenterSuppressFocusRestore: options?.restoreFocus === false,
+    }),
   openBoard: () => set({ boardOpen: true, commandCenterOpen: false }),
   closeBoard: () => set({ boardOpen: false }),
   openOptimizer: (input) => set({ optimizerOpen: true, optimizerInput: input }),
@@ -107,6 +119,7 @@ export const useUiStore = create<UiState>((set) => ({
       promptDraft: draft,
       commandCenterOpen: true,
       commandCenterSection: 'library',
+      commandCenterSuppressFocusRestore: false,
     }),
   closePromptDraft: () => set({ promptDraft: null }),
   openPromptVariables: (prompt) => set({ pendingPrompt: prompt }),

@@ -5,6 +5,7 @@ import { PromptVariableDialog } from '@/app/overlay/PromptVariableDialog';
 import { applyCommand, type DbCommand } from '@/data/commands';
 import { createDefaultDb } from '@/data/defaults';
 import { PROMPT_PACKS, packSource } from '@/domain/prompt-packs';
+import { CommandCenter } from '@/features/command-center/CommandCenter';
 import { PromptLibrary } from '@/features/command-center/PromptLibrary';
 import { useDbStore } from '@/stores/db-store';
 import { useUiStore } from '@/stores/ui-store';
@@ -89,7 +90,14 @@ beforeEach(() => {
   mocks.aiCallbacks = null;
   const db = createDefaultDb(1000);
   useDbStore.setState({ db, hydrated: true, error: null });
-  useUiStore.setState({ promptDraft: null, promptPaletteOpen: false, pendingPrompt: null });
+  useUiStore.setState({
+    commandCenterOpen: false,
+    commandCenterSection: 'general',
+    commandCenterSuppressFocusRestore: false,
+    promptDraft: null,
+    promptPaletteOpen: false,
+    pendingPrompt: null,
+  });
 });
 
 afterEach(() => {
@@ -534,6 +542,83 @@ describe('PromptLibrary insertion and variable-fill modal handoff', () => {
       'Review the following TypeScript change for correctness, edge cases, and maintainability. List concrete issues by severity and suggest minimal fixes:\n\nconst a = 1;\nconst b = 2;',
     );
     expect(useUiStore.getState().pendingPrompt).toBeNull();
+  });
+
+  it('closes CommandCenter and keeps focus on the composer on variable submit, while Escape and Cancel keep CommandCenter open and restore focus', () => {
+    const db = createDefaultDb(1000);
+    const reviewDiff = PROMPT_PACKS[0]!.prompts[0]!;
+    db.prompts.review = {
+      id: 'review',
+      label: reviewDiff.label,
+      content: reviewDiff.content,
+      source: packSource(PROMPT_PACKS[0]!.slug),
+      sourceMessageId: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    function CommandCenterHarness() {
+      const commandCenterOpen = useUiStore((state) => state.commandCenterOpen);
+      const closeCommandCenter = useUiStore((state) => state.closeCommandCenter);
+      return (
+        <>
+          <button type="button" onClick={() => useUiStore.getState().openCommandCenter('library')}>
+            Launcher
+          </button>
+          <textarea aria-label="ChatGPT composer" />
+          {commandCenterOpen ? <CommandCenter onClose={closeCommandCenter} /> : null}
+          <PromptVariableDialog />
+        </>
+      );
+    }
+
+    render(<CommandCenterHarness />);
+    const launcher = screen.getByRole('button', { name: 'Launcher' });
+    const composer = screen.getByRole('textbox', { name: 'ChatGPT composer' });
+
+    mocks.insertComposerText.mockImplementation(() => {
+      composer.focus();
+      return true;
+    });
+
+    launcher.focus();
+    fireEvent.click(launcher);
+    expect(useUiStore.getState().commandCenterOpen).toBe(true);
+
+    const reviewRow = screen.getByText(reviewDiff.label).closest('.ax-prompt-row') as HTMLElement;
+    const insertButton = within(reviewRow).getByRole('button', { name: 'Insert' });
+
+    // Escape closes only PromptVariableDialog and restores focus to Insert
+    insertButton.focus();
+    fireEvent.click(insertButton);
+    expect(useUiStore.getState().pendingPrompt?.id).toBe('review');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useUiStore.getState().pendingPrompt).toBeNull();
+    expect(useUiStore.getState().commandCenterOpen).toBe(true);
+    expect(document.activeElement).toBe(insertButton);
+
+    // Cancel also closes only PromptVariableDialog and restores focus to Insert
+    fireEvent.click(insertButton);
+    expect(useUiStore.getState().pendingPrompt?.id).toBe('review');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(useUiStore.getState().pendingPrompt).toBeNull();
+    expect(useUiStore.getState().commandCenterOpen).toBe(true);
+    expect(document.activeElement).toBe(insertButton);
+
+    // Submit closes both PromptVariableDialog and CommandCenter and leaves focus on composer
+    fireEvent.click(insertButton);
+    const codeTextarea = screen.getByLabelText('code') as HTMLTextAreaElement;
+    fireEvent.change(codeTextarea, { target: { value: 'return 42;' } });
+    const modal = screen.getByRole('dialog', { name: reviewDiff.label });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Insert' }));
+
+    expect(mocks.insertComposerText).toHaveBeenCalledWith(
+      'Review the following TypeScript change for correctness, edge cases, and maintainability. List concrete issues by severity and suggest minimal fixes:\n\nreturn 42;',
+    );
+    expect(useUiStore.getState().pendingPrompt).toBeNull();
+    expect(useUiStore.getState().commandCenterOpen).toBe(false);
+    expect(document.activeElement).toBe(composer);
   });
 });
 
