@@ -105,6 +105,7 @@ export const en = {
   'sidebar.bulkStopped': 'Stopped at {completed} / {total}.',
   'sidebar.bulkFailed': '{count} conversations failed.',
   'sidebar.bulkRetryFailed': 'Retry failed ({count})',
+  'sidebar.bulkExportFetched': 'Export fetched ({count})',
   'sidebar.bulkMove': 'Move',
   'sidebar.bulkExport': 'Export ZIP',
   'sidebar.bulkExporting': 'Exporting…',

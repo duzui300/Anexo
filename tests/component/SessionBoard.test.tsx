@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionBoard } from '@/app/overlay/SessionBoard';
+import { ChatGptApiError } from '@/chatgpt/client';
 import { createDefaultDb } from '@/data/defaults';
 import { useDbStore } from '@/stores/db-store';
 import type { ConversationDetail, ConversationSummary, ProjectSummary } from '@/types/chatgpt';
@@ -822,5 +823,210 @@ describe('SessionBoard uncovered interaction and state branches', () => {
     expect(aiToggle).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(aiToggle);
     expect(aiToggle).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
+describe('SessionBoard bulk move isolation and idle batch drag', () => {
+  function dragCardToFolder(card: HTMLElement, folder: HTMLElement) {
+    const store = new Map<string, string>();
+    const dataTransfer = {
+      get types() {
+        return [...store.keys()];
+      },
+      getData: (type: string) => store.get(type) ?? '',
+      setData: (type: string, value: string) => {
+        store.set(type, value);
+      },
+      dropEffect: 'none',
+      effectAllowed: 'all',
+    };
+    const dragStart = new Event('dragstart', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragStart, 'dataTransfer', { value: dataTransfer });
+    fireEvent(card, dragStart);
+
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, 'dataTransfer', { value: dataTransfer });
+    fireEvent(folder, drop);
+  }
+
+  it('keeps running, 429-paused, and retryable bulk export state intact during card menu and DnD moves', async () => {
+    const now = Date.now();
+    mocks.items = [
+      {
+        id: 'conv-1',
+        title: 'Chat 1',
+        createTime: now,
+        updateTime: now,
+        isArchived: false,
+        isStarred: false,
+        gizmoId: null,
+      },
+      {
+        id: 'conv-2',
+        title: 'Chat 2',
+        createTime: now - 10,
+        updateTime: now - 10,
+        isArchived: false,
+        isStarred: false,
+        gizmoId: null,
+      },
+    ];
+    let resolveConv1!: (value: ConversationDetail | null) => void;
+    let rateLimitConv2 = true;
+    mocks.getConversation.mockImplementation((id: string) => {
+      if (id === 'conv-1') {
+        return new Promise<ConversationDetail | null>((resolve) => {
+          resolveConv1 = resolve;
+        });
+      }
+      if (id === 'conv-2' && rateLimitConv2) {
+        rateLimitConv2 = false;
+        return Promise.reject(new ChatGptApiError(429, 'Too Many Requests'));
+      }
+      return Promise.resolve(null);
+    });
+
+    const { container } = render(<SessionBoard onClose={vi.fn()} />);
+
+    // Select both cards and start Export ZIP
+    fireEvent.click(container.querySelector<HTMLButtonElement>('.ax-board-main__select')!);
+    const checkboxes = container.querySelectorAll<HTMLInputElement>('.ax-board-card__check input');
+    fireEvent.click(checkboxes[0]!);
+    fireEvent.click(checkboxes[1]!);
+
+    const bulkBar = container.querySelector<HTMLElement>('.ax-board-bulk')!;
+    fireEvent.click(within(bulkBar).getByRole('button', { name: 'Export ZIP' }));
+    await waitFor(() => {
+      expect(within(bulkBar).getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    });
+
+    // 1. Move conv-1 via card folder menu while bulk export is running
+    const cards = container.querySelectorAll<HTMLElement>('.ax-board-card');
+    fireEvent.click(cards[0]!.querySelector<HTMLButtonElement>('.ax-board-card__folder')!);
+    const menu = container.querySelector<HTMLElement>('#ax-board-move-menu')!;
+    const workOption = Array.from(menu.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Work'),
+    )!;
+    fireEvent.click(workOption);
+
+    await waitFor(() => {
+      expect(mocks.dispatch).toHaveBeenCalledWith({
+        kind: 'conversation/move',
+        conversationId: 'conv-1',
+        folderId: 'f1',
+      });
+    });
+    expect(container.querySelector('.ax-board-bulk')).not.toBeNull();
+    expect(within(bulkBar).getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+
+    // Resolve conv-1 -> conv-2 triggers 429 pause
+    act(() => {
+      resolveConv1({
+        id: 'conv-1',
+        title: 'Chat 1',
+        createTime: 1,
+        updateTime: 1,
+        messages: [{ id: 'm1', role: 'user', text: 'Hi', createTime: 1 }],
+      });
+    });
+    await waitFor(() => {
+      expect(within(bulkBar).getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+    });
+
+    // 2. Drag conv-1 onto Work while paused -> moves ONLY conv-1, keeps paused state & buffer
+    mocks.dispatch.mockClear();
+    const folder = container.querySelector<HTMLElement>('.ax-board-rail__folder')!;
+    dragCardToFolder(cards[0]!, folder);
+
+    await waitFor(() => {
+      expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+      expect(mocks.dispatch).toHaveBeenCalledWith({
+        kind: 'conversation/move',
+        conversationId: 'conv-1',
+        folderId: 'f1',
+      });
+    });
+    expect(within(bulkBar).getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+
+    // Resume -> conv-2 fails permanently -> Retry failed (1) and Export fetched (1) appear
+    fireEvent.click(within(bulkBar).getByRole('button', { name: 'Resume' }));
+    await waitFor(() => {
+      expect(within(bulkBar).getByRole('button', { name: 'Retry failed (1)' })).toBeInTheDocument();
+      expect(
+        within(bulkBar).getByRole('button', { name: 'Export fetched (1)' }),
+      ).toBeInTheDocument();
+    });
+
+    // 3. Drag conv-2 onto Work while retry/export buffer is pending -> moves ONLY conv-2, keeps buffer
+    mocks.dispatch.mockClear();
+    dragCardToFolder(cards[1]!, folder);
+    await waitFor(() => {
+      expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+      expect(mocks.dispatch).toHaveBeenCalledWith({
+        kind: 'conversation/move',
+        conversationId: 'conv-2',
+        folderId: 'f1',
+      });
+    });
+    expect(within(bulkBar).getByRole('button', { name: 'Retry failed (1)' })).toBeInTheDocument();
+    expect(within(bulkBar).getByRole('button', { name: 'Export fetched (1)' })).toBeInTheDocument();
+
+    // Clicking Export fetched downloads the buffered conv-1
+    fireEvent.click(within(bulkBar).getByRole('button', { name: 'Export fetched (1)' }));
+    await waitFor(() => {
+      expect(mocks.downloadBlob).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('preserves idle selection-batch drag teardown while keeping selection when dragging an unselected card', async () => {
+    const now = Date.now();
+    mocks.items = [
+      {
+        id: 'conv-1',
+        title: 'Chat 1',
+        createTime: now,
+        updateTime: now,
+        isArchived: false,
+        isStarred: false,
+        gizmoId: null,
+      },
+      {
+        id: 'conv-2',
+        title: 'Chat 2',
+        createTime: now - 10,
+        updateTime: now - 10,
+        isArchived: false,
+        isStarred: false,
+        gizmoId: null,
+      },
+    ];
+
+    const { container } = render(<SessionBoard onClose={vi.fn()} />);
+    fireEvent.click(container.querySelector<HTMLButtonElement>('.ax-board-main__select')!);
+    const checkboxes = container.querySelectorAll<HTMLInputElement>('.ax-board-card__check input');
+    const cards = container.querySelectorAll<HTMLElement>('.ax-board-card');
+    const folder = container.querySelector<HTMLElement>('.ax-board-rail__folder')!;
+
+    // Select only conv-1, drag unselected conv-2 -> moves only conv-2, keeps selection active
+    fireEvent.click(checkboxes[0]!);
+    dragCardToFolder(cards[1]!, folder);
+    await waitFor(() => {
+      expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+      expect(mocks.dispatch).toHaveBeenCalledWith({
+        kind: 'conversation/move',
+        conversationId: 'conv-2',
+        folderId: 'f1',
+      });
+    });
+    expect(container.querySelector('.ax-board-bulk')).not.toBeNull();
+
+    // Now also select conv-2 and drag conv-1 -> moves both and tears down idle selection
+    mocks.dispatch.mockClear();
+    fireEvent.click(checkboxes[1]!);
+    dragCardToFolder(cards[0]!, folder);
+    await waitFor(() => {
+      expect(mocks.dispatch).toHaveBeenCalledTimes(2);
+      expect(container.querySelector('.ax-board-bulk')).toBeNull();
+    });
   });
 });

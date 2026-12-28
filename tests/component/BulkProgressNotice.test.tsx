@@ -136,4 +136,97 @@ describe('BulkProgressNotice', () => {
     expect(screen.getByText(t('sidebar.bulkFailed', { count: 2 }))).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry failed (2)' })).toBeInTheDocument();
   });
+
+  it('renders Export fetched button only for non-busy export failures with buffered items', () => {
+    const onExportFetched = vi.fn();
+    const { rerender } = render(
+      <BulkProgressNotice
+        progress={makeProgress({
+          status: 'completed',
+          completed: 3,
+          total: 3,
+          succeededIds: ['c1', 'c3'],
+          failedIds: ['c2'],
+          remainingIds: [],
+        })}
+        action="export-zip"
+        busy={false}
+        exportFetchedCount={2}
+        onResume={vi.fn()}
+        onStop={vi.fn()}
+        onRetryFailed={vi.fn()}
+        onExportFetched={onExportFetched}
+      />,
+    );
+
+    const exportBtn = screen.getByRole('button', { name: 'Export fetched (2)' });
+    fireEvent.click(exportBtn);
+    expect(onExportFetched).toHaveBeenCalledTimes(1);
+
+    // Also renders for export-pdf
+    rerender(
+      <BulkProgressNotice
+        progress={makeProgress({
+          status: 'completed',
+          completed: 2,
+          total: 2,
+          succeededIds: ['c1'],
+          failedIds: ['c2'],
+          remainingIds: [],
+        })}
+        action="export-pdf"
+        busy={false}
+        exportFetchedCount={1}
+        onResume={vi.fn()}
+        onStop={vi.fn()}
+        onRetryFailed={vi.fn()}
+        onExportFetched={onExportFetched}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Export fetched (1)' })).toBeInTheDocument();
+
+    // Hidden when exportFetchedCount is 0
+    rerender(
+      <BulkProgressNotice
+        progress={makeProgress({
+          status: 'completed',
+          completed: 1,
+          total: 1,
+          succeededIds: [],
+          failedIds: ['c2'],
+          remainingIds: [],
+        })}
+        action="export-zip"
+        busy={false}
+        exportFetchedCount={0}
+        onResume={vi.fn()}
+        onStop={vi.fn()}
+        onRetryFailed={vi.fn()}
+        onExportFetched={onExportFetched}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /Export fetched/ })).toBeNull();
+
+    // Hidden for non-export actions
+    rerender(
+      <BulkProgressNotice
+        progress={makeProgress({
+          status: 'completed',
+          completed: 2,
+          total: 2,
+          succeededIds: ['c1'],
+          failedIds: ['c2'],
+          remainingIds: [],
+        })}
+        action="archive"
+        busy={false}
+        exportFetchedCount={1}
+        onResume={vi.fn()}
+        onStop={vi.fn()}
+        onRetryFailed={vi.fn()}
+        onExportFetched={onExportFetched}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /Export fetched/ })).toBeNull();
+  });
 });
