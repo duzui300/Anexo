@@ -182,6 +182,35 @@ describe('OptimizerDialog', () => {
     expect(useUiStore.getState().optimizerOpen).toBe(false);
   });
 
+  it('dismisses on direct backdrop mouseDown but stays open when a drag selection ends on the backdrop', async () => {
+    mocks.stream.status = 'streaming';
+    mocks.stream.text = '<enhanced>Streaming enhanced output';
+
+    const { container } = render(<OptimizerDialog />);
+    await waitFor(() => expect(mocks.stream.start).toHaveBeenCalled());
+
+    const backdrop = container.querySelector('.ax-optimizer-backdrop') as HTMLElement;
+    const textarea = screen.getByRole('textbox');
+    const output = screen.getByText('Streaming enhanced output');
+
+    // Dragging selection from inner textarea onto the backdrop dispatches mouseDown inside + click on backdrop
+    fireEvent.mouseDown(textarea);
+    fireEvent.click(backdrop);
+    expect(mocks.stream.cancel).not.toHaveBeenCalled();
+    expect(useUiStore.getState().optimizerOpen).toBe(true);
+
+    // Dragging selection from inner output <pre> onto the backdrop also keeps the dialog open
+    fireEvent.mouseDown(output);
+    fireEvent.click(backdrop);
+    expect(mocks.stream.cancel).not.toHaveBeenCalled();
+    expect(useUiStore.getState().optimizerOpen).toBe(true);
+
+    // Direct pointer press on the backdrop cancels the stream and closes the dialog
+    fireEvent.mouseDown(backdrop);
+    expect(mocks.stream.cancel).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState().optimizerOpen).toBe(false);
+  });
+
   it('renders error banner and Open AI settings button for configuration errors', async () => {
     mocks.stream.status = 'error';
     mocks.stream.error = {

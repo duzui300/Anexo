@@ -187,6 +187,43 @@ describe('PromptPalette', () => {
     expect(mocks.restoreComposerFocus).toHaveBeenCalledTimes(1);
   });
 
+  it('dismisses on direct backdrop mouseDown but stays open when a drag selection ends on the backdrop', () => {
+    seedDbStore((db) => {
+      db.prompts.pVar = makePrompt({
+        id: 'pVar',
+        label: 'Release Notes',
+        content: 'Write release notes for {{product:Anexo}} version {{version}}.',
+        updatedAt: 3_000,
+      });
+    });
+
+    const { container } = render(<PromptPalette />);
+    const backdrop = container.querySelector('.ax-prompt-backdrop') as HTMLElement;
+    const searchInput = screen.getByRole('combobox', { name: 'Search prompts…' });
+
+    // Dragging selection from the search input onto the backdrop keeps the palette open
+    fireEvent.mouseDown(searchInput);
+    fireEvent.click(backdrop);
+    expect(mocks.clearComposerSelection).not.toHaveBeenCalled();
+    expect(useUiStore.getState().promptPaletteOpen).toBe(true);
+
+    // Dragging selection from PromptVariableForm onto the backdrop keeps the palette open and preserves values
+    fireEvent.click(screen.getByRole('option', { name: /Release Notes/ }));
+    const versionInput = screen.getByLabelText('version') as HTMLInputElement;
+    fireEvent.change(versionInput, { target: { value: '1.2.3' } });
+
+    fireEvent.mouseDown(versionInput);
+    fireEvent.click(backdrop);
+    expect(mocks.clearComposerSelection).not.toHaveBeenCalled();
+    expect(useUiStore.getState().promptPaletteOpen).toBe(true);
+    expect(versionInput.value).toBe('1.2.3');
+
+    // Direct pointer press on the backdrop clears composer selection and closes the palette
+    fireEvent.mouseDown(backdrop);
+    expect(mocks.clearComposerSelection).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState().promptPaletteOpen).toBe(false);
+  });
+
   it('tracks active option with scrollIntoView across 12+ prompts using ArrowDown, ArrowUp, Home, and End', () => {
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
