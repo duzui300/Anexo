@@ -110,17 +110,19 @@ function FolderRow({
         data-dragging={isDragging}
         data-drop-position={dropPosition ?? undefined}
         style={{ paddingLeft: 4 + depth * 14 }}
-        draggable
+        draggable={!renaming}
         onClick={onSelect}
         role="button"
         tabIndex={0}
         onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
             onSelect();
           }
         }}
         onDragStart={(event) => {
+          if (renaming) return;
           event.dataTransfer.effectAllowed = 'move';
           event.dataTransfer.setData('text/plain', folder.id);
           onDragStart();
