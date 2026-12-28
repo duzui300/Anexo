@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { DbCommand } from '@/data/commands';
 import type { InstalledPack, Prompt } from '@/data/schema';
 import { newId } from '@/domain/id';
-import { packSource, type PromptPack } from '@/domain/prompt-packs';
+import { isDefaultPackPrompt, packSource, type PromptPack } from '@/domain/prompt-packs';
 import { dispatchAndCommit } from '@/stores/actions';
 
 export interface UsePromptPacksOptions {
@@ -74,15 +74,27 @@ export function usePromptPacks({
       onError(null);
       setBusyPackSlug(pack.slug);
       const source = packSource(pack.slug);
-      const packPromptIds = Object.values(prompts)
-        .filter((prompt) => prompt.source === source)
-        .map((prompt) => prompt.id);
+      const packPrompts = Object.values(prompts).filter((prompt) => prompt.source === source);
+      const removablePromptIds: string[] = [];
+      const detachCommands: DbCommand[] = [];
+      for (const prompt of packPrompts) {
+        if (isDefaultPackPrompt(pack, prompt)) {
+          removablePromptIds.push(prompt.id);
+        } else {
+          detachCommands.push({
+            kind: 'prompt/update',
+            id: prompt.id,
+            patch: { source: 'manual' },
+          });
+        }
+      }
       const commands: DbCommand[] = [
         { kind: 'pack/remove', id: installed.id },
-        ...packPromptIds.map((id): DbCommand => ({ kind: 'prompt/remove', id })),
+        ...detachCommands,
+        ...removablePromptIds.map((id): DbCommand => ({ kind: 'prompt/remove', id })),
       ];
       await dispatchAndCommit({ kind: 'batch', commands });
-      onPromptsRemoved(packPromptIds);
+      onPromptsRemoved(removablePromptIds);
     } catch (removeError) {
       onError(removeError instanceof Error ? removeError.message : String(removeError));
     } finally {

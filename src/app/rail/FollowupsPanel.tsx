@@ -81,7 +81,7 @@ export function FollowupsPanel() {
   }, [cancel, conversationId]);
 
   useEffect(() => {
-    if (mode !== 'off' && aiEnabled) return;
+    if (mode === 'ai' && aiEnabled) return;
     runIdRef.current += 1;
     cancel();
     setPreparing(false);
@@ -96,6 +96,7 @@ export function FollowupsPanel() {
   }, [aiEnabled, cancel, mode]);
 
   useEffect(() => {
+    if (mode !== 'ai' || !aiEnabled) return;
     if (stream.status !== 'done' || !answerRef.current) return;
     if (handledRef.current === stream.text) return;
     handledRef.current = stream.text;
@@ -114,16 +115,17 @@ export function FollowupsPanel() {
     setItems(heuristicFollowups(answerRef.current));
     setSource('heuristic');
     setError(t('followups.failed'));
-  }, [stream.status, stream.text]);
+  }, [aiEnabled, mode, stream.status, stream.text]);
 
   useEffect(() => {
-    if (stream.status !== 'error') return;
+    if (mode !== 'ai' || !aiEnabled) return;
+    if (stream.status !== 'error' || !answerRef.current) return;
     setItems(heuristicFollowups(answerRef.current));
     setSource('heuristic');
     setError(stream.error?.message ?? t('followups.failed'));
-  }, [stream.status, stream.error]);
+  }, [aiEnabled, mode, stream.status, stream.error]);
 
-  const generate = async () => {
+  const generate = async (options?: { forceRefresh?: boolean }) => {
     if (preparing || stream.status === 'streaming') return;
     const runId = runIdRef.current + 1;
     runIdRef.current = runId;
@@ -148,12 +150,14 @@ export function FollowupsPanel() {
       keyRef.current = key;
 
       if (mode === 'ai' && settings.ai.enabled) {
-        const cached = recall(key);
-        if (cached) {
-          setItems(cached);
-          setSource('ai');
-          setNotice(null);
-          return;
+        if (!options?.forceRefresh) {
+          const cached = recall(key);
+          if (cached) {
+            setItems(cached);
+            setSource('ai');
+            setNotice(null);
+            return;
+          }
         }
 
         handledRef.current = '';
@@ -206,7 +210,7 @@ export function FollowupsPanel() {
           type="button"
           className="ax-btn ax-btn--ghost"
           disabled={preparing || streaming}
-          onClick={() => void generate()}
+          onClick={() => void generate({ forceRefresh: items.length > 0 })}
         >
           {preparing || streaming ? (
             t('followups.thinking')
@@ -248,7 +252,11 @@ export function FollowupsPanel() {
       {error ? (
         <div className="ax-stack">
           <div className="ax-error">{error}</div>
-          <button type="button" className="ax-btn" onClick={() => void generate()}>
+          <button
+            type="button"
+            className="ax-btn"
+            onClick={() => void generate({ forceRefresh: true })}
+          >
             <RotateCcw size={13} />
             {t('followups.retry')}
           </button>

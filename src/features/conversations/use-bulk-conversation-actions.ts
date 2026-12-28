@@ -33,10 +33,15 @@ export interface BulkMoveResult {
   failed: number;
 }
 
+export interface MoveConversationsOptions {
+  clearSelection?: boolean;
+}
+
 export interface UseBulkConversationActionsOptions {
   enabled?: boolean;
   resetKey?: string;
   visibleIds?: readonly string[];
+  validFolderIds?: readonly string[];
   initialMoveTarget?: string;
   autoEnterSelection?: boolean;
   exitOnComplete?: boolean;
@@ -68,6 +73,7 @@ export interface BulkConversationActionsState {
   bulkAction: BulkActionKind | null;
   bulkBusy: boolean;
   bulkExportNotice: string | null;
+  bulkExportFetchedCount: number;
   exitSelection: () => void;
   toggleSelectMode: () => void;
   toggleSelected: (id: string, checked: boolean) => void;
@@ -76,7 +82,12 @@ export interface BulkConversationActionsState {
   bulkDelete: () => void;
   bulkExportZip: () => void;
   bulkExportPdf: () => void;
-  moveConversations: (ids: string[], folderId: string | null) => Promise<void>;
+  exportBulkFetched: () => void;
+  moveConversations: (
+    ids: string[],
+    folderId: string | null,
+    options?: MoveConversationsOptions,
+  ) => Promise<void>;
   bulkMove: () => Promise<void>;
   retryBulkFailed: () => void;
   resumeBulk: () => void;
@@ -87,6 +98,7 @@ export function useBulkConversationActions({
   enabled = true,
   resetKey,
   visibleIds,
+  validFolderIds,
   initialMoveTarget = '',
   autoEnterSelection = false,
   exitOnComplete = false,
@@ -104,6 +116,7 @@ export function useBulkConversationActions({
   const [bulkProgress, setBulkProgress] = useState<BulkProgress | null>(null);
   const [bulkAction, setBulkAction] = useState<BulkActionKind | null>(null);
   const [bulkExportNotice, setBulkExportNotice] = useState<string | null>(null);
+  const [bulkExportFetchedCount, setBulkExportFetchedCount] = useState(0);
   const bulkHandleRef = useRef<BulkRunHandle | null>(null);
   const exportBufferRef = useRef<Map<string, ConversationDetail>>(new Map());
   const exportOrderRef = useRef<string[]>([]);
@@ -113,10 +126,22 @@ export function useBulkConversationActions({
   const selectionActive = enabled && selecting;
   const bulkBusy = bulkProgress?.status === 'running' || bulkProgress?.status === 'paused';
 
-  const clearExportBuffer = () => {
+  const clearExportBuffer = useCallback(() => {
     exportBufferRef.current.clear();
     exportOrderRef.current = [];
-  };
+    setBulkExportFetchedCount(0);
+  }, []);
+
+  const hasPendingBulkState = () =>
+    bulkBusy ||
+    bulkProgress !== null ||
+    bulkAction !== null ||
+    bulkHandleRef.current !== null ||
+    exportBufferRef.current.size > 0 ||
+    exportOrderRef.current.length > 0;
+
+  const isValidMoveTarget = (target: string) =>
+    target === '' || target === 'unfiled' || !validFolderIds || validFolderIds.includes(target);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -135,15 +160,15 @@ export function useBulkConversationActions({
     runIdRef.current += 1;
     bulkHandleRef.current?.stop();
     bulkHandleRef.current = null;
-    exportBufferRef.current.clear();
-    exportOrderRef.current = [];
+    clearExportBuffer();
     setBulkProgress(null);
     setBulkAction(null);
     setBulkExportNotice(null);
     setSelecting(false);
     setSelectedIds(new Set());
     setBulkConfirm(false);
-  }, []);
+    setBulkMoveTarget(initialMoveTarget);
+  }, [clearExportBuffer, initialMoveTarget]);
 
   useEffect(() => {
     if (enabled) return;
@@ -166,20 +191,28 @@ export function useBulkConversationActions({
     setBulkExportNotice(null);
   }, [visibleIds, selectedIds]);
 
+  useEffect(() => {
+    if (!validFolderIds) return;
+    if (bulkMoveTarget === '' || bulkMoveTarget === 'unfiled') return;
+    if (!validFolderIds.includes(bulkMoveTarget)) {
+      setBulkMoveTarget(initialMoveTarget);
+    }
+  }, [validFolderIds, bulkMoveTarget, initialMoveTarget]);
+
   const toggleSelectMode = useCallback(() => {
     if (!enabled) return;
     runIdRef.current += 1;
     bulkHandleRef.current?.stop();
     bulkHandleRef.current = null;
-    exportBufferRef.current.clear();
-    exportOrderRef.current = [];
+    clearExportBuffer();
     setBulkProgress(null);
     setBulkAction(null);
     setBulkExportNotice(null);
     setSelecting((current) => !current);
     setSelectedIds(new Set());
     setBulkConfirm(false);
-  }, [enabled]);
+    setBulkMoveTarget(initialMoveTarget);
+  }, [enabled, clearExportBuffer, initialMoveTarget]);
 
   const toggleSelected = (id: string, checked: boolean) => {
     if (!enabled || bulkBusy) return;
@@ -209,6 +242,9 @@ export function useBulkConversationActions({
         throw new Error('Conversation detail unavailable');
       }
       exportBufferRef.current.set(id, detail);
+      if (mountedRef.current) {
+        setBulkExportFetchedCount(exportBufferRef.current.size);
+      }
     }
   };
 
@@ -328,6 +364,9 @@ export function useBulkConversationActions({
       return;
     }
     const action = bulkAction;
+    if (isExportAction(action) && exportOrderRef.current.length === 0) {
+      exportOrderRef.current = [...new Set(bulkProgress.failedIds)];
+    }
     setBulkExportNotice(null);
     const runId = ++runIdRef.current;
     const handle = retryFailedBulkItems(bulkProgress, {
@@ -379,31 +418,74 @@ export function useBulkConversationActions({
     runBulkAction('export-pdf');
   };
 
-  const moveConversations = async (ids: string[], folderId: string | null) => {
-    if (ids.length === 0) return;
-    if (awaitMove) {
-      const results = await Promise.allSettled(
-        ids.map((conversationId) =>
-          dispatchAndCommit({ kind: 'conversation/move', conversationId, folderId }),
-        ),
-      );
-      const failed = results.filter((result) => result.status === 'rejected').length;
-      onMoveComplete?.({ count: ids.length, failed });
-      if (exitOnComplete) exitSelection();
-      else setSelectedIds(new Set());
+  const exportBulkFetched = () => {
+    if (
+      !enabled ||
+      bulkBusy ||
+      !bulkAction ||
+      !isExportAction(bulkAction) ||
+      exportBufferRef.current.size === 0
+    ) {
       return;
     }
-    for (const id of ids) {
-      void dispatchAndCommit({ kind: 'conversation/move', conversationId: id, folderId });
+    const action = bulkAction;
+    const details: ConversationDetail[] = [];
+    for (const id of exportOrderRef.current) {
+      const detail = exportBufferRef.current.get(id);
+      if (detail) details.push(detail);
     }
-    if (exitOnComplete) exitSelection();
-    else setSelectedIds(new Set());
+    clearExportBuffer();
+    setBulkExportNotice(null);
+    const runId = ++runIdRef.current;
+    void (async () => {
+      await finalizeExport(action, details, runId);
+      if (!mountedRef.current || runIdRef.current !== runId) return;
+      setBulkProgress(null);
+      setBulkAction(null);
+    })();
+  };
+
+  const moveConversations = async (
+    ids: string[],
+    folderId: string | null,
+    options?: MoveConversationsOptions,
+  ) => {
+    if (ids.length === 0) return;
+    const clearSelection = options?.clearSelection ?? false;
+    const results = await Promise.allSettled(
+      ids.map((conversationId) =>
+        dispatchAndCommit({ kind: 'conversation/move', conversationId, folderId }),
+      ),
+    );
+    const failedIds = ids.filter((_, index) => results[index]?.status === 'rejected');
+    if (awaitMove) {
+      onMoveComplete?.({ count: ids.length, failed: failedIds.length });
+      if (clearSelection && mountedRef.current) {
+        if (exitOnComplete) {
+          if (!hasPendingBulkState()) exitSelection();
+        } else {
+          setSelectedIds(new Set());
+        }
+      }
+      return;
+    }
+    if (!mountedRef.current || !clearSelection) return;
+    if (failedIds.length > 0) {
+      setSelectedIds(new Set(failedIds));
+      return;
+    }
+    if (exitOnComplete) {
+      if (!hasPendingBulkState()) exitSelection();
+    } else {
+      setSelectedIds(new Set());
+    }
   };
 
   const bulkMove = async () => {
     if (!enabled || selectedIds.size === 0 || !bulkMoveTarget || bulkBusy) return;
+    if (!isValidMoveTarget(bulkMoveTarget)) return;
     const target = bulkMoveTarget === 'unfiled' ? null : bulkMoveTarget;
-    await moveConversations([...selectedIds], target);
+    await moveConversations([...selectedIds], target, { clearSelection: true });
     if (resetMoveTargetAfterMove) setBulkMoveTarget(initialMoveTarget);
   };
 
@@ -420,6 +502,7 @@ export function useBulkConversationActions({
     bulkAction,
     bulkBusy,
     bulkExportNotice,
+    bulkExportFetchedCount,
     exitSelection,
     toggleSelectMode,
     toggleSelected,
@@ -428,6 +511,7 @@ export function useBulkConversationActions({
     bulkDelete,
     bulkExportZip,
     bulkExportPdf,
+    exportBulkFetched,
     moveConversations,
     bulkMove,
     retryBulkFailed,

@@ -393,7 +393,7 @@ describe('consolidated DOM query adapters', () => {
     expect(findClosestTurnKey(findMessageElementById('a1')!)?.getAttribute('data-turn-key')).toBe(
       'u1',
     );
-    expect(getThreadDomSignal()).toBe('2:1:2');
+    expect(getThreadDomSignal()).toBe('2:1:2:0:1:3');
   });
 
   it('findThreadScrollContainer finds direct scroller or scrollable ancestor of main', () => {
@@ -489,6 +489,73 @@ describe('dom, layout, messages, capabilities, and barrel surface', () => {
     expect(candidates).toHaveLength(2);
     expect(candidates[0]?.isUser).toBe(true);
     expect(candidates[1]?.isUser).toBe(false);
+  });
+
+  it('getJumpTextCandidates supports legacy turns and bare modern user bubbles in document order', () => {
+    document.body.innerHTML = `
+      <article data-testid="conversation-turn-1">
+        <div data-message-author-role="user" data-message-id="legacy-u1">Legacy user prompt</div>
+      </article>
+      <article data-testid="conversation-turn-2">
+        <div data-message-author-role="assistant" data-message-id="legacy-a1">Legacy assistant reply</div>
+      </article>
+    `;
+    const legacyCandidates = getJumpTextCandidates();
+    expect(legacyCandidates).toHaveLength(2);
+    expect(legacyCandidates.map((c) => c.isUser)).toEqual([true, false]);
+    expect(legacyCandidates.map((c) => c.element.textContent?.trim())).toEqual([
+      'Legacy user prompt',
+      'Legacy assistant reply',
+    ]);
+
+    document.body.innerHTML = `
+      <article data-turn-key="user-1">
+        <div data-chatgpt-search-message-ids="user-1">
+          <div data-user-message-bubble="true">Wrapped user prompt</div>
+        </div>
+        <div data-chatgpt-selection-message-id="asst-1">First assistant reply</div>
+      </article>
+      <article data-turn-key="user-2">
+        <div data-user-message-bubble="true">Bare modern user prompt</div>
+        <div data-dil-message-id="asst-2">Second assistant reply</div>
+      </article>
+    `;
+    const modernCandidates = getJumpTextCandidates();
+    expect(modernCandidates).toHaveLength(4);
+    expect(modernCandidates.map((c) => c.isUser)).toEqual([true, false, true, false]);
+    expect(modernCandidates[2]?.element.getAttribute('data-user-message-bubble')).toBe('true');
+
+    document.body.innerHTML = '<div data-user-message-bubble="true">Standalone user bubble</div>';
+    const bareBubbleCandidates = getJumpTextCandidates();
+    expect(bareBubbleCandidates).toHaveLength(1);
+    expect(bareBubbleCandidates[0]?.isUser).toBe(true);
+
+    document.body.innerHTML = `
+      <article data-testid="conversation-turn-1"><p>Plain turn one</p></article>
+      <article data-testid="conversation-turn-2"><p>Plain turn two</p></article>
+    `;
+    const turnFallbackCandidates = getJumpTextCandidates();
+    expect(turnFallbackCandidates).toHaveLength(2);
+    expect(turnFallbackCandidates.map((c) => c.isUser)).toEqual([false, false]);
+  });
+
+  it('getThreadDomSignal reflects legacy turns, legacy message ids, and bare modern user bubbles', () => {
+    const emptySignal = getThreadDomSignal();
+    expect(emptySignal).toBe('0:0:0:0:0:0');
+
+    document.body.innerHTML = `
+      <article data-testid="conversation-turn-1">
+        <div data-message-author-role="user" data-message-id="legacy-u1">Hello</div>
+      </article>
+    `;
+    const legacySignal = getThreadDomSignal();
+    expect(legacySignal).toBe('0:0:0:1:1:1');
+    expect(legacySignal).not.toBe(emptySignal);
+
+    document.body.innerHTML = '<div data-user-message-bubble="true">Bare prompt</div>';
+    const bareBubbleSignal = getThreadDomSignal();
+    expect(bareBubbleSignal).toBe('0:0:0:0:0:1');
+    expect(bareBubbleSignal).not.toBe(emptySignal);
   });
 
   it('probeCapabilities detects streaming via visible stop button or streaming class, plus toolbar and composer', () => {

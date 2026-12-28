@@ -79,7 +79,13 @@ export function CommandCenter({ onClose }: { onClose: () => void }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
-  useDialogFocus(dialogRef, onClose, closeRef);
+  useDialogFocus(
+    dialogRef,
+    onClose,
+    closeRef,
+    undefined,
+    () => !useUiStore.getState().commandCenterSuppressFocusRestore,
+  );
 
   useEffect(() => {
     if (section === 'about') setCapabilities(probeCapabilities());

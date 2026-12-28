@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InlineRenameInput } from '@/ui/primitives/InlineRenameInput';
 
@@ -94,5 +95,58 @@ describe('InlineRenameInput', () => {
 
     fireEvent.click(screen.getByRole('textbox', { name: 'Rename chat' }));
     expect(parentClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops keydown propagation while allowing Space to insert text normally', async () => {
+    const user = userEvent.setup();
+    const parentKeyDown = vi.fn();
+    const onCommit = vi.fn();
+    const onCancel = vi.fn();
+
+    render(
+      <div onKeyDown={parentKeyDown}>
+        <InlineRenameInput
+          value="Folder"
+          ariaLabel="Rename"
+          onCommit={onCommit}
+          onCancel={onCancel}
+        />
+      </div>,
+    );
+
+    const input = screen.getByRole('textbox', { name: 'Rename' });
+    await user.type(input, ' Name');
+    expect(input).toHaveValue('Folder Name');
+    expect(parentKeyDown).not.toHaveBeenCalled();
+
+    await user.keyboard('{Enter}');
+    expect(parentKeyDown).not.toHaveBeenCalled();
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith('Folder Name');
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('stops Escape keydown propagation while canceling rename', () => {
+    const parentKeyDown = vi.fn();
+    const onCommit = vi.fn();
+    const onCancel = vi.fn();
+
+    render(
+      <div onKeyDown={parentKeyDown}>
+        <InlineRenameInput
+          value="Folder"
+          ariaLabel="Rename"
+          onCommit={onCommit}
+          onCancel={onCancel}
+        />
+      </div>,
+    );
+
+    const input = screen.getByRole('textbox', { name: 'Rename' });
+    fireEvent.keyDown(input, { key: 'Escape' });
+
+    expect(parentKeyDown).not.toHaveBeenCalled();
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onCommit).not.toHaveBeenCalled();
   });
 });

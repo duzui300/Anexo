@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FolderSection, type FolderSelection } from '@/app/sidebar/FolderSection';
 import { FOLDER_COLORS, nextFolderColor } from '@/domain/folder-colors';
@@ -401,5 +402,130 @@ describe('FolderSection', () => {
         }),
       );
     });
+  });
+
+  it('allows typing spaces, committing with Enter, and canceling with Escape during folder rename without selecting the row', async () => {
+    const user = userEvent.setup();
+    seedDbStore((db) => {
+      db.folders.f1 = makeFolder({ id: 'f1', name: 'Work', order: 0 });
+    });
+
+    const { onSelect } = renderFolderSection();
+
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    const input = screen.getByRole('textbox', { name: 'Rename' });
+    await user.type(input, ' Notes{Enter}');
+
+    await waitFor(() => {
+      expect(mocks.dispatchAndCommit).toHaveBeenCalledWith({
+        kind: 'folder/update',
+        id: 'f1',
+        patch: { name: 'Work Notes' },
+      });
+    });
+    expect(onSelect).not.toHaveBeenCalled();
+
+    mocks.dispatchAndCommit.mockClear();
+
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    const cancelInput = screen.getByRole('textbox', { name: 'Rename' });
+    await user.type(cancelInput, ' Draft{Escape}');
+
+    expect(mocks.dispatchAndCommit).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('disables row dragging while renaming and restores draggable afterward', async () => {
+    const user = userEvent.setup();
+    seedDbStore((db) => {
+      db.folders.f1 = makeFolder({ id: 'f1', name: 'Projects', order: 0 });
+    });
+
+    renderFolderSection();
+
+    const row = screen.getByText('Projects').closest<HTMLElement>('.ax-folder-row')!;
+    expect(row).toHaveAttribute('draggable', 'true');
+
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    expect(row).toHaveAttribute('draggable', 'false');
+
+    const dataTransfer = createDataTransfer();
+    fireEvent.dragStart(row, { dataTransfer });
+    expect(dataTransfer.setData).not.toHaveBeenCalled();
+    expect(row).toHaveAttribute('data-dragging', 'false');
+
+    await user.keyboard('{Escape}');
+    expect(row).toHaveAttribute('draggable', 'true');
+  });
+
+  it('activates nested folder buttons via Enter and Space without selecting the folder row', async () => {
+    const user = userEvent.setup();
+    const startColor = FOLDER_COLORS[0];
+    seedDbStore((db) => {
+      db.folders.f1 = makeFolder({ id: 'f1', name: 'Work', color: startColor, order: 0 });
+      db.folders.f2 = makeFolder({ id: 'f2', name: 'Specs', parentId: 'f1', order: 0 });
+      db.settings.ui.collapsedFolderIds = ['f1'];
+    });
+
+    const { onSelect, onNewSubfolder } = renderFolderSection();
+
+    // Collapse/expand chevron via Enter and Space
+    const expandBtn = screen.getByRole('button', { name: 'Expand' });
+    expandBtn.focus();
+    await user.keyboard('{Enter}');
+    expect(mocks.updateSettings).toHaveBeenCalledWith({
+      ui: { collapsedFolderIds: [] },
+    });
+    expect(onSelect).not.toHaveBeenCalled();
+
+    mocks.updateSettings.mockClear();
+    expandBtn.focus();
+    await user.keyboard(' ');
+    expect(mocks.updateSettings).toHaveBeenCalledWith({
+      ui: { collapsedFolderIds: [] },
+    });
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // Color dot via Space
+    const colorBtn = screen.getByRole('button', { name: 'Change color' });
+    colorBtn.focus();
+    await user.keyboard(' ');
+    expect(mocks.dispatchAndCommit).toHaveBeenCalledWith({
+      kind: 'folder/update',
+      id: 'f1',
+      patch: { color: nextFolderColor(startColor) },
+    });
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // Add subfolder button via Enter
+    const addBtn = screen.getByRole('button', { name: 'Add subfolder' });
+    addBtn.focus();
+    await user.keyboard('{Enter}');
+    expect(onNewSubfolder).toHaveBeenCalledWith('f1');
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // Rename button via Space
+    const renameBtn = screen.getByRole('button', { name: 'Rename' });
+    renameBtn.focus();
+    await user.keyboard(' ');
+    expect(screen.getByRole('textbox', { name: 'Rename' })).toBeInTheDocument();
+    expect(onSelect).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+
+    // Delete button via Enter
+    const deleteBtn = screen.getByRole('button', { name: 'Delete folder' });
+    deleteBtn.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByText(/Delete “Work”/)).toBeInTheDocument();
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // Row itself still selects on Enter and Space
+    const workRow = screen.getByText('Work').closest<HTMLElement>('.ax-folder-row')!;
+    workRow.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(onSelect).toHaveBeenCalledTimes(2);
+    expect(onSelect).toHaveBeenNthCalledWith(1, 'f1');
+    expect(onSelect).toHaveBeenNthCalledWith(2, 'f1');
   });
 });

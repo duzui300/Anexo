@@ -19,6 +19,7 @@ export interface JumpTarget {
   total: number;
   preview?: string | null;
   role?: string | null;
+  anchorText?: string | null;
   anchorOccurrence?: number;
   anchorPrefix?: string;
   anchorSuffix?: string;
@@ -143,8 +144,10 @@ function pickMatch(matches: TextCandidate[], target: JumpTarget): TextCandidate 
 }
 
 function findByText(target: JumpTarget, uniqueOnly = false): JumpHit | null {
-  const preview = target.preview ?? '';
-  const needles = needlesFor(preview);
+  const matchOptions = matchOptionsFor(target);
+  const explicitAnchor = target.anchorText?.trim() || undefined;
+  const searchText = explicitAnchor ?? target.preview ?? '';
+  const needles = needlesFor(searchText);
   if (needles.length === 0) return null;
 
   let candidates = textCandidates();
@@ -154,9 +157,9 @@ function findByText(target: JumpTarget, uniqueOnly = false): JumpHit | null {
     candidates = candidates.filter((candidate) => !candidate.user);
   }
 
-  const plain = plainNeedle(preview);
-  const matchOptions = matchOptionsFor(target);
-  const anchorText = matchOptions && preview.trim() ? preview.trim() : undefined;
+  const plain = plainNeedle(searchText);
+  const anchorText =
+    explicitAnchor ?? (matchOptions && target.preview?.trim() ? target.preview.trim() : undefined);
   for (const needle of needles) {
     const exact = candidates.filter((candidate) => candidate.text === needle.value);
     const matches =
@@ -196,7 +199,8 @@ function findTarget(target: JumpTarget): JumpHit | null {
     const byId = findMessageElementById(target.messageId);
     if (byId) {
       const matchOptions = matchOptionsFor(target);
-      const previewText = matchOptions ? target.preview?.trim() : undefined;
+      const explicitAnchor = target.anchorText?.trim() || undefined;
+      const previewText = explicitAnchor ?? (matchOptions ? target.preview?.trim() : undefined);
       return {
         element: byId,
         text: previewText || undefined,
