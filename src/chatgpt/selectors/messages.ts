@@ -10,6 +10,8 @@ const DIL_MESSAGE_ID_ATTR = 'data-dil-message-id';
 const TURN_KEY_SELECTOR = `[${TURN_KEY_ATTR}]`;
 const SEARCH_MESSAGE_IDS_SELECTOR = `[${SEARCH_MESSAGE_IDS_ATTR}]`;
 const USER_MESSAGE_BUBBLE_SELECTOR = '[data-user-message-bubble="true"]';
+const LEGACY_MESSAGE_NODE_SELECTOR =
+  '[data-message-author-role], [data-chatgpt-search-unit-key$=":assistant"], [data-chatgpt-search-unit-key$=":user"]';
 const LEGACY_MESSAGE_ID_SELECTOR = '[data-message-id], [data-message-uuid]';
 const ASSISTANT_MESSAGE_ID_SELECTOR = `[${SELECTION_MESSAGE_ID_ATTR}], [${DIL_MESSAGE_ID_ATTR}]`;
 const DIRECT_MESSAGE_ID_SELECTOR = `${LEGACY_MESSAGE_ID_SELECTOR}, ${ASSISTANT_MESSAGE_ID_SELECTOR}`;
@@ -93,11 +95,7 @@ export function getMessageRole(element: Element): string | null {
 }
 
 export function getMessageNodes(root: ParentNode = document): HTMLElement[] {
-  const legacy = Array.from(
-    root.querySelectorAll<HTMLElement>(
-      '[data-message-author-role], [data-chatgpt-search-unit-key$=":assistant"], [data-chatgpt-search-unit-key$=":user"]',
-    ),
-  );
+  const legacy = Array.from(root.querySelectorAll<HTMLElement>(LEGACY_MESSAGE_NODE_SELECTOR));
   const { userNodes: modernUserWrappers, assistantNodes: modernAssistants } =
     queryModernMessageNodes(root);
   const modernUserBubbles = Array.from(
@@ -218,16 +216,20 @@ export interface JumpTextCandidate {
 }
 
 export function getJumpTextCandidates(root: ParentNode = document): JumpTextCandidate[] {
-  const { userNodes, assistantNodes } = queryModernMessageNodes(root);
+  const hasCanonicalMessages =
+    root.querySelector(LEGACY_MESSAGE_NODE_SELECTOR) !== null ||
+    root.querySelector(ASSISTANT_MESSAGE_ID_SELECTOR) !== null;
 
-  let elements: HTMLElement[] =
-    assistantNodes.length > 0 ? [...userNodes, ...assistantNodes] : getTurnElements(root);
-  if (elements.length === 0) elements = getTurnElements(root);
+  let elements: HTMLElement[] = hasCanonicalMessages
+    ? getMessageNodes(root)
+    : getTurnElements(root);
+  if (elements.length === 0) elements = getMessageNodes(root);
+  if (elements.length === 0) elements = getConversationTurns(root);
 
   const unique = sortByDocumentOrder(outermost(elements));
   return unique.map((element) => ({
     element,
-    isUser: Boolean(element.querySelector(USER_MESSAGE_BUBBLE_SELECTOR)),
+    isUser: getMessageRole(element) === 'user',
   }));
 }
 
@@ -240,5 +242,8 @@ export function getThreadDomSignal(root: ParentNode = document): string {
     root.querySelectorAll(TURN_KEY_SELECTOR).length,
     root.querySelectorAll(SEARCH_MESSAGE_IDS_SELECTOR).length,
     root.querySelectorAll(ASSISTANT_MESSAGE_ID_SELECTOR).length,
+    root.querySelectorAll(TURN_SELECTOR).length,
+    root.querySelectorAll(LEGACY_MESSAGE_ID_SELECTOR).length,
+    getMessageNodes(root).length,
   ].join(':');
 }
