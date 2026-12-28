@@ -233,6 +233,7 @@ describe('NotesPanel', () => {
         total: 2,
         preview: 'Retries use exponential backoff.',
         role: 'assistant',
+        anchorText: 'Retries use exponential backoff.',
       });
     });
 
@@ -249,6 +250,7 @@ describe('NotesPanel', () => {
         messageIndex: 4,
         preview: 'Remote anchor',
         role: 'user',
+        anchorText: 'Remote anchor',
       });
       expect(assignMock).toHaveBeenCalledWith('/c/conv-2');
     });
@@ -371,6 +373,7 @@ describe('NotesPanel', () => {
         total: 2,
         preview: 'removed snippet',
         role: 'assistant',
+        anchorText: 'removed snippet',
         anchorOccurrence: 2,
         anchorPrefix: 'before',
         anchorSuffix: 'after',
@@ -445,6 +448,144 @@ describe('NotesPanel', () => {
     fireEvent.click(screen.getByText('Unreachable note'));
     await waitFor(() => {
       expect(screen.queryByRole('alert')).toBeNull();
+    });
+  });
+
+  it('forwards anchorText and disambiguation fields to setPendingJump for cross-chat anchored notes', async () => {
+    seedDbStore((db) => {
+      db.notes.remoteAnchored = makeNote({
+        id: 'remoteAnchored',
+        conversationId: 'conv-2',
+        messageId: 'm9',
+        messageIndex: 4,
+        role: 'assistant',
+        text: 'Repeated phrase note',
+        anchorText: 'rate limits',
+        anchorOccurrence: 2,
+        anchorPrefix: 'second note about',
+        anchorSuffix: 'in beta.',
+        updatedAt: 3_000,
+      });
+    });
+
+    render(<NotesPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    fireEvent.click(screen.getByText('Repeated phrase note'));
+
+    await waitFor(() => {
+      expect(mocks.setPendingJump).toHaveBeenCalledWith({
+        conversationId: 'conv-2',
+        messageId: 'm9',
+        messageIndex: 4,
+        preview: 'rate limits',
+        role: 'assistant',
+        anchorText: 'rate limits',
+        anchorOccurrence: 2,
+        anchorPrefix: 'second note about',
+        anchorSuffix: 'in beta.',
+      });
+      expect(assignMock).toHaveBeenCalledWith('/c/conv-2');
+    });
+  });
+
+  it('labels conversation notes cleanly, omits #1 metadata, switches scope on cross-chat save, and skips pending jump on open', async () => {
+    seedDbStore((db) => {
+      db.notes.convNote = makeNote({
+        id: 'convNote',
+        conversationId: 'conv-other',
+        conversationTitle: 'Other Chat',
+        messageId: null,
+        messageIndex: 0,
+        role: 'unknown',
+        anchorText: null,
+        text: 'Saved sidebar chat note',
+        updatedAt: 5_000,
+      });
+      db.notes.msgNote = makeNote({
+        id: 'msgNote',
+        conversationId: 'conv-1',
+        conversationTitle: 'Retry Design',
+        messageId: 'm2',
+        messageIndex: 1,
+        role: 'assistant',
+        anchorText: null,
+        text: 'Saved message note',
+        updatedAt: 4_000,
+      });
+    });
+    resetUiStore({
+      noteTarget: {
+        conversationId: 'conv-other',
+        conversationTitle: 'Other Chat',
+        messageId: null,
+        messageIndex: 0,
+        role: 'unknown',
+        anchorText: null,
+        previewText: 'Other Chat',
+      },
+    });
+
+    render(<NotesPanel />);
+
+    // Composer shows conversation label instead of "Note on message #1"
+    expect(screen.getByText('Note on chat')).toBeInTheDocument();
+    expect(screen.queryByText('Note on message #1')).toBeNull();
+    expect(screen.getByText('Other Chat')).toBeInTheDocument();
+
+    // Active chat message note still shows #2
+    expect(screen.getByText(/Retry Design · #2 ·/)).toBeInTheDocument();
+
+    // Saving a note for another conversation switches scope to All
+    fireEvent.change(screen.getByRole('textbox', { name: 'New note…' }), {
+      target: { value: 'New cross-chat note' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('data-active', 'true');
+    });
+
+    // Saved conversation-level note metadata omits #1
+    const convNoteButton = screen.getByText('Saved sidebar chat note').closest('button')!;
+    const meta = convNoteButton.querySelector('.ax-outline-row__meta')!;
+    expect(meta.textContent).toContain('Other Chat');
+    expect(meta.textContent).not.toContain('#1');
+
+    // Clicking a saved conversation-level note for another chat navigates without setPendingJump
+    fireEvent.click(screen.getByText('Saved sidebar chat note'));
+    await waitFor(() => {
+      expect(assignMock).toHaveBeenCalledWith('/c/conv-other');
+    });
+    expect(mocks.setPendingJump).not.toHaveBeenCalled();
+  });
+
+  it('switches to All scope when saving a conversation note from home (conversationId is null) and falls back title cleanly', async () => {
+    mocks.currentConversationId = null;
+    mocks.messages = [];
+    resetUiStore({
+      noteTarget: {
+        conversationId: 'conv-other',
+        conversationTitle: null,
+        messageId: null,
+        messageIndex: 0,
+        role: 'unknown',
+        anchorText: null,
+        previewText: null,
+      },
+    });
+
+    render(<NotesPanel />);
+
+    expect(screen.getByText('Note on chat')).toBeInTheDocument();
+    expect(screen.getByText('Untitled')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'New note…' }), {
+      target: { value: 'Home sidebar note' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('data-active', 'true');
     });
   });
 });

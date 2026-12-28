@@ -803,5 +803,118 @@ describe('jumpToMessage', () => {
       expect(messageEl.style.outline).toBe('2px solid #8b9d77');
       expect(innerParagraph.style.outline).toBe('');
     });
+
+    it('scrolls to and flashes the matching passage for legacy anchored notes with anchorText alone', async () => {
+      const { messageEl } = appendTranscriptTurn(document.body, {
+        turnKey: 'legacy-anchor-turn',
+        selectionMessageId: 'msg-legacy-anchor',
+        html: '<p id="intro-p">Opening summary paragraph.</p><p id="legacy-target-p">Important caveat about exponential backoff.</p>',
+      });
+      const targetParagraph = document.getElementById('legacy-target-p')!;
+      Range.prototype.getBoundingClientRect = vi.fn(
+        () =>
+          ({
+            top: 260,
+            left: 0,
+            right: 320,
+            bottom: 284,
+            width: 320,
+            height: 24,
+            x: 0,
+            y: 260,
+            toJSON: () => ({}),
+          }) as DOMRect,
+      );
+
+      const result = await jumpToMessage({
+        messageId: 'msg-legacy-anchor',
+        index: 0,
+        total: 1,
+        role: 'assistant',
+        preview: 'Opening summary paragraph.',
+        anchorText: 'exponential backoff',
+      });
+
+      expect(result).toBe('found');
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(targetParagraph);
+      expect(targetParagraph.style.outline).toBe('2px solid #8b9d77');
+      expect(messageEl.style.outline).toBe('');
+    });
+
+    it('uses explicit anchorText with disambiguation options for repeated passages', async () => {
+      appendTranscriptTurn(document.body, {
+        turnKey: 'repeat-anchor-turn',
+        selectionMessageId: 'msg-repeat-anchor',
+        html: '<p id="rep-1">First mention of idempotency keys.</p><p id="rep-2">Second mention of idempotency keys in retries.</p>',
+      });
+      const secondParagraph = document.getElementById('rep-2')!;
+      Range.prototype.getBoundingClientRect = vi.fn(
+        () =>
+          ({
+            top: 340,
+            left: 0,
+            right: 320,
+            bottom: 364,
+            width: 320,
+            height: 24,
+            x: 0,
+            y: 340,
+            toJSON: () => ({}),
+          }) as DOMRect,
+      );
+
+      const result = await jumpToMessage({
+        messageId: 'msg-repeat-anchor',
+        index: 0,
+        total: 1,
+        role: 'assistant',
+        preview: 'unrelated preview',
+        anchorText: 'idempotency keys',
+        anchorOccurrence: 1,
+        anchorPrefix: 'second mention of',
+        anchorSuffix: 'in retries.',
+      });
+
+      expect(result).toBe('found');
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(secondParagraph);
+      expect(secondParagraph.style.outline).toBe('2px solid #8b9d77');
+    });
+
+    it('uses anchorText in findByText when messageId is absent', async () => {
+      appendTranscriptTurn(document.body, {
+        turnKey: 'text-anchor-turn',
+        selectionMessageId: 'msg-text-anchor',
+        html: '<p id="text-p1">Overview paragraph.</p><p id="text-p2">Specific anchored passage that uniquely identifies this response.</p>',
+      });
+      const targetParagraph = document.getElementById('text-p2')!;
+      Range.prototype.getBoundingClientRect = vi.fn(
+        () =>
+          ({
+            top: 280,
+            left: 0,
+            right: 320,
+            bottom: 304,
+            width: 320,
+            height: 24,
+            x: 0,
+            y: 280,
+            toJSON: () => ({}),
+          }) as DOMRect,
+      );
+
+      const result = await jumpToMessage({
+        index: 0,
+        total: 1,
+        role: 'assistant',
+        anchorText: 'Specific anchored passage that uniquely identifies this response.',
+      });
+
+      expect(result).toBe('found');
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(targetParagraph);
+      expect(targetParagraph.style.outline).toBe('2px solid #8b9d77');
+    });
   });
 });

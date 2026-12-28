@@ -568,4 +568,102 @@ describe('background tab-scoped handoffs', () => {
     await clearAllTabHandoffs();
     expect(mocks.storageSession.remove).not.toHaveBeenCalled();
   });
+
+  it('preserves optional anchor fields on pending jumps and rejects out-of-bounds values', async () => {
+    const tab = makeTabSender(404);
+
+    const setAnchored = await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingJump',
+        payload: {
+          conversationId: 'conv-anchored',
+          messageId: 'msg-anchored',
+          messageIndex: 3,
+          preview: 'rate limits',
+          role: 'assistant',
+          anchorText: 'rate limits',
+          anchorOccurrence: 2,
+          anchorPrefix: 'second note about',
+          anchorSuffix: 'in beta.',
+        },
+      },
+      tab,
+    );
+    expect(setAnchored).toEqual({ ok: true, data: true });
+
+    const peeked = await sendRuntimeMessage(
+      { type: 'handoff:getPendingJump', conversationId: 'conv-anchored' },
+      tab,
+    );
+    expect(peeked.ok).toBe(true);
+    if (peeked.ok) {
+      expect(peeked.data).toMatchObject({
+        conversationId: 'conv-anchored',
+        messageId: 'msg-anchored',
+        messageIndex: 3,
+        preview: 'rate limits',
+        role: 'assistant',
+        anchorText: 'rate limits',
+        anchorOccurrence: 2,
+        anchorPrefix: 'second note about',
+        anchorSuffix: 'in beta.',
+      });
+    }
+
+    const tooLongAnchor = await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingJump',
+        payload: {
+          conversationId: 'conv-anchored',
+          messageIndex: 0,
+          preview: 'ok',
+          anchorText: 'a'.repeat(2_001),
+        },
+      },
+      tab,
+    );
+    expect(tooLongAnchor.ok).toBe(false);
+
+    const negativeOccurrence = await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingJump',
+        payload: {
+          conversationId: 'conv-anchored',
+          messageIndex: 0,
+          preview: 'ok',
+          anchorOccurrence: -1,
+        },
+      },
+      tab,
+    );
+    expect(negativeOccurrence.ok).toBe(false);
+
+    const tooLongPrefix = await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingJump',
+        payload: {
+          conversationId: 'conv-anchored',
+          messageIndex: 0,
+          preview: 'ok',
+          anchorPrefix: 'p'.repeat(121),
+        },
+      },
+      tab,
+    );
+    expect(tooLongPrefix.ok).toBe(false);
+
+    const tooLongSuffix = await sendRuntimeMessage(
+      {
+        type: 'handoff:setPendingJump',
+        payload: {
+          conversationId: 'conv-anchored',
+          messageIndex: 0,
+          preview: 'ok',
+          anchorSuffix: 's'.repeat(121),
+        },
+      },
+      tab,
+    );
+    expect(tooLongSuffix.ok).toBe(false);
+  });
 });
