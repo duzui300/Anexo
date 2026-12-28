@@ -23,6 +23,7 @@ export function InlineRenameInput({
   const cancelled = useRef(false);
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    event.stopPropagation();
     if (event.key === 'Enter') {
       event.preventDefault();
       event.currentTarget.blur();
