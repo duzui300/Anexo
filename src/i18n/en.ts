@@ -172,6 +172,7 @@ export const en = {
     'Open a chat with messages to add a bookmark. Stored on this device only.',
   'rail.untitled': 'Untitled',
   'rail.noteOnMessage': 'Note on message #{index}',
+  'rail.noteOnConversation': 'Note on chat',
   'rail.noteOrphaned': 'Anchor not found',
   'rail.noteOrphanedHint': 'The highlighted passage could not be found in this message.',
   'rail.notesNoTarget': 'Open a chat with messages to add a note.',

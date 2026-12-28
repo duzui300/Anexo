@@ -80,6 +80,12 @@ export function RailApp({ host }: { host: HTMLElement }) {
             total: visibleCount || pending.messageIndex + 1,
             preview: pending.preview,
             role: pending.role ?? null,
+            ...(pending.anchorText ? { anchorText: pending.anchorText } : {}),
+            ...(pending.anchorOccurrence !== undefined
+              ? { anchorOccurrence: pending.anchorOccurrence }
+              : {}),
+            ...(pending.anchorPrefix !== undefined ? { anchorPrefix: pending.anchorPrefix } : {}),
+            ...(pending.anchorSuffix !== undefined ? { anchorSuffix: pending.anchorSuffix } : {}),
           },
           conversationId,
           source: 'handoff',

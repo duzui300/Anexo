@@ -171,6 +171,7 @@ export const zhCN: Record<MessageKey, string> = {
   'rail.bookmarksNoTarget': '打开一个包含消息的会话以添加书签。仅保存在本机。',
   'rail.untitled': '无标题',
   'rail.noteOnMessage': '第 {index} 条消息的笔记',
+  'rail.noteOnConversation': '会话笔记',
   'rail.noteOrphaned': '未找到锚点',
   'rail.noteOrphanedHint': '在当前消息中找不到该高亮片段。',
   'rail.notesNoTarget': '打开一个包含消息的会话以添加笔记。',
