@@ -1030,3 +1030,197 @@ describe('SessionBoard bulk move isolation and idle batch drag', () => {
     });
   });
 });
+
+describe('SessionBoard dismissal guards', () => {
+  it('layers Escape dismissal for move menu, AI drawer, and idle close', () => {
+    const rafSpy = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((callback: FrameRequestCallback) => {
+        callback(0);
+        return 1;
+      });
+    try {
+      const onClose = vi.fn();
+      const { container } = render(<SessionBoard onClose={onClose} />);
+      const aiToggle = container.querySelector<HTMLButtonElement>('.ax-board-ai-toggle')!;
+      const trigger = container.querySelector<HTMLButtonElement>('.ax-board-card__folder')!;
+
+      // Open both AI drawer and move menu
+      fireEvent.click(aiToggle);
+      expect(aiToggle).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(trigger);
+      expect(container.querySelector('#ax-board-move-menu')).toBeTruthy();
+
+      // 1st Escape closes only the move menu and restores focus to trigger
+      act(() => {
+        expect(mocks.lastEscapeHandler?.()).toBe(true);
+      });
+      expect(container.querySelector('#ax-board-move-menu')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+      expect(aiToggle).toHaveAttribute('aria-pressed', 'true');
+      expect(onClose).not.toHaveBeenCalled();
+
+      // 2nd Escape closes the AI drawer while keeping the board open
+      act(() => {
+        expect(mocks.lastEscapeHandler?.()).toBe(true);
+      });
+      expect(aiToggle).toHaveAttribute('aria-pressed', 'false');
+      expect(onClose).not.toHaveBeenCalled();
+
+      // 3rd Escape falls through so useDialogFocus can dismiss the idle board
+      expect(mocks.lastEscapeHandler?.()).toBe(false);
+    } finally {
+      rafSpy.mockRestore();
+    }
+  });
+
+  it('blocks Escape, backdrop mousedown, and header close during running and 429-paused bulk runs, then restores dismissal after stopping', async () => {
+    const now = Date.now();
+    mocks.items = [
+      {
+        id: 'conv-1',
+        title: 'Chat 1',
+        createTime: now,
+        updateTime: now,
+        isArchived: false,
+        isStarred: false,
+        gizmoId: null,
+      },
+      {
+        id: 'conv-2',
+        title: 'Chat 2',
+        createTime: now - 10,
+        updateTime: now - 10,
+        isArchived: false,
+        isStarred: false,
+        gizmoId: null,
+      },
+    ];
+    let resolveConv1!: (value: ConversationDetail | null) => void;
+    mocks.getConversation.mockImplementation((id: string) => {
+      if (id === 'conv-1') {
+        return new Promise<ConversationDetail | null>((resolve) => {
+          resolveConv1 = resolve;
+        });
+      }
+      return Promise.reject(new ChatGptApiError(429, 'Too Many Requests'));
+    });
+
+    const onClose = vi.fn();
+    const { container } = render(<SessionBoard onClose={onClose} />);
+    const header = container.querySelector<HTMLElement>('.ax-board__header')!;
+    const closeBtn = within(header).getByRole('button', { name: 'Close' });
+    const backdrop = container.querySelector<HTMLElement>('.ax-backdrop')!;
+    const aiToggle = container.querySelector<HTMLButtonElement>('.ax-board-ai-toggle')!;
+
+    expect(closeBtn).toBeEnabled();
+
+    // Start a bulk export run
+    fireEvent.click(container.querySelector<HTMLButtonElement>('.ax-board-main__select')!);
+    const checkboxes = container.querySelectorAll<HTMLInputElement>('.ax-board-card__check input');
+    fireEvent.click(checkboxes[0]!);
+    fireEvent.click(checkboxes[1]!);
+
+    const bulkBar = container.querySelector<HTMLElement>('.ax-board-bulk')!;
+    fireEvent.click(within(bulkBar).getByRole('button', { name: 'Export ZIP' }));
+    await waitFor(() => {
+      expect(within(bulkBar).getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    });
+
+    // While running: header close is disabled, backdrop click is ignored
+    expect(closeBtn).toBeDisabled();
+    fireEvent.click(closeBtn);
+    fireEvent.mouseDown(backdrop);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Open AI drawer while running: 1st Escape closes AI drawer, 2nd Escape still blocks board close
+    fireEvent.click(aiToggle);
+    expect(aiToggle).toHaveAttribute('aria-pressed', 'true');
+    act(() => {
+      expect(mocks.lastEscapeHandler?.()).toBe(true);
+    });
+    expect(aiToggle).toHaveAttribute('aria-pressed', 'false');
+    expect(mocks.lastEscapeHandler?.()).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Transition to 429-paused state: dismissal remains blocked
+    act(() => {
+      resolveConv1({
+        id: 'conv-1',
+        title: 'Chat 1',
+        createTime: 1,
+        updateTime: 1,
+        messages: [{ id: 'm1', role: 'user', text: 'Hi', createTime: 1 }],
+      });
+    });
+    await waitFor(() => {
+      expect(within(bulkBar).getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+    });
+    expect(closeBtn).toBeDisabled();
+    fireEvent.click(closeBtn);
+    fireEvent.mouseDown(backdrop);
+    expect(mocks.lastEscapeHandler?.()).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Stop the paused run: dismissal controls are re-enabled
+    fireEvent.click(within(bulkBar).getByRole('button', { name: 'Stop' }));
+    await waitFor(() => {
+      expect(closeBtn).toBeEnabled();
+    });
+    expect(mocks.lastEscapeHandler?.()).toBe(false);
+
+    fireEvent.mouseDown(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(closeBtn);
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('restores dismissal after a bulk run completes normally', async () => {
+    let resolveConv1!: (value: ConversationDetail | null) => void;
+    mocks.getConversation.mockImplementation(
+      () =>
+        new Promise<ConversationDetail | null>((resolve) => {
+          resolveConv1 = resolve;
+        }),
+    );
+
+    const onClose = vi.fn();
+    const { container } = render(<SessionBoard onClose={onClose} />);
+    const header = container.querySelector<HTMLElement>('.ax-board__header')!;
+    const closeBtn = within(header).getByRole('button', { name: 'Close' });
+    const backdrop = container.querySelector<HTMLElement>('.ax-backdrop')!;
+
+    fireEvent.click(container.querySelector<HTMLButtonElement>('.ax-board-main__select')!);
+    fireEvent.click(container.querySelector<HTMLInputElement>('.ax-board-card__check input')!);
+
+    const bulkBar = container.querySelector<HTMLElement>('.ax-board-bulk')!;
+    fireEvent.click(within(bulkBar).getByRole('button', { name: 'Export ZIP' }));
+    await waitFor(() => {
+      expect(closeBtn).toBeDisabled();
+    });
+    expect(mocks.lastEscapeHandler?.()).toBe(true);
+    fireEvent.mouseDown(backdrop);
+    expect(onClose).not.toHaveBeenCalled();
+
+    act(() => {
+      resolveConv1({
+        id: 'conv-1',
+        title: 'Chat 1',
+        createTime: 1,
+        updateTime: 1,
+        messages: [{ id: 'm1', role: 'user', text: 'Hi', createTime: 1 }],
+      });
+    });
+
+    await waitFor(() => {
+      expect(closeBtn).toBeEnabled();
+      expect(mocks.downloadBlob).toHaveBeenCalledTimes(1);
+    });
+    expect(mocks.lastEscapeHandler?.()).toBe(false);
+    fireEvent.mouseDown(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(closeBtn);
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
