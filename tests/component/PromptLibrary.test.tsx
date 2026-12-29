@@ -706,18 +706,19 @@ describe('PromptLibrary search, CRUD, two-step delete, draft handoff, and export
 
     // Two-step delete: first click shows Confirm + Cancel, Cancel aborts
     fireEvent.click(screen.getByRole('button', { name: 'Edit prompt' }));
-    const promptRow = screen.getByText('Bug triage v2').closest('.ax-prompt-row')!;
-    const rowButtons = Array.from(promptRow.querySelectorAll('button'));
-    const deleteBtn = rowButtons[rowButtons.length - 1]!;
+    const promptRow = screen.getByText('Bug triage v2').closest('.ax-prompt-row') as HTMLElement;
+    const deleteBtn = within(promptRow).getByRole('button', { name: 'Delete' });
+    expect(deleteBtn).toHaveAttribute('title', 'Delete');
     fireEvent.click(deleteBtn);
 
     const confirmBtn = screen.getByRole('button', { name: 'Confirm' });
+    expect(confirmBtn).not.toHaveAttribute('aria-label');
     const cancelDeleteBtns = screen.getAllByRole('button', { name: 'Cancel' });
     fireEvent.click(cancelDeleteBtns[cancelDeleteBtns.length - 1]!);
     expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
 
     // Confirm delete removes prompt and resets edit form since it was being edited
-    fireEvent.click(deleteBtn);
+    fireEvent.click(within(promptRow).getByRole('button', { name: 'Delete' }));
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
       await Promise.resolve();
@@ -772,6 +773,14 @@ describe('PromptLibrary search, CRUD, two-step delete, draft handoff, and export
       await Promise.resolve();
     });
     expect(screen.getByText('Storage quota exceeded')).toBeInTheDocument();
+  });
+
+  it('sets tabIndex={-1} on the hidden import file input so keyboard Tab skips it', () => {
+    const { container } = render(<PromptLibrary />);
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement | null;
+    expect(fileInput).not.toBeNull();
+    expect(fileInput).toHaveAttribute('tabindex', '-1');
+    expect(fileInput!.tabIndex).toBe(-1);
   });
 });
 

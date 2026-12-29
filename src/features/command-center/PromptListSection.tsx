@@ -66,6 +66,7 @@ export function PromptListSection({
           ref={importRef}
           type="file"
           accept="application/json"
+          tabIndex={-1}
           className="ax-visually-hidden"
           onChange={onImport}
         />
@@ -108,6 +109,8 @@ export function PromptListSection({
               <button
                 type="button"
                 className={`ax-btn${confirmId === prompt.id ? ' ax-btn--danger' : ''}`}
+                title={confirmId === prompt.id ? undefined : t('common.delete')}
+                aria-label={confirmId === prompt.id ? undefined : t('common.delete')}
                 onClick={() => onRemove(prompt.id)}
               >
                 <Trash2 size={13} />
