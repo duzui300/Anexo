@@ -297,7 +297,6 @@ export function useBulkConversationActions({
     }
     bulkHandleRef.current = null;
     if (result.status === 'stopped') {
-      clearExportBuffer();
       setBulkProgress(result);
       setSelectedIds(new Set([...result.failedIds, ...result.remainingIds]));
       return;
@@ -385,7 +384,6 @@ export function useBulkConversationActions({
   };
 
   const stopBulk = () => {
-    clearExportBuffer();
     setBulkExportNotice(null);
     bulkHandleRef.current?.stop();
   };
@@ -401,6 +399,7 @@ export function useBulkConversationActions({
   const bulkDelete = () => {
     if (!enabled || selectedIds.size === 0 || bulkBusy) return;
     if (!bulkConfirm) {
+      clearExportBuffer();
       setBulkConfirm(true);
       setBulkProgress(null);
       setBulkAction(null);
@@ -460,22 +459,14 @@ export function useBulkConversationActions({
     const failedIds = ids.filter((_, index) => results[index]?.status === 'rejected');
     if (awaitMove) {
       onMoveComplete?.({ count: ids.length, failed: failedIds.length });
-      if (clearSelection && mountedRef.current) {
-        if (exitOnComplete) {
-          if (!hasPendingBulkState()) exitSelection();
-        } else {
-          setSelectedIds(new Set());
-        }
-      }
-      return;
     }
     if (!mountedRef.current || !clearSelection) return;
     if (failedIds.length > 0) {
       setSelectedIds(new Set(failedIds));
       return;
     }
-    if (exitOnComplete) {
-      if (!hasPendingBulkState()) exitSelection();
+    if (exitOnComplete && !hasPendingBulkState()) {
+      exitSelection();
     } else {
       setSelectedIds(new Set());
     }
