@@ -51,7 +51,7 @@ export function BulkProgressNotice({
 
   const canExportFetched =
     !busy &&
-    progress.failedIds.length > 0 &&
+    (progress.failedIds.length > 0 || progress.status === 'stopped') &&
     (action === 'export-zip' || action === 'export-pdf') &&
     exportFetchedCount > 0 &&
     Boolean(onExportFetched);
@@ -59,7 +59,7 @@ export function BulkProgressNotice({
   return (
     <div className="ax-bulk-bar__notice" role="status" aria-live="polite">
       <div>{statusText}</div>
-      {busy || progress.failedIds.length > 0 ? (
+      {busy || progress.failedIds.length > 0 || canExportFetched ? (
         <div className={actionsClassName} style={{ marginTop: 4 }}>
           {progress.status === 'paused' ? (
             <button type="button" className="ax-btn ax-btn--primary" onClick={onResume}>

@@ -248,6 +248,19 @@ describe('useBulkConversationActions', () => {
 
     expect(mocks.dispatchAndCommit).toHaveBeenCalledTimes(2);
     expect(onMoveComplete).toHaveBeenCalledWith({ count: 2, failed: 1 });
+    expect(result.current.selecting).toBe(true);
+    expect([...result.current.selectedIds]).toEqual(['c2']);
+    expect(result.current.bulkMoveTarget).toBe('');
+
+    // Retrying the remaining failed move with no pending bulk state exits selection mode
+    mocks.dispatchAndCommit.mockResolvedValueOnce(undefined);
+    act(() => {
+      result.current.setBulkMoveTarget('folder-1');
+    });
+    await act(async () => {
+      await result.current.bulkMove();
+    });
+    expect(onMoveComplete).toHaveBeenLastCalledWith({ count: 1, failed: 0 });
     expect(result.current.selecting).toBe(false);
     expect(result.current.selectedIds.size).toBe(0);
     expect(result.current.bulkMoveTarget).toBe('');
@@ -929,5 +942,272 @@ describe('useBulkConversationActions', () => {
       expect(result.current.bulkProgress).toBeNull();
     });
     expect(mocks.printBulkConversationsAsPdf).toHaveBeenCalledWith([d1]);
+  });
+
+  it('preserves fetched export buffer when stopped mid-run, during 429 pause, or during retryBulkFailed, and clears it on bulkDelete confirm', async () => {
+    const d1 = makeDetail('c1');
+    const d2 = makeDetail('c2');
+    const c2Gate = deferred<ConversationDetail | null>();
+
+    // 1. Mid-run stop during bulk ZIP export
+    const fetchConversation = vi.fn(
+      (id: string, options?: { signal?: AbortSignal }) =>
+        new Promise<ConversationDetail | null>((resolve, reject) => {
+          if (id === 'c1') {
+            resolve(d1);
+            return;
+          }
+          options?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          });
+          void c2Gate.promise.then(resolve, reject);
+        }),
+    );
+
+    const { result } = renderHook(() =>
+      useBulkConversationActions({
+        enabled: true,
+        patchConversation: vi.fn(async () => {}),
+        deleteConversation: vi.fn(async () => {}),
+        fetchConversation,
+      }),
+    );
+
+    act(() => {
+      result.current.toggleSelectMode();
+      result.current.toggleSelected('c1', true);
+      result.current.toggleSelected('c2', true);
+    });
+    act(() => {
+      result.current.bulkExportZip();
+    });
+
+    await waitFor(() => {
+      expect(result.current.bulkExportFetchedCount).toBe(1);
+      expect(fetchConversation).toHaveBeenCalledWith('c2', expect.any(Object));
+    });
+
+    act(() => {
+      result.current.stopBulk();
+    });
+    await waitFor(() => {
+      expect(result.current.bulkProgress?.status).toBe('stopped');
+    });
+    expect(result.current.bulkProgress?.failedIds).toEqual([]);
+    expect(result.current.bulkExportFetchedCount).toBe(1);
+
+    act(() => {
+      result.current.exportBulkFetched();
+    });
+    await waitFor(() => {
+      expect(result.current.bulkProgress).toBeNull();
+      expect(result.current.bulkAction).toBeNull();
+      expect(result.current.bulkExportFetchedCount).toBe(0);
+      expect(result.current.bulkExportNotice).toBe('Exported 1 conversations.');
+    });
+    expect(mocks.buildConversationZip).toHaveBeenCalledWith([d1], expect.any(Date), {
+      includePrintableHtml: true,
+    });
+    expect(mocks.downloadBlob).toHaveBeenCalledTimes(1);
+
+    // 2. Stop during a 429 rate-limit pause on bulk PDF export
+    fetchConversation.mockImplementation(async (id: string) => {
+      if (id === 'c1') return d1;
+      throw new ChatGptApiError(429, 'Too Many Requests');
+    });
+
+    act(() => {
+      result.current.setSelectedIds(new Set(['c1', 'c2']));
+    });
+    act(() => {
+      result.current.bulkExportPdf();
+    });
+
+    await waitFor(() => {
+      expect(result.current.bulkProgress?.status).toBe('paused');
+      expect(result.current.bulkProgress?.pausedReason).toBe('rate_limit');
+      expect(result.current.bulkExportFetchedCount).toBe(1);
+    });
+
+    act(() => {
+      result.current.stopBulk();
+    });
+    await waitFor(() => {
+      expect(result.current.bulkProgress?.status).toBe('stopped');
+    });
+    expect(result.current.bulkProgress?.failedIds).toEqual([]);
+    expect(result.current.bulkExportFetchedCount).toBe(1);
+
+    act(() => {
+      result.current.exportBulkFetched();
+    });
+    await waitFor(() => {
+      expect(result.current.bulkProgress).toBeNull();
+      expect(result.current.bulkAction).toBeNull();
+      expect(result.current.bulkExportFetchedCount).toBe(0);
+    });
+    expect(mocks.printBulkConversationsAsPdf).toHaveBeenCalledWith([d1]);
+
+    // 3. Stop during retryBulkFailed preserves initial + retried items in original order
+    let failC2Once = true;
+    let failC3Once = true;
+    fetchConversation.mockImplementation(
+      (id: string, options?: { signal?: AbortSignal }) =>
+        new Promise<ConversationDetail | null>((resolve, reject) => {
+          if (id === 'c1') {
+            resolve(d1);
+            return;
+          }
+          if (id === 'c2') {
+            if (failC2Once) {
+              failC2Once = false;
+              resolve(null);
+              return;
+            }
+            resolve(d2);
+            return;
+          }
+          if (failC3Once) {
+            failC3Once = false;
+            resolve(null);
+            return;
+          }
+          options?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          });
+        }),
+    );
+
+    act(() => {
+      result.current.setSelectedIds(new Set(['c1', 'c2', 'c3']));
+    });
+    act(() => {
+      result.current.bulkExportZip();
+    });
+
+    await waitFor(() => {
+      expect(result.current.bulkProgress?.status).toBe('completed');
+      expect(result.current.bulkProgress?.failedIds).toEqual(['c2', 'c3']);
+      expect(result.current.bulkExportFetchedCount).toBe(1);
+    });
+
+    act(() => {
+      result.current.retryBulkFailed();
+    });
+
+    await waitFor(() => {
+      expect(result.current.bulkExportFetchedCount).toBe(2);
+      expect(fetchConversation.mock.calls.filter(([id]) => id === 'c3')).toHaveLength(2);
+    });
+
+    act(() => {
+      result.current.stopBulk();
+    });
+    await waitFor(() => {
+      expect(result.current.bulkProgress?.status).toBe('stopped');
+    });
+    expect(result.current.bulkExportFetchedCount).toBe(2);
+
+    act(() => {
+      result.current.exportBulkFetched();
+    });
+    await waitFor(() => {
+      expect(result.current.bulkProgress).toBeNull();
+      expect(result.current.bulkExportFetchedCount).toBe(0);
+    });
+    expect(mocks.buildConversationZip).toHaveBeenLastCalledWith([d1, d2], expect.any(Date), {
+      includePrintableHtml: true,
+    });
+
+    // 4. Entering bulkDelete confirmation after a stopped export clears the export buffer
+    fetchConversation.mockImplementation(async (id: string) => {
+      if (id === 'c1') return d1;
+      throw new ChatGptApiError(429, 'Too Many Requests');
+    });
+    act(() => {
+      result.current.setSelectedIds(new Set(['c1', 'c2']));
+    });
+    act(() => {
+      result.current.bulkExportZip();
+    });
+    await waitFor(() => {
+      expect(result.current.bulkProgress?.status).toBe('paused');
+      expect(result.current.bulkExportFetchedCount).toBe(1);
+    });
+    act(() => {
+      result.current.stopBulk();
+    });
+    await waitFor(() => {
+      expect(result.current.bulkProgress?.status).toBe('stopped');
+      expect(result.current.bulkExportFetchedCount).toBe(1);
+    });
+
+    act(() => {
+      result.current.bulkDelete();
+    });
+    expect(result.current.bulkConfirm).toBe(true);
+    expect(result.current.bulkProgress).toBeNull();
+    expect(result.current.bulkAction).toBeNull();
+    expect(result.current.bulkExportFetchedCount).toBe(0);
+  });
+
+  it('clears selectedIds on successful bulkMove while keeping pending bulk state intact when exitOnComplete is true', async () => {
+    const d1 = makeDetail('c1');
+    const fetchConversation = vi.fn(async (id: string) => {
+      if (id === 'c1') return d1;
+      throw new ChatGptApiError(429, 'Too Many Requests');
+    });
+    const onMoveComplete = vi.fn();
+
+    const { result } = renderHook(() =>
+      useBulkConversationActions({
+        enabled: true,
+        initialMoveTarget: '',
+        autoEnterSelection: true,
+        exitOnComplete: true,
+        awaitMove: true,
+        resetMoveTargetAfterMove: true,
+        onMoveComplete,
+        patchConversation: vi.fn(async () => {}),
+        deleteConversation: vi.fn(async () => {}),
+        fetchConversation,
+      }),
+    );
+
+    act(() => {
+      result.current.toggleSelected('c1', true);
+      result.current.toggleSelected('c2', true);
+    });
+    act(() => {
+      result.current.bulkExportZip();
+    });
+
+    await waitFor(() => {
+      expect(result.current.bulkProgress?.status).toBe('paused');
+      expect(result.current.bulkExportFetchedCount).toBe(1);
+    });
+
+    act(() => {
+      result.current.stopBulk();
+    });
+    await waitFor(() => {
+      expect(result.current.bulkProgress?.status).toBe('stopped');
+    });
+    expect([...result.current.selectedIds]).toEqual(['c2']);
+
+    act(() => {
+      result.current.setBulkMoveTarget('folder-1');
+    });
+    await act(async () => {
+      await result.current.bulkMove();
+    });
+
+    expect(onMoveComplete).toHaveBeenCalledWith({ count: 1, failed: 0 });
+    expect(result.current.selectedIds.size).toBe(0);
+    expect(result.current.selecting).toBe(true);
+    expect(result.current.bulkProgress?.status).toBe('stopped');
+    expect(result.current.bulkAction).toBe('export-zip');
+    expect(result.current.bulkExportFetchedCount).toBe(1);
+    expect(result.current.bulkMoveTarget).toBe('');
   });
 });
