@@ -112,6 +112,10 @@ function resolveMessageElement(
   return fallbackTurns[messageIndex] ?? null;
 }
 
+function defaultFormatBookmarkBadgeLabel(count: number): string {
+  return count > 1 ? `Bookmarked (${count})` : 'Bookmarked';
+}
+
 function createBadgeNode(doc: Document): HTMLElement {
   const node = doc.createElement('div');
   node.setAttribute('data-anexo-bookmark-badge', '');
@@ -136,19 +140,24 @@ function createBadgeNode(doc: Document): HTMLElement {
 
     const label = doc.createElement('span');
     label.className = 'label';
-    label.textContent = 'Bookmarked';
 
     pill.append(svg, label);
     shadow.append(style, pill);
   } catch {
-    node.textContent = 'Bookmarked';
+    // Fallback to light DOM; paintBadge populates node.textContent immediately.
   }
 
   return node;
 }
 
-function paintBadge(node: HTMLElement, role: string, count: number, preview: string): void {
-  const labelText = count > 1 ? `Bookmarked (${count})` : 'Bookmarked';
+function paintBadge(
+  node: HTMLElement,
+  role: string,
+  count: number,
+  preview: string,
+  formatLabel: (count: number) => string,
+): void {
+  const labelText = formatLabel(count);
   const titleText = preview.trim() ? `${labelText}: ${preview.trim().slice(0, 120)}` : labelText;
 
   if (node.getAttribute('data-ax-role') !== role) node.setAttribute('data-ax-role', role);
@@ -173,7 +182,11 @@ function paintBadge(node: HTMLElement, role: string, count: number, preview: str
  * Insert or update one inline bookmark badge per rendered bookmarked turn.
  * Idempotent: repeated passes reuse existing badges and remove stale ones.
  */
-export function applyBookmarkBadges(root: ParentNode, bookmarks: Bookmark[]): number {
+export function applyBookmarkBadges(
+  root: ParentNode,
+  bookmarks: Bookmark[],
+  formatLabel: (count: number) => string = defaultFormatBookmarkBadgeLabel,
+): number {
   const doc = getOwnerDocument(root);
   if (!doc) return 0;
 
@@ -229,7 +242,7 @@ export function applyBookmarkBadges(root: ParentNode, bookmarks: Bookmark[]): nu
     if (badge.getAttribute('data-anexo-for') !== info.key) {
       badge.setAttribute('data-anexo-for', info.key);
     }
-    paintBadge(badge, info.role, info.count, info.preview);
+    paintBadge(badge, info.role, info.count, info.preview, formatLabel);
     wantedNodes.add(badge);
     applied += 1;
   }
