@@ -359,24 +359,49 @@ describe('useDataTransfer', () => {
     });
     expect(onError).toHaveBeenLastCalledWith('disk read failed');
 
-    // onConfirmImport Error and non-Error
+    // onConfirmImport Error and non-Error stay in importError (not page-level onError)
     const incoming = createDefaultDb(2000);
     await act(async () => {
       await result.current.onImport(
         makeChangeEvent(makeJsonFile('valid.json', serializeDb(incoming))),
       );
     });
+    expect(onError).toHaveBeenLastCalledWith(null);
+    onError.mockClear();
+
     mocks.dispatchDbCommand.mockRejectedValueOnce(new Error('Write rejected'));
     await act(async () => {
       await result.current.onConfirmImport({ mode: 'replace' });
     });
-    expect(onError).toHaveBeenLastCalledWith('Write rejected');
+    expect(result.current.importError).toBe('Write rejected');
+    expect(result.current.pendingImport?.fileName).toBe('valid.json');
+    expect(onError).not.toHaveBeenCalled();
 
     mocks.dispatchDbCommand.mockRejectedValueOnce('storage quota');
     await act(async () => {
       await result.current.onConfirmImport({ mode: 'replace' });
     });
-    expect(onError).toHaveBeenLastCalledWith('storage quota');
+    expect(result.current.importError).toBe('storage quota');
+    expect(result.current.pendingImport?.fileName).toBe('valid.json');
+    expect(onError).not.toHaveBeenCalled();
+
+    act(() => {
+      result.current.clearImportError();
+    });
+    expect(result.current.importError).toBeNull();
+    expect(result.current.pendingImport?.fileName).toBe('valid.json');
+
+    mocks.dispatchDbCommand.mockRejectedValueOnce(new Error('Retry failed'));
+    await act(async () => {
+      await result.current.onConfirmImport({ mode: 'replace' });
+    });
+    expect(result.current.importError).toBe('Retry failed');
+
+    act(() => {
+      result.current.cancelImport();
+    });
+    expect(result.current.pendingImport).toBeNull();
+    expect(result.current.importError).toBeNull();
 
     // onRestoreBackup non-Error
     mocks.restoreDbBackup.mockRejectedValueOnce('restore failed');
@@ -459,5 +484,72 @@ describe('useDataTransfer', () => {
       await result.current.onWorkspaceReset();
     });
     expect(onError).toHaveBeenLastCalledWith('workspace string');
+  });
+
+  it('clears importError when starting a retry or selecting a new file', async () => {
+    const db = createDefaultDb(1000);
+    const onError = vi.fn();
+    const onDbReplaced = vi.fn();
+    const onResetData = vi.fn(async () => {});
+
+    const { result } = renderHook(() =>
+      useDataTransfer({ db, onError, onDbReplaced, onResetData }),
+    );
+    await waitFor(() => {
+      expect(result.current.backups).toHaveLength(1);
+    });
+
+    const incoming = createDefaultDb(2000);
+    await act(async () => {
+      await result.current.onImport(
+        makeChangeEvent(makeJsonFile('first.json', serializeDb(incoming))),
+      );
+    });
+
+    mocks.dispatchDbCommand.mockRejectedValueOnce(new Error('Commit failed'));
+    await act(async () => {
+      await result.current.onConfirmImport({
+        mode: 'merge',
+        options: { strategy: 'keep-local', mergeSettings: false },
+      });
+    });
+    expect(result.current.importError).toBe('Commit failed');
+
+    // Selecting a new file clears importError
+    await act(async () => {
+      await result.current.onImport(
+        makeChangeEvent(makeJsonFile('second.json', serializeDb(incoming))),
+      );
+    });
+    expect(result.current.importError).toBeNull();
+    expect(result.current.pendingImport?.fileName).toBe('second.json');
+
+    // Fail again, then verify retry clears importError before resolving
+    mocks.dispatchDbCommand.mockRejectedValueOnce(new Error('Temporary lock'));
+    await act(async () => {
+      await result.current.onConfirmImport({ mode: 'replace' });
+    });
+    expect(result.current.importError).toBe('Temporary lock');
+
+    let resolveRetry!: (next: AnexoDb) => void;
+    mocks.dispatchDbCommand.mockImplementationOnce(
+      () =>
+        new Promise<AnexoDb>((resolve) => {
+          resolveRetry = resolve;
+        }),
+    );
+    let retryPromise!: Promise<void>;
+    await act(async () => {
+      retryPromise = result.current.onConfirmImport({ mode: 'replace' });
+      await Promise.resolve();
+    });
+    expect(result.current.importError).toBeNull();
+
+    await act(async () => {
+      resolveRetry(createDefaultDb(9000));
+      await retryPromise;
+    });
+    expect(result.current.pendingImport).toBeNull();
+    expect(result.current.importError).toBeNull();
   });
 });
