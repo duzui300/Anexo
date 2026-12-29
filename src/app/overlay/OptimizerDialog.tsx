@@ -15,8 +15,10 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
   const stream = useAiStream();
   const [input, setInput] = useState(() => initial.trim() || getComposerText().trim());
   const [preparing, setPreparing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const skipFocusRestoreRef = useRef(false);
   const initialInputRef = useRef(input);
   const startRef = useRef(stream.start);
   startRef.current = stream.start;
@@ -34,6 +36,7 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
   const run = useCallback(async (value: string) => {
     const prompt = value.trim();
     if (!prompt) return;
+    setNotice(null);
     const runId = runIdRef.current + 1;
     runIdRef.current = runId;
     setPreparing(true);
@@ -58,7 +61,13 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
     onClose();
   };
 
-  useDialogFocus(dialogRef, handleClose, textareaRef);
+  useDialogFocus(
+    dialogRef,
+    handleClose,
+    textareaRef,
+    undefined,
+    () => !skipFocusRestoreRef.current,
+  );
 
   const busy = preparing || stream.status === 'streaming';
   const display = busy
@@ -68,7 +77,14 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
 
   const usePrompt = () => {
     if (!canUse) return;
-    if (setComposerText(display)) onClose();
+    if (setComposerText(display)) {
+      skipFocusRestoreRef.current = true;
+      setNotice(null);
+      onClose();
+      return;
+    }
+    skipFocusRestoreRef.current = false;
+    setNotice(t('palette.noComposer'));
   };
 
   return (
@@ -135,6 +151,12 @@ function OptimizerDialogInner({ initial, onClose }: { initial: string; onClose: 
                 {t('optimizer.openSettings')}
               </button>
             ) : null}
+          </div>
+        ) : null}
+
+        {notice ? (
+          <div className="ax-optimizer__error" role="alert">
+            <span>{notice}</span>
           </div>
         ) : null}
 
