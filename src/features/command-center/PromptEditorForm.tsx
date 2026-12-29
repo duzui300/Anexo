@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pencil, Plus, Sparkles } from 'lucide-react';
+import { Pencil, Plus, Sparkles, Square } from 'lucide-react';
 import { isAiSettingsError } from '@/ai/errors';
 import { extractEnhanced } from '@/ai/prompts/optimizer';
 import { clipSemanticRequest } from '@/ai/types';
@@ -75,6 +75,11 @@ export function PromptEditorForm({
     startAi(clipSemanticRequest({ kind: 'optimizer', input: draft, context: [] }));
   };
 
+  const stopOptimize = () => {
+    cancelAi();
+    setAiNotice(null);
+  };
+
   return (
     <>
       {aiError ? (
@@ -146,6 +151,12 @@ export function PromptEditorForm({
               >
                 <Sparkles size={13} />
                 {optimizing ? t('prompts.aiOptimizing') : t('prompts.aiOptimize')}
+              </button>
+            ) : null}
+            {optimizing ? (
+              <button type="button" className="ax-btn ax-btn--danger" onClick={stopOptimize}>
+                <Square size={13} />
+                {t('common.stop')}
               </button>
             ) : null}
             {editingId ? (
