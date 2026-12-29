@@ -309,4 +309,97 @@ describe('OptimizerDialog', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(closeBase).toHaveBeenCalledTimes(1);
   });
+
+  it('retains focus in the ChatGPT composer after clicking Use prompt', async () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Optimize chip';
+    const composer = document.createElement('textarea');
+    document.body.append(trigger, composer);
+    trigger.focus();
+
+    mocks.stream.status = 'done';
+    mocks.stream.text = '<enhanced>Polished composer prompt</enhanced>';
+    mocks.setComposerText.mockImplementation(() => {
+      composer.focus();
+      return true;
+    });
+
+    render(<OptimizerDialog />);
+    await waitFor(() => expect(mocks.stream.start).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use prompt' }));
+
+    expect(mocks.setComposerText).toHaveBeenCalledWith('Polished composer prompt');
+    expect(useUiStore.getState().optimizerOpen).toBe(false);
+    expect(document.activeElement).toBe(composer);
+
+    trigger.remove();
+    composer.remove();
+  });
+
+  it('restores prior focus when clicking Cancel', async () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Optimize chip';
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    mocks.stream.status = 'done';
+    mocks.stream.text = '<enhanced>Polished prompt</enhanced>';
+
+    render(<OptimizerDialog />);
+    await waitFor(() => expect(mocks.stream.start).toHaveBeenCalled());
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mocks.stream.cancel).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState().optimizerOpen).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.remove();
+  });
+
+  it('shows a role="alert" notice when setComposerText returns false and clears it on regenerate or successful retry', async () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Optimize chip';
+    const composer = document.createElement('textarea');
+    document.body.append(trigger, composer);
+    trigger.focus();
+
+    mocks.stream.status = 'done';
+    mocks.stream.text = '<enhanced>Prompt ready to insert</enhanced>';
+    mocks.setComposerText.mockReturnValue(false);
+
+    render(<OptimizerDialog />);
+    await waitFor(() => expect(mocks.stream.start).toHaveBeenCalled());
+
+    const useButton = screen.getByRole('button', { name: 'Use prompt' });
+    fireEvent.click(useButton);
+
+    expect(useUiStore.getState().optimizerOpen).toBe(true);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Open a chat before inserting a prompt.');
+    expect(screen.queryByRole('button', { name: 'Open AI settings' })).not.toBeInTheDocument();
+
+    // Clicking Regenerate clears the missing-composer notice
+    fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => expect(mocks.stream.start).toHaveBeenCalledTimes(2));
+
+    // Trigger notice again, then succeed on retry after composer mounts
+    fireEvent.click(screen.getByRole('button', { name: 'Use prompt' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Open a chat before inserting a prompt.');
+
+    mocks.setComposerText.mockImplementation(() => {
+      composer.focus();
+      return true;
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use prompt' }));
+    expect(useUiStore.getState().optimizerOpen).toBe(false);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(composer);
+
+    trigger.remove();
+    composer.remove();
+  });
 });
