@@ -159,6 +159,10 @@ export function NotesPanel() {
     if (!note) return;
     if (note.conversationId === conversationId) {
       setError(null);
+      if (isConversationNote(note)) {
+        clearJumpFeedback();
+        return;
+      }
       await runRailJump({
         target: {
           messageId: note.messageId,
@@ -301,92 +305,108 @@ export function NotesPanel() {
       ) : null}
 
       <div className="ax-outline">
-        {notes.map((note) => (
-          <div
-            key={note.id}
-            className="ax-note-row"
-            data-orphaned={note.orphaned ? 'true' : undefined}
-          >
-            {editingId === note.id ? (
-              <>
-                <textarea
-                  className="ax-input ax-note-editor__input"
-                  rows={3}
-                  maxLength={20_000}
-                  value={editText}
-                  onChange={(event) => setEditText(event.target.value)}
-                  aria-label={t('rail.notesPlaceholder')}
-                />
-                <div className="ax-inline">
-                  <button
-                    type="button"
-                    className="ax-btn ax-btn--primary"
-                    disabled={!editText.trim()}
-                    onClick={() => void saveEdit(note.id)}
-                  >
-                    {t('common.save')}
-                  </button>
-                  <button
-                    type="button"
-                    className="ax-btn"
-                    onClick={() => {
-                      setEditingId(null);
-                      setEditText('');
-                    }}
-                  >
-                    {t('common.cancel')}
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="ax-outline-row__main ax-outline-row__main--stacked"
-                  onClick={() => void open(note.id)}
-                >
-                  <span className="ax-outline-row__text">{previewText(note.text, 240)}</span>
-                  <span className="ax-outline-row__meta">
-                    {note.conversationTitle || t('rail.untitled')}
-                    {isConversationNote(note) ? '' : ` · #${note.messageIndex + 1}`} ·{' '}
-                    {dateLabel(note.updatedAt)}
-                  </span>
-                  {note.anchorText ? (
-                    <span className="ax-note-row__anchor">{previewText(note.anchorText, 90)}</span>
-                  ) : null}
-                  {note.orphaned ? (
-                    <span className="ax-note-row__orphaned" title={t('rail.noteOrphanedHint')}>
-                      {t('rail.noteOrphaned')}
-                    </span>
-                  ) : null}
-                </button>
-                <div className="ax-outline-row__actions">
-                  <button
-                    type="button"
-                    className="ax-icon-btn"
-                    title={t('rail.editNote')}
-                    aria-label={t('rail.editNote')}
-                    onClick={() => {
-                      setEditingId(note.id);
-                      setEditText(note.text);
-                    }}
-                  >
-                    <Pencil size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="ax-icon-btn"
-                    title={t('common.delete')}
-                    aria-label={t('common.delete')}
-                    onClick={() => void remove(note.id)}
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        ))}
+        {notes.map((note) => {
+          const isStaticSameChatConversationNote =
+            isConversationNote(note) && note.conversationId === conversationId;
+          const noteBody = (
+            <>
+              <span className="ax-outline-row__text">{previewText(note.text, 240)}</span>
+              <span className="ax-outline-row__meta">
+                {note.conversationTitle || t('rail.untitled')}
+                {isConversationNote(note) ? '' : ` · #${note.messageIndex + 1}`} ·{' '}
+                {dateLabel(note.updatedAt)}
+              </span>
+              {note.anchorText ? (
+                <span className="ax-note-row__anchor">{previewText(note.anchorText, 90)}</span>
+              ) : null}
+              {note.orphaned ? (
+                <span className="ax-note-row__orphaned" title={t('rail.noteOrphanedHint')}>
+                  {t('rail.noteOrphaned')}
+                </span>
+              ) : null}
+            </>
+          );
+
+          return (
+            <div
+              key={note.id}
+              className="ax-note-row"
+              data-orphaned={note.orphaned ? 'true' : undefined}
+            >
+              {editingId === note.id ? (
+                <>
+                  <textarea
+                    className="ax-input ax-note-editor__input"
+                    rows={3}
+                    maxLength={20_000}
+                    value={editText}
+                    onChange={(event) => setEditText(event.target.value)}
+                    aria-label={t('rail.notesPlaceholder')}
+                  />
+                  <div className="ax-inline">
+                    <button
+                      type="button"
+                      className="ax-btn ax-btn--primary"
+                      disabled={!editText.trim()}
+                      onClick={() => void saveEdit(note.id)}
+                    >
+                      {t('common.save')}
+                    </button>
+                    <button
+                      type="button"
+                      className="ax-btn"
+                      onClick={() => {
+                        setEditingId(null);
+                        setEditText('');
+                      }}
+                    >
+                      {t('common.cancel')}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {isStaticSameChatConversationNote ? (
+                    <div className="ax-outline-row__main ax-outline-row__main--stacked ax-outline-row__main--static">
+                      {noteBody}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="ax-outline-row__main ax-outline-row__main--stacked"
+                      onClick={() => void open(note.id)}
+                    >
+                      {noteBody}
+                    </button>
+                  )}
+                  <div className="ax-outline-row__actions">
+                    <button
+                      type="button"
+                      className="ax-icon-btn"
+                      title={t('rail.editNote')}
+                      aria-label={t('rail.editNote')}
+                      onClick={() => {
+                        setEditingId(note.id);
+                        setEditText(note.text);
+                      }}
+                    >
+                      <Pencil size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="ax-icon-btn"
+                      title={t('common.delete')}
+                      aria-label={t('common.delete')}
+                      onClick={() => void remove(note.id)}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
