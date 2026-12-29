@@ -162,6 +162,8 @@ export const en = {
   'rail.addBookmark': 'Bookmark message',
   'rail.removeBookmark': 'Remove bookmark',
   'rail.bookmarkTarget': 'Message to bookmark',
+  'rail.bookmarkBadge': 'Bookmarked',
+  'rail.bookmarkBadgeCount': 'Bookmarked ({count})',
   'rail.roleUser': 'You',
   'rail.roleAssistant': 'Assistant',
   'rail.addNote': 'Add note',

@@ -8,6 +8,7 @@ import {
 } from '@/chatgpt/turn-decorations';
 import { useCurrentConversationId } from '@/chatgpt/use-current-conversation';
 import type { DbCommand } from '@/data/commands';
+import { t } from '@/i18n';
 import { dispatchAndCommit } from '@/stores/actions';
 import { useDbStore, useSettings } from '@/stores/db-store';
 
@@ -46,7 +47,9 @@ export function TurnDecorations() {
 
     const apply = () => {
       if (bookmarksEnabled) {
-        applyBookmarkBadges(document, bookmarks);
+        applyBookmarkBadges(document, bookmarks, (count) =>
+          count > 1 ? t('rail.bookmarkBadgeCount', { count }) : t('rail.bookmarkBadge'),
+        );
       } else {
         removeBookmarkBadges(document);
       }
@@ -83,7 +86,7 @@ export function TurnDecorations() {
       removeBookmarkBadges(document);
       clearNoteHighlights(document);
     };
-  }, [conversationId, bookmarksEnabled, notesEnabled, bookmarks, notes]);
+  }, [conversationId, bookmarksEnabled, notesEnabled, bookmarks, notes, settings.locale]);
 
   return null;
 }
