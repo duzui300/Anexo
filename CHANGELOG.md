@@ -6,6 +6,52 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-30
+
+### Added
+
+- **Prompt optimization controls**: the prompt editor gains an enabled **Stop** button while AI
+  optimization streams in both create and edit modes, keeping unsaved edits and edit mode intact;
+  editing a prompt from a built-in pack detaches it from the pack, and removing a starter pack asks
+  for a second confirmation.
+- **Follow-up and note recovery**: the follow-ups panel retries without cache, cleans up AI state
+  when switching modes, separates its composer notice from errors, and shows an inline settings
+  recovery error with an **Open AI settings** action; notes in the same chat no longer trigger
+  cross-chat jumps when clicked, while cross-chat jumps keep their anchor fields and conversation
+  note labels.
+- **Session board dismissal guards**: Escape closes the move menu, then the AI drawer, before the
+  board; backdrop clicks, the header Close button, and Escape are blocked while a bulk run is
+  running or paused on HTTP 429, and dismissal is restored after stopping or completion.
+- **Print export fidelity**: single and bulk print/PDF exports expand tool activity, let long code
+  blocks, blockquotes, and tool steps paginate across pages, and preserve read-only GFM task-list
+  checkboxes through sanitization while stripping every other input element.
+- **Localized bookmark badges**: inline turn bookmark badges follow locale changes live and render
+  localized singularity and count labels.
+
+### Changed
+
+- Stopping a bulk run keeps already-fetched export results available for export; move and delete
+  selection cleanup is unified, and export buffers clear when a destructive delete is confirmed.
+- Modern ChatGPT selector helpers narrow combined turn wrappers to the separate user bubble and
+  assistant nodes so message navigation, note highlight scoping, minimap active-turn tracking, and
+  selection anchoring resolve against the right message.
+- Folder row rename guards keydown handling and disables dragging while renaming, and overlay
+  backdrops use guarded mousedown dismissal in OptimizerDialog and PromptPalette.
+- Dialog focus traps exclude non-tabbable, disabled, hidden, and inert controls and keep focus on a
+  single tabbable field; the hidden prompt import input leaves the Tab order and icon-only prompt
+  delete buttons are labeled for screen readers.
+
+### Fixed
+
+- Import commit failures in Options show inline inside the import preview dialog with `role=alert`,
+  keeping the preview open for retry or option changes, clearing on mode switch, cancel, or new
+  file, and no longer rendering behind the backdrop.
+- The Optimizer and prompt variable dialogs preserve composer focus after **Use prompt** and show
+  an alert when no composer is available, closing the Command Center when inserting a variable
+  prompt.
+- The release workflow uploads the hidden `.output` zip artifact so GitHub releases include the
+  built extension zip.
+
 ## [0.7.0] - 2026-12-26
 
 ### Added

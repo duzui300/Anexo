@@ -1,8 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { getSurfaceShadowRoot } from '@/app/surface-host';
 
-const FOCUSABLE =
-  'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = [
+  'a[href]:not([tabindex="-1"])',
+  'button:not(:disabled):not([tabindex="-1"])',
+  'input:not(:disabled):not([type="hidden"]):not([tabindex="-1"])',
+  'select:not(:disabled):not([tabindex="-1"])',
+  'textarea:not(:disabled):not([tabindex="-1"])',
+  '[tabindex]:not([tabindex="-1"]):not(:disabled)',
+].join(', ');
 
 export function getDeepActiveElement(): HTMLElement | null {
   let active: Element | null = document.activeElement;
@@ -80,7 +86,9 @@ export function useDialogFocus(
 
       const dialog = dialogRef.current;
       if (!dialog) return;
-      const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));
+      const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (element) => element.tabIndex >= 0 && !element.closest('[hidden], [inert]'),
+      );
       if (focusable.length === 0) return;
 
       const root = dialog.getRootNode();
@@ -90,7 +98,10 @@ export function useDialogFocus(
       const first = focusable[0]!;
       const last = focusable[focusable.length - 1]!;
 
-      if (!active || !dialog.contains(active)) {
+      if (focusable.length === 1) {
+        event.preventDefault();
+        first.focus();
+      } else if (!active || !dialog.contains(active)) {
         event.preventDefault();
         (event.shiftKey ? last : first).focus();
       } else if (event.shiftKey && active === first) {

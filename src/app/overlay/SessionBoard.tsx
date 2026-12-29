@@ -111,9 +111,15 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
       bulk.moveConversations([id], folderId, { clearSelection: false }),
   });
   useDialogFocus(dialogRef, onClose, searchRef, () => {
-    if (!moveMenu) return false;
-    closeMoveMenu(true);
-    return true;
+    if (moveMenu) {
+      closeMoveMenu(true);
+      return true;
+    }
+    if (aiOpen) {
+      setAiOpen(false);
+      return true;
+    }
+    return bulk.bulkBusy;
   });
   useEffect(() => {
     if (!settings.features.notes) setNotesOnly(false);
@@ -141,7 +147,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
     setBookmarksOnly(false);
   };
   const handleBackdropMouseDown = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.target === event.currentTarget) onClose();
+    if (event.target === event.currentTarget && !bulk.bulkBusy) onClose();
   };
   return (
     <div className="ax-backdrop" onMouseDown={handleBackdropMouseDown}>
@@ -157,6 +163,7 @@ export function SessionBoard({ onClose }: { onClose: () => void }) {
           query={query}
           isSearching={feed.isSearching}
           aiOpen={aiOpen}
+          closeDisabled={bulk.bulkBusy}
           onQueryChange={setQuery}
           onToggleAi={() => setAiOpen((value) => !value)}
           onClose={onClose}

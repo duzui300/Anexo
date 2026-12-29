@@ -239,7 +239,91 @@ describe('message helpers', () => {
       'user',
       'assistant',
     ]);
-    expect(nodes.map((node) => getMessageId(node))).toEqual(['user-1', 'asst-1', null, 'asst-2']);
+    expect(nodes.map((node) => getMessageId(node))).toEqual([
+      'user-1',
+      'asst-1',
+      'user-2',
+      'asst-2',
+    ]);
+  });
+
+  it('narrows combined modern turn wrappers to separate user bubble and assistant nodes', () => {
+    document.body.innerHTML = `
+      <article data-turn-key="user-1" data-chatgpt-search-message-ids="user-1 asst-1">
+        <div data-user-message-bubble="true"><p id="u1-text">Short prompt</p></div>
+        <div data-chatgpt-selection-message-id="asst-1">
+          <div class="markdown"><p id="a1-text">First reply</p></div>
+        </div>
+      </article>
+      <article data-chatgpt-search-message-ids="user-2 asst-2">
+        <div data-user-message-bubble="true"><p id="u2-text">Second prompt</p></div>
+        <div data-dil-message-id="asst-2">
+          <div class="prose"><p id="a2-text">Second reply</p></div>
+        </div>
+      </article>
+      <article data-turn-key="user-3">
+        <div data-user-message-bubble="true"><p id="u3-text">Third prompt</p></div>
+        <div data-dil-message-id="asst-3">
+          <div class="prose"><p id="a3-text">Third reply</p></div>
+        </div>
+      </article>
+    `;
+
+    const nodes = getMessageNodes();
+    expect(nodes).toHaveLength(6);
+    expect(nodes.map((node) => getMessageRole(node))).toEqual([
+      'user',
+      'assistant',
+      'user',
+      'assistant',
+      'user',
+      'assistant',
+    ]);
+    expect(nodes.map((node) => getMessageId(node))).toEqual([
+      'user-1',
+      'asst-1',
+      'user-2',
+      'asst-2',
+      'user-3',
+      'asst-3',
+    ]);
+    expect(nodes.map((node) => node.textContent?.trim())).toEqual([
+      'Short prompt',
+      'First reply',
+      'Second prompt',
+      'Second reply',
+      'Third prompt',
+      'Third reply',
+    ]);
+
+    const candidates = getJumpTextCandidates();
+    expect(candidates).toHaveLength(6);
+    expect(candidates.map((candidate) => candidate.isUser)).toEqual([
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+    ]);
+    expect(candidates.map((candidate) => candidate.element.textContent?.trim())).toEqual([
+      'Short prompt',
+      'First reply',
+      'Second prompt',
+      'Second reply',
+      'Third prompt',
+      'Third reply',
+    ]);
+
+    const indexed = indexMessageElementsById();
+    expect(indexed.get('user-1')?.getAttribute('data-user-message-bubble')).toBe('true');
+    expect(indexed.get('asst-1')?.getAttribute('data-chatgpt-selection-message-id')).toBe('asst-1');
+    expect(indexed.get('user-2')?.getAttribute('data-user-message-bubble')).toBe('true');
+    expect(indexed.get('asst-2')?.getAttribute('data-dil-message-id')).toBe('asst-2');
+    expect(indexed.get('user-3')?.getAttribute('data-user-message-bubble')).toBe('true');
+    expect(indexed.get('asst-3')?.getAttribute('data-dil-message-id')).toBe('asst-3');
+    expect(findTurnContainer(indexed.get('user-1')!)?.getAttribute('data-turn-key')).toBe('user-1');
+    expect(findTurnContainer(indexed.get('user-3')!)?.getAttribute('data-turn-key')).toBe('user-3');
   });
 
   it('falls back to data-turn-key nodes when no finer message markers exist', () => {
@@ -289,6 +373,49 @@ describe('consolidated DOM query adapters', () => {
         'data-chatgpt-selection-message-id',
       ),
     ).toBe('a2');
+  });
+
+  it('findMessageHost resolves standalone and combined modern user bubbles without leaking assistant siblings', () => {
+    document.body.innerHTML = `
+      <div data-user-message-bubble="true">
+        <p id="standalone-u">Standalone prompt</p>
+      </div>
+      <article data-turn-key="u-comb" data-chatgpt-search-message-ids="u-comb a-comb">
+        <div data-user-message-bubble="true">
+          <p id="combined-u">Combined prompt</p>
+        </div>
+        <div data-chatgpt-selection-message-id="a-comb">
+          <p id="combined-a">Combined reply</p>
+        </div>
+      </article>
+      <div data-chatgpt-search-message-ids="u-search-only a-search-only">
+        <div data-user-message-bubble="true">
+          <p id="search-only-u">Search wrapper prompt</p>
+        </div>
+        <div data-dil-message-id="a-search-only">
+          <p id="search-only-a">Search wrapper reply</p>
+        </div>
+      </div>
+    `;
+
+    const standaloneHost = findMessageHost(document.getElementById('standalone-u')!);
+    expect(standaloneHost?.getAttribute('data-user-message-bubble')).toBe('true');
+    expect(getMessageId(standaloneHost!)).toBeNull();
+    expect(getMessageRole(standaloneHost!)).toBe('user');
+
+    const combinedUserHost = findMessageHost(document.getElementById('combined-u')!);
+    expect(combinedUserHost?.getAttribute('data-user-message-bubble')).toBe('true');
+    expect(combinedUserHost?.textContent?.trim()).toBe('Combined prompt');
+    expect(getMessageId(combinedUserHost!)).toBe('u-comb');
+    expect(getMessageRole(combinedUserHost!)).toBe('user');
+
+    const combinedAssistantHost = findMessageHost(document.getElementById('combined-a')!);
+    expect(combinedAssistantHost?.getAttribute('data-chatgpt-selection-message-id')).toBe('a-comb');
+    expect(getMessageId(combinedAssistantHost!)).toBe('a-comb');
+
+    const searchOnlyUserHost = findMessageHost(document.getElementById('search-only-u')!);
+    expect(searchOnlyUserHost?.getAttribute('data-user-message-bubble')).toBe('true');
+    expect(getMessageId(searchOnlyUserHost!)).toBe('u-search-only');
   });
 
   it('findMessageHost resolves [data-turn] and [data-turn-key] in TURN_SELECTOR fallback and falls back to turn', () => {

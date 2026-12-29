@@ -3728,6 +3728,10 @@ textarea.ax-input {
   align-items: stretch;
 }
 
+.ax-outline-row__main--static {
+  cursor: default;
+}
+
 .ax-outline-row__index {
   flex: 0 0 16px;
   padding-top: 1px;

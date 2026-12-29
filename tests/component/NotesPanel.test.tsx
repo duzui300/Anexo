@@ -559,6 +559,129 @@ describe('NotesPanel', () => {
     expect(mocks.setPendingJump).not.toHaveBeenCalled();
   });
 
+  it('renders same-chat conversation notes without a jump button, skips jumping and alerts, and keeps edit/delete working', async () => {
+    seedDbStore((db) => {
+      db.notes.sameChatConvNote = makeNote({
+        id: 'sameChatConvNote',
+        conversationId: 'conv-1',
+        conversationTitle: 'Retry Design',
+        messageId: null,
+        messageIndex: 0,
+        role: 'unknown',
+        anchorText: null,
+        text: 'Same-chat conversation note',
+        updatedAt: 6_000,
+      });
+    });
+
+    render(<NotesPanel />);
+
+    const noteText = screen.getByText('Same-chat conversation note');
+    expect(noteText.closest('button')).toBeNull();
+    const staticBody = noteText.closest('.ax-outline-row__main--static');
+    expect(staticBody).not.toBeNull();
+    expect(staticBody?.tagName).toBe('DIV');
+
+    const meta = staticBody!.querySelector('.ax-outline-row__meta')!;
+    expect(meta.textContent).toContain('Retry Design');
+    expect(meta.textContent).not.toContain('#1');
+
+    // Clicking the static note body does not trigger a jump, navigation, or alert banner
+    fireEvent.click(noteText);
+    expect(mocks.jumpToMessage).not.toHaveBeenCalled();
+    expect(mocks.setPendingJump).not.toHaveBeenCalled();
+    expect(assignMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    // Edit control still works
+    fireEvent.click(screen.getByRole('button', { name: 'Edit note' }));
+    const editBoxes = screen.getAllByRole('textbox', { name: 'New note…' });
+    fireEvent.change(editBoxes[editBoxes.length - 1]!, {
+      target: { value: 'Updated same-chat conversation note' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(mocks.dispatchAndCommit).toHaveBeenCalledWith({
+        kind: 'note/update',
+        id: 'sameChatConvNote',
+        patch: { text: 'Updated same-chat conversation note' },
+      });
+    });
+
+    // Delete control still works
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => {
+      expect(mocks.dispatchAndCommit).toHaveBeenCalledWith({
+        kind: 'note/remove',
+        id: 'sameChatConvNote',
+      });
+    });
+  });
+
+  it('keeps text-anchored notes with null messageId clickable and keeps conversation notes clickable from home', async () => {
+    seedDbStore((db) => {
+      db.notes.anchoredNullId = makeNote({
+        id: 'anchoredNullId',
+        conversationId: 'conv-1',
+        conversationTitle: 'Retry Design',
+        messageId: null,
+        messageIndex: 1,
+        role: 'unknown',
+        anchorText: 'exponential backoff',
+        text: 'Anchored note without messageId',
+        updatedAt: 5_000,
+      });
+    });
+
+    const { unmount } = render(<NotesPanel />);
+
+    const anchoredText = screen.getByText('Anchored note without messageId');
+    expect(anchoredText.closest('button')).not.toBeNull();
+
+    fireEvent.click(anchoredText);
+    await waitFor(() => {
+      expect(mocks.jumpToMessage).toHaveBeenCalledWith({
+        messageId: null,
+        index: 1,
+        total: 2,
+        preview: 'exponential backoff',
+        role: 'unknown',
+        anchorText: 'exponential backoff',
+      });
+    });
+
+    unmount();
+
+    // On the home view (conversationId is null), conversation notes stay clickable to open their chat
+    mocks.currentConversationId = null;
+    mocks.messages = [];
+    seedDbStore((db) => {
+      db.notes.homeConvNote = makeNote({
+        id: 'homeConvNote',
+        conversationId: 'conv-1',
+        conversationTitle: 'Retry Design',
+        messageId: null,
+        messageIndex: 0,
+        role: 'unknown',
+        anchorText: null,
+        text: 'Home view conversation note',
+        updatedAt: 7_000,
+      });
+    });
+
+    render(<NotesPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+
+    const homeNoteText = screen.getByText('Home view conversation note');
+    expect(homeNoteText.closest('button')).not.toBeNull();
+
+    fireEvent.click(homeNoteText);
+    await waitFor(() => {
+      expect(assignMock).toHaveBeenCalledWith('/c/conv-1');
+    });
+    expect(mocks.setPendingJump).not.toHaveBeenCalled();
+  });
+
   it('switches to All scope when saving a conversation note from home (conversationId is null) and falls back title cleanly', async () => {
     mocks.currentConversationId = null;
     mocks.messages = [];
