@@ -163,6 +163,8 @@ export const zhCN: Record<MessageKey, string> = {
   'rail.addBookmark': '收藏消息',
   'rail.removeBookmark': '取消收藏',
   'rail.bookmarkTarget': '要收藏的消息',
+  'rail.bookmarkBadge': '已收藏',
+  'rail.bookmarkBadgeCount': '已收藏 ({count})',
   'rail.roleUser': '用户',
   'rail.roleAssistant': '助手',
   'rail.addNote': '添加笔记',

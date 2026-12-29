@@ -36,10 +36,11 @@ const ALLOWED_TAGS = [
   'tr',
   'th',
   'td',
+  'input',
 ];
 
-const ALLOWED_ATTR = ['href', 'title', 'start', 'align'];
-const URI_SAFE_ATTR = ['start', 'align'];
+const ALLOWED_ATTR = ['href', 'title', 'start', 'align', 'type', 'checked', 'disabled'];
+const URI_SAFE_ATTR = ['start', 'align', 'type', 'checked', 'disabled'];
 
 let purifyHookRegistered = false;
 
@@ -47,6 +48,35 @@ function ensurePurifyHook(): void {
   if (purifyHookRegistered || typeof DOMPurify.addHook !== 'function') return;
   purifyHookRegistered = true;
   DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+    if (node.tagName === 'INPUT') {
+      const inputType = node.getAttribute('type')?.toLowerCase();
+      const isDisabled = node.hasAttribute('disabled');
+      const isInsideLi =
+        typeof node.closest === 'function'
+          ? node.closest('li') !== null
+          : node.parentElement?.tagName === 'LI';
+
+      if (inputType !== 'checkbox' || !isDisabled || !isInsideLi) {
+        node.remove();
+        return;
+      }
+
+      const isChecked = node.hasAttribute('checked');
+      for (const attr of Array.from(node.attributes)) {
+        node.removeAttribute(attr.name);
+      }
+      node.setAttribute('type', 'checkbox');
+      node.setAttribute('disabled', '');
+      if (isChecked) {
+        node.setAttribute('checked', '');
+      }
+      return;
+    }
+
+    node.removeAttribute('type');
+    node.removeAttribute('checked');
+    node.removeAttribute('disabled');
+
     if (node.tagName === 'A') {
       const href = node.getAttribute('href')?.trim();
       if (href && HTTP_URL_RE.test(href)) {

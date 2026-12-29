@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackupSummary } from '@/data/db-service';
 import { createDefaultDb } from '@/data/defaults';
@@ -552,5 +552,84 @@ describe('OptionsPage', () => {
         }),
       );
     });
+  });
+
+  it('shows import commit errors inline inside ImportPreviewDialog, clears on mode switch or retry, and leaves no stale page error on cancel', async () => {
+    const { container } = render(<OptionsPage />);
+    await screen.findByText(/Saved key ends in •••• 9999/);
+
+    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const incoming = createDefaultDb(5000);
+    incoming.revision = 7;
+
+    // 1. Pre-dialog parse error still routes to the page-level banner
+    fireEvent.change(fileInput, {
+      target: { files: [makeJsonFile('broken.json', '{bad-json')] },
+    });
+    expect(await screen.findByText('The selected file is not valid JSON')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // 2. Selecting a valid file clears page error and opens the preview dialog
+    fireEvent.change(fileInput, {
+      target: { files: [makeJsonFile('options-backup.json', serializeDb(incoming))] },
+    });
+    const dialog = await screen.findByRole('dialog');
+    expect(screen.queryByText('The selected file is not valid JSON')).not.toBeInTheDocument();
+
+    // Configure non-default merge options before failing commit
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep newest' }));
+    const mergeSettingsCheckbox = within(dialog).getByRole('checkbox') as HTMLInputElement;
+    fireEvent.click(mergeSettingsCheckbox);
+    expect(mergeSettingsCheckbox.checked).toBe(true);
+
+    // 3. Rejected db/merge keeps dialog open, shows inline alert, and does not duplicate on OptionsPage
+    mocks.dispatchDbCommand.mockRejectedValueOnce(new Error('IndexedDB write failed'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Merge backup' }));
+
+    const inlineAlert = await within(dialog).findByRole('alert');
+    expect(inlineAlert).toHaveClass('ax-error');
+    expect(inlineAlert).toHaveTextContent('IndexedDB write failed');
+    expect(container.querySelectorAll('.ax-error')).toHaveLength(1);
+    expect(mergeSettingsCheckbox.checked).toBe(true);
+
+    // 4. Switching between Merge and Replace clears the inline error without closing the preview
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Replace all' }));
+    expect(within(dialog).queryByText('IndexedDB write failed')).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/options-backup\.json/)).toBeInTheDocument();
+
+    // 5. Rejected db/replace shows inline error, and canceling leaves no stale page error
+    mocks.dispatchDbCommand.mockRejectedValueOnce(new Error('Replace quota exceeded'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Replace all data' }));
+    expect(await within(dialog).findByText('Replace quota exceeded')).toBeInTheDocument();
+    expect(container.querySelectorAll('.ax-error')).toHaveLength(1);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(container.querySelector('.ax-error')).toBeNull();
+
+    // 6. Re-open, fail merge, then retry and verify error clears and dialog closes on success
+    fireEvent.change(fileInput, {
+      target: { files: [makeJsonFile('retry-backup.json', serializeDb(incoming))] },
+    });
+    const retryDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(retryDialog).getByRole('button', { name: 'Keep newest' }));
+    const retryCheckbox = within(retryDialog).getByRole('checkbox') as HTMLInputElement;
+    fireEvent.click(retryCheckbox);
+
+    mocks.dispatchDbCommand.mockRejectedValueOnce(new Error('Transient write error'));
+    fireEvent.click(within(retryDialog).getByRole('button', { name: 'Merge backup' }));
+    expect(await within(retryDialog).findByText('Transient write error')).toBeInTheDocument();
+
+    fireEvent.click(within(retryDialog).getByRole('button', { name: 'Merge backup' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(mocks.dispatchDbCommand).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        kind: 'db/merge',
+        options: { strategy: 'newest', mergeSettings: true },
+      }),
+    );
+    expect(container.querySelector('.ax-error')).toBeNull();
   });
 });

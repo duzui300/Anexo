@@ -16,6 +16,8 @@ interface ImportPreviewDialogProps {
   currentDb: AnexoDb;
   incomingDb: AnexoDb;
   fileName: string;
+  error?: string | null;
+  onClearError?: () => void;
   onConfirm: (decision: ImportDecision) => Promise<void>;
   onCancel: () => void;
 }
@@ -30,6 +32,8 @@ export function ImportPreviewDialog({
   currentDb,
   incomingDb,
   fileName,
+  error,
+  onClearError,
   onConfirm,
   onCancel,
 }: ImportPreviewDialogProps) {
@@ -68,6 +72,7 @@ export function ImportPreviewDialog({
   ];
 
   const handleConfirm = async () => {
+    onClearError?.();
     setBusy(true);
     try {
       if (mode === 'merge') {
@@ -175,7 +180,12 @@ export function ImportPreviewDialog({
             <Segmented
               label={t('dataTransfer.modeLabel')}
               value={mode}
-              onChange={(value) => setMode(value)}
+              onChange={(value) => {
+                if (value !== mode) {
+                  setMode(value);
+                  onClearError?.();
+                }
+              }}
               options={[
                 { value: 'merge', label: t('dataTransfer.modeMerge') },
                 { value: 'replace', label: t('dataTransfer.modeReplace') },
@@ -330,6 +340,20 @@ export function ImportPreviewDialog({
             </label>
           ) : null}
         </div>
+
+        {error ? (
+          <div
+            style={{
+              flexShrink: 0,
+              padding: '12px 20px',
+              borderTop: '1px solid var(--ax-border)',
+            }}
+          >
+            <div className="ax-error" role="alert">
+              {error}
+            </div>
+          </div>
+        ) : null}
 
         <footer
           style={{

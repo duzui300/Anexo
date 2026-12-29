@@ -14,6 +14,7 @@ import {
 } from '@/chatgpt/turn-decorations';
 import { createDefaultDb } from '@/data/defaults';
 import type { Bookmark, Note } from '@/data/schema';
+import { setLocale } from '@/i18n';
 import { useDbStore } from '@/stores/db-store';
 
 class FakeHighlight {
@@ -269,6 +270,59 @@ describe('applyBookmarkBadges', () => {
     expect(badge.shadowRoot).toBeNull();
     expect(badge.hasAttribute('title')).toBe(false);
     expect(badge.textContent).toBe('Bookmarked');
+  });
+
+  it('uses a custom localized label formatter for single and multiple bookmarks including shadow tooltip', () => {
+    vi.stubGlobal('__ANEXO_E2E__', true);
+    const secret = 'Private bookmark preview text';
+    const formatLabel = (count: number) => (count > 1 ? `已收藏 (${count})` : '已收藏');
+
+    applyBookmarkBadges(
+      document,
+      [makeBookmark({ id: 'bm-1', messageId: 'm1', preview: secret })],
+      formatLabel,
+    );
+
+    const badge = badges()[0]!;
+    expect(badge.getAttribute('aria-label')).toBe('已收藏');
+    expect(badge.shadowRoot?.querySelector('.label')?.textContent).toBe('已收藏');
+    expect(badge.shadowRoot?.querySelector('.badge')?.getAttribute('title')).toBe(
+      `已收藏: ${secret}`,
+    );
+
+    applyBookmarkBadges(
+      document,
+      [
+        makeBookmark({ id: 'bm-1', messageId: 'm1', preview: secret }),
+        makeBookmark({ id: 'bm-2', messageId: 'm1', preview: 'Second preview' }),
+      ],
+      formatLabel,
+    );
+
+    expect(badge.getAttribute('aria-label')).toBe('已收藏 (2)');
+    expect(badge.shadowRoot?.querySelector('.label')?.textContent).toBe('已收藏 (2)');
+    expect(badge.shadowRoot?.querySelector('.badge')?.getAttribute('title')).toBe(
+      `已收藏 (2): ${secret}`,
+    );
+  });
+
+  it('uses a custom localized label formatter in light-DOM fallback without leaking preview', () => {
+    vi.spyOn(HTMLElement.prototype, 'attachShadow').mockImplementation(() => {
+      throw new Error('Shadow DOM unavailable');
+    });
+    const formatLabel = (count: number) => (count > 1 ? `已收藏 (${count})` : '已收藏');
+
+    applyBookmarkBadges(
+      document,
+      [makeBookmark({ id: 'bm-1', messageId: 'm1', preview: 'Sensitive preview' })],
+      formatLabel,
+    );
+
+    const badge = badges()[0]!;
+    expect(badge.shadowRoot).toBeNull();
+    expect(badge.hasAttribute('title')).toBe(false);
+    expect(badge.getAttribute('aria-label')).toBe('已收藏');
+    expect(badge.textContent).toBe('已收藏');
   });
 
   it('renders badges on modern ChatGPT user and assistant turns via shared selectors', () => {
@@ -605,6 +659,8 @@ describe('TurnDecorations component', () => {
   });
 
   afterEach(() => {
+    setLocale('en');
+    vi.unstubAllGlobals();
     removeBookmarkBadges(document);
     clearNoteHighlights(document);
     uninstallHighlightMock();
@@ -648,6 +704,91 @@ describe('TurnDecorations component', () => {
     expect(badges()).toHaveLength(0);
     expect(registry.has(NOTE_HIGHLIGHT_NAME)).toBe(false);
     expect(document.querySelectorAll(NOTE_HIGHLIGHT_STYLE_SELECTOR)).toHaveLength(0);
+    unmount();
+  });
+
+  it('repaints bookmark badges immediately when settings.locale changes between en and zh-CN', () => {
+    vi.stubGlobal('__ANEXO_E2E__', true);
+    setLocale('en');
+    const initialDb = useDbStore.getState().db;
+    useDbStore.setState({
+      db: {
+        ...initialDb,
+        settings: { ...initialDb.settings, locale: 'en' },
+        bookmarks: {
+          ...initialDb.bookmarks,
+          'bm-2': makeBookmark({
+            id: 'bm-2',
+            conversationId: 'conv-1',
+            messageId: 'm2',
+            messageIndex: 1,
+            role: 'assistant',
+            preview: 'Assistant bookmark 1',
+          }),
+          'bm-3': makeBookmark({
+            id: 'bm-3',
+            conversationId: 'conv-1',
+            messageId: 'm2',
+            messageIndex: 1,
+            role: 'assistant',
+            preview: 'Assistant bookmark 2',
+          }),
+        },
+      },
+      hydrated: true,
+      error: null,
+    });
+
+    const { unmount } = render(createElement(TurnDecorations));
+
+    const findBadge = (key: string) =>
+      badges().find((node) => node.getAttribute('data-anexo-for') === key);
+
+    expect(findBadge('m1')?.getAttribute('aria-label')).toBe('Bookmarked');
+    expect(findBadge('m1')?.shadowRoot?.querySelector('.label')?.textContent).toBe('Bookmarked');
+    expect(findBadge('m2')?.getAttribute('aria-label')).toBe('Bookmarked (2)');
+    expect(findBadge('m2')?.shadowRoot?.querySelector('.label')?.textContent).toBe(
+      'Bookmarked (2)',
+    );
+
+    act(() => {
+      setLocale('zh-CN');
+      const prev = useDbStore.getState().db;
+      useDbStore.getState().setDb({
+        ...prev,
+        revision: prev.revision + 1,
+        settings: { ...prev.settings, locale: 'zh-CN' },
+      });
+    });
+
+    expect(findBadge('m1')?.getAttribute('aria-label')).toBe('已收藏');
+    expect(findBadge('m1')?.shadowRoot?.querySelector('.label')?.textContent).toBe('已收藏');
+    expect(findBadge('m1')?.shadowRoot?.querySelector('.badge')?.getAttribute('title')).toBe(
+      '已收藏: First user prompt',
+    );
+    expect(findBadge('m2')?.getAttribute('aria-label')).toBe('已收藏 (2)');
+    expect(findBadge('m2')?.shadowRoot?.querySelector('.label')?.textContent).toBe('已收藏 (2)');
+    expect(findBadge('m2')?.shadowRoot?.querySelector('.badge')?.getAttribute('title')).toBe(
+      '已收藏 (2): Assistant bookmark 1',
+    );
+
+    act(() => {
+      setLocale('en');
+      const prev = useDbStore.getState().db;
+      useDbStore.getState().setDb({
+        ...prev,
+        revision: prev.revision + 1,
+        settings: { ...prev.settings, locale: 'en' },
+      });
+    });
+
+    expect(findBadge('m1')?.getAttribute('aria-label')).toBe('Bookmarked');
+    expect(findBadge('m1')?.shadowRoot?.querySelector('.label')?.textContent).toBe('Bookmarked');
+    expect(findBadge('m2')?.getAttribute('aria-label')).toBe('Bookmarked (2)');
+    expect(findBadge('m2')?.shadowRoot?.querySelector('.label')?.textContent).toBe(
+      'Bookmarked (2)',
+    );
+
     unmount();
   });
 });

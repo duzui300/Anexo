@@ -4,6 +4,7 @@ import {
   EXPORTED_HTML_CSP,
   EXPORT_BASE_CSS,
   PRINT_BASE_CSS,
+  type ConversationHtmlOptions,
   conversationFileName,
   conversationToHtml,
   conversationToMarkdown,
@@ -41,7 +42,9 @@ function uniqueEntryName(entries: Record<string, Uint8Array>, fileName: string):
 export function buildBulkPrintableHtml(
   details: readonly ConversationDetail[],
   generatedAt = new Date(),
+  options: ConversationHtmlOptions = {},
 ): string {
+  const expandToolSteps = options.expandToolSteps ?? true;
   const generatedLabel = escapeHtml(generatedAt.toISOString());
 
   const tocItems = details
@@ -64,7 +67,7 @@ export function buildBulkPrintableHtml(
       const createdLine = created
         ? `\n<p class="conversation-meta">Created: ${escapeHtml(created)}</p>`
         : '';
-      const blocks = renderConversationMessagesHtml(detail);
+      const blocks = renderConversationMessagesHtml(detail, { expandToolSteps });
       return `<article id="conversation-${index + 1}" class="conversation-section">
 <header class="conversation-header">
 <h1>${title}</h1>
@@ -119,7 +122,7 @@ export function printBulkConversationsAsPdf(
   if (details.length === 0) {
     return Promise.resolve(false);
   }
-  return printHtmlDocument(buildBulkPrintableHtml(details, generatedAt));
+  return printHtmlDocument(buildBulkPrintableHtml(details, generatedAt, { expandToolSteps: true }));
 }
 
 /** Builds a ZIP with Markdown and HTML files for each conversation. */
@@ -138,7 +141,9 @@ export function buildConversationZip(
   }
 
   if (options.includePrintableHtml) {
-    entries['print-all.html'] = strToU8(buildBulkPrintableHtml(details, generatedAt));
+    entries['print-all.html'] = strToU8(
+      buildBulkPrintableHtml(details, generatedAt, { expandToolSteps: true }),
+    );
   }
 
   entries['README.txt'] = strToU8(

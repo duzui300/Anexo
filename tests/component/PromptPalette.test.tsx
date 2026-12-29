@@ -375,11 +375,27 @@ describe('PromptPalette', () => {
     const searchInput = screen.getByRole('combobox', { name: 'Search prompts…' });
     expect(document.activeElement).toBe(searchInput);
 
-    // Shift+Tab from first focusable element wraps to last focusable element inside the dialog, and Tab wraps back
+    // Shift+Tab and Tab stay on the search input instead of focusing tabIndex={-1} option buttons
     const optionButton = screen.getByRole('option', { name: /Release Notes/ });
-    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
-    expect(document.activeElement).toBe(optionButton);
-    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(optionButton).toHaveAttribute('tabindex', '-1');
+
+    const shiftTab = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(shiftTab);
+    expect(shiftTab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(searchInput);
+
+    const tab = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      bubbles: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(searchInput);
 
     // Enter variable-form view and verify Tab wrap-around across form controls

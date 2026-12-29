@@ -18,6 +18,7 @@ export interface SessionBoardHeaderProps {
   query: string;
   isSearching: boolean;
   aiOpen: boolean;
+  closeDisabled?: boolean;
   onQueryChange: (value: string) => void;
   onToggleAi: () => void;
   onClose: () => void;
@@ -28,6 +29,7 @@ export function SessionBoardHeader({
   query,
   isSearching,
   aiOpen,
+  closeDisabled = false,
   onQueryChange,
   onToggleAi,
   onClose,
@@ -68,6 +70,7 @@ export function SessionBoardHeader({
         className="ax-icon-btn"
         aria-label={t('common.close')}
         title={t('common.close')}
+        disabled={closeDisabled}
         onClick={onClose}
       >
         <X size={18} />

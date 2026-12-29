@@ -558,6 +558,41 @@ describe('CommandPalette actions, chats, folders, and keyboard navigation', () =
     fireEvent.mouseDown(backdrop);
     expect(useUiStore.getState().paletteOpen).toBe(false);
   });
+
+  it('keeps focus on the search combobox on Shift+Tab and Tab and preserves arrow-key navigation', () => {
+    useUiStore.setState({ paletteOpen: true });
+    render(<CommandPalette />);
+
+    const input = screen.getByRole('combobox');
+    const options = screen.getAllByRole('option');
+    expect(options.length).toBeGreaterThan(1);
+    expect(document.activeElement).toBe(input);
+
+    const shiftTab = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(shiftTab);
+    expect(shiftTab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(input);
+
+    const tab = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(input);
+
+    // Arrow-key navigation continues working without refocusing the search input
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(options[1]).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(options[0]).toHaveAttribute('aria-selected', 'true');
+  });
 });
 
 describe('CommandPaletteShortcut', () => {

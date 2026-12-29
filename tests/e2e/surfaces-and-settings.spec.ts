@@ -556,6 +556,10 @@ test('traps Tab focus and arbitrates Escape across stacked dialogs over Command 
   await expect(drawer).toBeVisible();
 
   await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(board).toBeVisible();
+
+  await page.keyboard.press('Escape');
   await expect(board).toBeHidden();
 
   await page.close();

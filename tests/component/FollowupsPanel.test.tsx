@@ -204,6 +204,95 @@ describe('FollowupsPanel modes, notices, composer insert, and settings action', 
 
     fireEvent.click(itemButtons[0]!);
     expect(mocks.setComposerText).toHaveBeenCalledWith(itemButtons[0]!.textContent);
+    expect(screen.queryByText('Open a chat before inserting a prompt.')).toBeNull();
+  });
+
+  it('shows the missing-composer notice when setComposerText returns false, keeps AI-unavailable notice intact, and clears it on a successful insert', async () => {
+    const db = createDefaultDb(1000);
+    db.settings.features.followUps = 'ai';
+    db.settings.ai.enabled = false;
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    render(<FollowupsPanel />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest follow-ups' }));
+    await resolveLatestContext([{ role: 'assistant', content: 'Here is a TypeScript example.' }]);
+
+    const aiUnavailableText =
+      'AI follow-ups need a configured provider. Showing local suggestions.';
+    expect(screen.getByText(aiUnavailableText)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Open AI settings' })).toHaveLength(1);
+
+    const itemButtons = screen
+      .getAllByRole('button')
+      .filter((button) => button.className.includes('ax-followups__item'));
+    expect(itemButtons.length).toBeGreaterThan(0);
+
+    mocks.setComposerText.mockReturnValueOnce(false);
+    fireEvent.click(itemButtons[0]!);
+    expect(screen.getByText('Open a chat before inserting a prompt.')).toBeInTheDocument();
+    expect(screen.getByText(aiUnavailableText)).toBeInTheDocument();
+
+    mocks.setComposerText.mockReturnValueOnce(true);
+    fireEvent.click(itemButtons[0]!);
+    expect(screen.queryByText('Open a chat before inserting a prompt.')).toBeNull();
+    expect(screen.getByText(aiUnavailableText)).toBeInTheDocument();
+  });
+
+  it('clears the missing-composer notice when switching conversations, regenerating, or changing follow-up mode', async () => {
+    const db = createDefaultDb(1000);
+    db.settings.features.followUps = 'heuristic';
+    db.settings.ai.enabled = true;
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    mocks.currentConversationId = 'composer-notice-chat-1';
+    const { rerender } = render(<FollowupsPanel />);
+
+    const triggerMissingComposer = async () => {
+      const btn =
+        screen.queryByRole('button', { name: 'Suggest follow-ups' }) ??
+        screen.getByRole('button', { name: 'Try again' });
+      fireEvent.click(btn);
+      await resolveLatestContext([
+        { role: 'assistant', content: 'Use an index to speed up the SQL query.' },
+      ]);
+      const itemButton = screen
+        .getAllByRole('button')
+        .find((button) => button.className.includes('ax-followups__item'))!;
+      mocks.setComposerText.mockReturnValueOnce(false);
+      fireEvent.click(itemButton);
+      expect(screen.getByText('Open a chat before inserting a prompt.')).toBeInTheDocument();
+    };
+
+    // 1. Clearing on starting a new generation.
+    await triggerMissingComposer();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.queryByText('Open a chat before inserting a prompt.')).toBeNull();
+    await resolveLatestContext([
+      { role: 'assistant', content: 'Use an index to speed up the SQL query.' },
+    ]);
+
+    // 2. Clearing on switching conversations.
+    const itemButton = screen
+      .getAllByRole('button')
+      .find((button) => button.className.includes('ax-followups__item'))!;
+    mocks.setComposerText.mockReturnValueOnce(false);
+    fireEvent.click(itemButton);
+    expect(screen.getByText('Open a chat before inserting a prompt.')).toBeInTheDocument();
+
+    mocks.currentConversationId = 'composer-notice-chat-2';
+    rerender(<FollowupsPanel />);
+    expect(screen.queryByText('Open a chat before inserting a prompt.')).toBeNull();
+
+    // 3. Clearing on changing follow-up mode (including heuristic -> ai while AI is enabled).
+    await triggerMissingComposer();
+    act(() => {
+      const next = structuredClone(useDbStore.getState().db);
+      next.settings.features.followUps = 'ai';
+      next.revision += 1;
+      useDbStore.getState().setDb(next);
+    });
+    expect(screen.queryByText('Open a chat before inserting a prompt.')).toBeNull();
   });
 });
 
@@ -301,9 +390,10 @@ describe('FollowupsPanel AI streaming, fallbacks, and LRU cache', () => {
     expect(screen.getByText('Local suggestions')).toBeInTheDocument();
     expect(screen.getByText('Could not generate suggestions.')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Try again' }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByRole('button', { name: 'Open AI settings' })).toBeNull();
   });
 
-  it('falls back to local heuristic suggestions and shows stream error on AI error', async () => {
+  it('falls back to local heuristic suggestions and shows stream error without Open AI settings on non-settings AI error', async () => {
     mocks.conversationIdForCache = null;
     render(<FollowupsPanel />);
 
@@ -318,12 +408,47 @@ describe('FollowupsPanel AI streaming, fallbacks, and LRU cache', () => {
 
     expect(screen.getByText('Local suggestions')).toBeInTheDocument();
     expect(screen.getByText('Provider timed out')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open AI settings' })).toBeNull();
 
     // Retry button inside the error block triggers another generation
     const retryButtons = screen.getAllByRole('button', { name: 'Try again' });
     fireEvent.click(retryButtons[retryButtons.length - 1]!);
     expect(mocks.pending).toHaveLength(2);
   });
+
+  it.each([
+    {
+      code: 'host_permission_required',
+      message: 'Host permission is required for the configured AI provider.',
+    },
+    {
+      code: 'not_configured',
+      message: 'AI provider API key is missing.',
+    },
+  ])(
+    'shows Open AI settings alongside Try again when AI is enabled and stream reports $code',
+    async ({ code, message }) => {
+      render(<FollowupsPanel />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Suggest follow-ups' }));
+      await resolveLatestContext([
+        { role: 'assistant', content: 'Split the bundle into lazy chunks.' },
+      ]);
+
+      await act(async () => {
+        mocks.aiCallbacks?.onError?.(code, message);
+      });
+
+      expect(screen.getByText('Local suggestions')).toBeInTheDocument();
+      expect(screen.getByText(message)).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: 'Try again' }).length).toBeGreaterThanOrEqual(2);
+
+      const settingsButtons = screen.getAllByRole('button', { name: 'Open AI settings' });
+      expect(settingsButtons).toHaveLength(1);
+      fireEvent.click(settingsButtons[0]!);
+      expect(mocks.request).toHaveBeenCalledWith({ type: 'ui:openOptions' });
+    },
+  );
 
   it('preserves cached suggestions if a forced retry fails and bypasses cache from the error retry button', async () => {
     mocks.conversationIdForCache = 'retry-error-chat';

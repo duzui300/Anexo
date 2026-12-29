@@ -25,6 +25,7 @@ const MESSAGE_HOST_SELECTOR = [
   '[data-message-author-role]',
   LEGACY_MESSAGE_ID_SELECTOR,
   '[data-turn]',
+  USER_MESSAGE_BUBBLE_SELECTOR,
   ASSISTANT_MESSAGE_ID_SELECTOR,
   SEARCH_MESSAGE_IDS_SELECTOR,
   TURN_KEY_SELECTOR,
@@ -36,7 +37,11 @@ function queryModernMessageNodes(root: ParentNode): {
 } {
   const userNodes = Array.from(
     root.querySelectorAll<HTMLElement>(SEARCH_MESSAGE_IDS_SELECTOR),
-  ).filter((element) => element.querySelector(USER_MESSAGE_BUBBLE_SELECTOR) !== null);
+  ).filter(
+    (element) =>
+      element.querySelector(USER_MESSAGE_BUBBLE_SELECTOR) !== null &&
+      element.querySelector(ASSISTANT_MESSAGE_ID_SELECTOR) === null,
+  );
   const assistantNodes = Array.from(
     root.querySelectorAll<HTMLElement>(ASSISTANT_MESSAGE_ID_SELECTOR),
   );
@@ -59,7 +64,26 @@ export function getMessageId(element: Element): string | null {
     if (first) return first;
   }
 
-  return element.id && /^[a-z0-9_-]{16,}$/i.test(element.id) ? element.id : null;
+  if (element.id && /^[a-z0-9_-]{16,}$/i.test(element.id)) return element.id;
+
+  if (element.matches(USER_MESSAGE_BUBBLE_SELECTOR)) {
+    const turnKey = element
+      .closest<HTMLElement>(TURN_KEY_SELECTOR)
+      ?.getAttribute(TURN_KEY_ATTR)
+      ?.trim();
+    if (turnKey) return turnKey;
+
+    const ancestorSearchIds = element
+      .closest<HTMLElement>(SEARCH_MESSAGE_IDS_SELECTOR)
+      ?.getAttribute(SEARCH_MESSAGE_IDS_ATTR)
+      ?.trim();
+    if (ancestorSearchIds) {
+      const first = ancestorSearchIds.split(/\s+/)[0];
+      if (first) return first;
+    }
+  }
+
+  return null;
 }
 
 export function getTurnIndex(element: Element): number | null {
@@ -138,14 +162,18 @@ export function indexMessageElementsById(root: ParentNode = document): Map<strin
   for (const element of root.querySelectorAll<HTMLElement>(SEARCH_MESSAGE_IDS_SELECTOR)) {
     const raw = element.getAttribute(SEARCH_MESSAGE_IDS_ATTR)?.trim();
     if (!raw) continue;
+    const target = element.querySelector<HTMLElement>(USER_MESSAGE_BUBBLE_SELECTOR) ?? element;
     for (const id of raw.split(/\s+/)) {
-      if (id && !byId.has(id)) byId.set(id, element);
+      if (id && !byId.has(id)) byId.set(id, target);
     }
   }
 
   for (const element of root.querySelectorAll<HTMLElement>(TURN_KEY_SELECTOR)) {
     const id = element.getAttribute(TURN_KEY_ATTR);
-    if (id && !byId.has(id)) byId.set(id, element);
+    if (id && !byId.has(id)) {
+      const target = element.querySelector<HTMLElement>(USER_MESSAGE_BUBBLE_SELECTOR) ?? element;
+      byId.set(id, target);
+    }
   }
 
   return byId;

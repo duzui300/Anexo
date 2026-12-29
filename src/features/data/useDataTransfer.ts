@@ -37,6 +37,8 @@ export interface UseDataTransferOptions {
 export interface DataTransferController {
   backups: BackupSummary[];
   pendingImport: PendingImport | null;
+  importError: string | null;
+  clearImportError: () => void;
   confirmReset: boolean;
   setConfirmReset: (value: boolean) => void;
   confirmWorkspaceReset: boolean;
@@ -69,6 +71,7 @@ export function useDataTransfer({
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmWorkspaceReset, setConfirmWorkspaceReset] = useState(false);
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const [backups, setBackups] = useState<BackupSummary[]>([]);
   const [restoringKey, setRestoringKey] = useState<string | null>(null);
   const [deletingBackupKey, setDeletingBackupKey] = useState<string | null>(null);
@@ -95,6 +98,10 @@ export function useDataTransfer({
     };
   }, [refreshKey]);
 
+  const clearImportError = useCallback(() => {
+    setImportError(null);
+  }, []);
+
   const onExport = () => {
     if (db) downloadText(exportFileName(), serializeDb(db));
   };
@@ -104,6 +111,7 @@ export function useDataTransfer({
     if (!file) return;
     try {
       onError(null);
+      setImportError(null);
       if (file.size > MAX_IMPORT_FILE_BYTES) {
         throw new Error(formatImportSizeLimitError());
       }
@@ -119,7 +127,7 @@ export function useDataTransfer({
   const onConfirmImport = async (decision: ImportDecision) => {
     if (!pendingImport) return;
     try {
-      onError(null);
+      setImportError(null);
       const next =
         decision.mode === 'merge'
           ? await dispatchDbCommand({
@@ -131,13 +139,14 @@ export function useDataTransfer({
       await onDbReplaced(next);
       setPendingImport(null);
       await refreshBackups();
-    } catch (importError) {
-      onError(importError instanceof Error ? importError.message : String(importError));
+    } catch (commitError) {
+      setImportError(commitError instanceof Error ? commitError.message : String(commitError));
     }
   };
 
   const cancelImport = () => {
     setPendingImport(null);
+    setImportError(null);
   };
 
   const onRestoreBackup = async (key: string) => {
@@ -218,6 +227,8 @@ export function useDataTransfer({
   return {
     backups,
     pendingImport,
+    importError,
+    clearImportError,
     confirmReset,
     setConfirmReset,
     confirmWorkspaceReset,

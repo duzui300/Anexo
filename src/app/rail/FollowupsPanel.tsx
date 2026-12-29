@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Lightbulb, RotateCcw, Sparkles } from 'lucide-react';
+import { isAiSettingsError } from '@/ai/errors';
 import { parseFollowups } from '@/ai/prompts/followups';
 import { clipSemanticRequest } from '@/ai/types';
 import { useAiStream } from '@/ai/use-ai-stream';
@@ -50,7 +51,8 @@ export function FollowupsPanel() {
   const [items, setItems] = useState<string[]>([]);
   const [source, setSource] = useState<'heuristic' | 'ai' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [composerNotice, setComposerNotice] = useState<string | null>(null);
+  const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const [preparing, setPreparing] = useState(false);
   const answerRef = useRef('');
   const keyRef = useRef('');
@@ -74,6 +76,7 @@ export function FollowupsPanel() {
     setItems([]);
     setSource(null);
     setNotice(null);
+    setComposerNotice(null);
     setError(null);
     answerRef.current = '';
     keyRef.current = '';
@@ -81,6 +84,7 @@ export function FollowupsPanel() {
   }, [cancel, conversationId]);
 
   useEffect(() => {
+    setComposerNotice(null);
     if (mode === 'ai' && aiEnabled) return;
     runIdRef.current += 1;
     cancel();
@@ -114,7 +118,7 @@ export function FollowupsPanel() {
     // A malformed or empty model reply falls back to the local suggestions.
     setItems(heuristicFollowups(answerRef.current));
     setSource('heuristic');
-    setError(t('followups.failed'));
+    setError({ message: t('followups.failed') });
   }, [aiEnabled, mode, stream.status, stream.text]);
 
   useEffect(() => {
@@ -122,7 +126,10 @@ export function FollowupsPanel() {
     if (stream.status !== 'error' || !answerRef.current) return;
     setItems(heuristicFollowups(answerRef.current));
     setSource('heuristic');
-    setError(stream.error?.message ?? t('followups.failed'));
+    setError({
+      code: stream.error?.code,
+      message: stream.error?.message ?? t('followups.failed'),
+    });
   }, [aiEnabled, mode, stream.status, stream.error]);
 
   const generate = async (options?: { forceRefresh?: boolean }) => {
@@ -130,6 +137,7 @@ export function FollowupsPanel() {
     const runId = runIdRef.current + 1;
     runIdRef.current = runId;
     setPreparing(true);
+    setComposerNotice(null);
     setError(null);
 
     try {
@@ -186,7 +194,11 @@ export function FollowupsPanel() {
   };
 
   const insert = (text: string) => {
-    setComposerText(text);
+    if (setComposerText(text)) {
+      setComposerNotice(null);
+      return;
+    }
+    setComposerNotice(t('palette.noComposer'));
   };
 
   if (mode === 'off') {
@@ -198,6 +210,7 @@ export function FollowupsPanel() {
   }
 
   const streaming = stream.status === 'streaming';
+  const showErrorSettings = Boolean(error && isAiSettingsError(error.code));
 
   return (
     <div className="ax-followups">
@@ -229,6 +242,11 @@ export function FollowupsPanel() {
       </div>
 
       {notice ? <div className="ax-followups__notice">{notice}</div> : null}
+      {composerNotice ? (
+        <div className="ax-followups__notice" role="status">
+          {composerNotice}
+        </div>
+      ) : null}
 
       {items.length > 0 ? (
         <>
@@ -251,19 +269,26 @@ export function FollowupsPanel() {
 
       {error ? (
         <div className="ax-stack">
-          <div className="ax-error">{error}</div>
-          <button
-            type="button"
-            className="ax-btn"
-            onClick={() => void generate({ forceRefresh: true })}
-          >
-            <RotateCcw size={13} />
-            {t('followups.retry')}
-          </button>
+          <div className="ax-error">{error.message}</div>
+          <div className="ax-inline">
+            <button
+              type="button"
+              className="ax-btn"
+              onClick={() => void generate({ forceRefresh: true })}
+            >
+              <RotateCcw size={13} />
+              {t('followups.retry')}
+            </button>
+            {showErrorSettings ? (
+              <button type="button" className="ax-btn" onClick={openOptionsPage}>
+                {t('sidechat.openSettings')}
+              </button>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
-      {mode === 'ai' && !settings.ai.enabled ? (
+      {mode === 'ai' && !settings.ai.enabled && !showErrorSettings ? (
         <button type="button" className="ax-btn ax-btn--ghost" onClick={openOptionsPage}>
           {t('sidechat.openSettings')}
         </button>
