@@ -198,4 +198,98 @@ describe('useDialogFocus', () => {
     unmount();
     expect(document.activeElement).not.toBe(trigger);
   });
+
+  it('excludes native controls with tabIndex={-1} when wrapping Tab and Shift+Tab', () => {
+    function NegativeTabIndexDialog() {
+      const dialogRef = useRef<HTMLDivElement>(null);
+      const firstRef = useRef<HTMLButtonElement>(null);
+      useDialogFocus(dialogRef, vi.fn(), firstRef);
+      return (
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Negative tabIndex dialog">
+          <a href="#skipped-link" tabIndex={-1}>
+            Skipped link
+          </a>
+          <button ref={firstRef} type="button">
+            First tabbable
+          </button>
+          <input type="file" tabIndex={-1} aria-label="Hidden file input" />
+          <button type="button">Last tabbable</button>
+          <button type="button" tabIndex={-1}>
+            Skipped option
+          </button>
+        </div>
+      );
+    }
+
+    render(<NegativeTabIndexDialog />);
+
+    const first = screen.getByRole('button', { name: 'First tabbable' });
+    const last = screen.getByRole('button', { name: 'Last tabbable' });
+
+    expect(document.activeElement).toBe(first);
+
+    // Shift+Tab from first wraps to last tabbable, skipping trailing tabIndex={-1} button
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(last);
+
+    // Tab from last wraps to first tabbable, skipping leading tabIndex={-1} link
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(first);
+  });
+
+  it('keeps focus on a single tabbable element for both Tab and Shift+Tab when tabIndex={-1} options exist', () => {
+    function SingleTabbableDialog() {
+      const dialogRef = useRef<HTMLDivElement>(null);
+      const inputRef = useRef<HTMLInputElement>(null);
+      useDialogFocus(dialogRef, vi.fn(), inputRef);
+      return (
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Palette dialog">
+          <input ref={inputRef} type="text" role="combobox" aria-label="Search" />
+          <button type="button" role="option" tabIndex={-1}>
+            Option 1
+          </button>
+          <button type="button" role="option" tabIndex={-1}>
+            Option 2
+          </button>
+        </div>
+      );
+    }
+
+    render(<SingleTabbableDialog />);
+
+    const input = screen.getByRole('combobox', { name: 'Search' });
+    const option = screen.getByRole('option', { name: 'Option 2' });
+    expect(document.activeElement).toBe(input);
+
+    const shiftTab = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(shiftTab);
+    expect(shiftTab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(input);
+
+    const tab = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      bubbles: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(input);
+
+    // Even if focus lands on a tabIndex={-1} option, Tab returns focus to the single tabbable control
+    option.focus();
+    expect(document.activeElement).toBe(option);
+    const recoverTab = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      bubbles: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(recoverTab);
+    expect(recoverTab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(input);
+  });
 });
