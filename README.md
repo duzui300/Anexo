@@ -91,7 +91,8 @@ Quick access to the organizer, right rail, and timestamps, plus AI status and th
   scrolls, and Ctrl/Cmd/Shift or middle-click on a card opens the chat in a new tab.
 - **Bulk queue runner** — bulk star, unstar, archive, move, delete, ZIP export, and PDF export run
   through a queue with live progress, stop, automatic pause on HTTP 429, resume, and retry of
-  failed items only.
+  failed items only. Stopping keeps already-fetched exports available, and the Session board ignores
+  Escape and backdrop dismissal while a run is active or paused.
 - **Quick switch** — `Ctrl/Cmd+Shift+K` opens a keyboard palette for chats, folders, prompts,
   and commands. It searches the full ChatGPT history, not only the rows already on screen.
 - **Command Center** — workspace, conversation tools, appearance, privacy, AI provider, prompt
@@ -103,34 +104,38 @@ Quick access to the organizer, right rail, and timestamps, plus AI status and th
 - **Right rail** — minimap with search, tool-step grouping, active-turn auto-follow while scrolling,
   and jump-to-message, bookmarks, anchored notes that disambiguate repeated passages and flag
   orphaned anchors, Side Chat grounded in the current conversation, and follow-up suggestions
-  (local heuristic or BYOK AI). Each tool hides when its setting is off.
+  (local heuristic or BYOK AI) with retry, settings recovery, and a missing-composer notice. Each
+  tool hides when its setting is off.
 - **Inline turn decorations** — a muted time label on every rendered turn with the full date in its
-  tooltip, bookmark badges on bookmarked turns, and note anchors highlighted in place through the
-  CSS Custom Highlight API. The timestamps setting in the popup and Command Center turns the labels
-  off.
+  tooltip, localized bookmark badges on bookmarked turns, and note anchors highlighted in place
+  through the CSS Custom Highlight API. The timestamps setting in the popup and Command Center turns
+  the labels off.
 - **Selection actions** — selecting text in a reply offers Note, Save prompt, and Copy. Notes keep
   the selected passage as the anchor, track repeated occurrences by surrounding context, and flag
   anchors that can no longer be found; prompts open in the library with the passage prefilled.
 - **Prompt library** — local prompts, a `//` composer trigger that also opens mid-draft, template
   variables (`{{name}}` or `{{name:default}}`) with a shared variable-fill form and multiline
-  inputs across the library, Quick Switch, and `//` palette, built-in local prompt packs, JSON
-  import/export, and cursor-aware click-to-insert that preserves in-progress drafts. New prompts can
-  be polished by the configured AI provider before saving, and the composer's polish chip appears
-  only while you are writing.
+  inputs across the library, Quick Switch, and `//` palette, built-in local prompt packs with
+  two-step pack removal and edited prompt detachment, JSON import/export, and cursor-aware
+  click-to-insert that preserves in-progress drafts. New prompts can be polished by the configured
+  AI provider before saving, with a Stop button to cancel an in-flight optimization, and the
+  composer's polish chip appears only while you are writing.
 - **Exports** — Markdown, self-contained HTML, and print-ready PDF for any conversation (PDF opens
   in an isolated print frame through the browser print dialog, where you choose Save as PDF), plus
   a bulk ZIP with Markdown and HTML files, a combined `print-all.html`, and a bulk PDF that prints
   all selected conversations with a table of contents and page breaks. Exports share one sanitized
-  Markdown renderer.
+  Markdown renderer; print exports expand tool activity, paginate long blocks, and preserve
+  read-only task-list checkboxes.
 - **BYOK AI** — any OpenAI-compatible endpoint, with presets for OpenAI, Anthropic, OpenRouter,
   Groq, Ollama, and LM Studio. Reasoning effort, thinking budget, temperature, output limit,
   streaming, and connection testing are available. The API key stays in extension-only storage.
 - **ChatGPT history** — uses your existing ChatGPT session. The short-lived bearer token is kept in
   content-script memory and never written to storage or exposed to the page.
 - **Local-first data** — workspace data lives in `chrome.storage.local` on your device. Imports
-  preview a merge-first plan before writing, automatic backups are listed and restorable, and AI
-  settings and API keys are excluded from exports and preserved across imports and restores. Anexo
-  has no server, account system, analytics, or remote configuration.
+  preview a merge-first plan before writing with inline commit errors that keep the preview open
+  for retry, automatic backups are listed and restorable, and AI settings and API keys are excluded
+  from exports and preserved across imports and restores. Anexo has no server, account system,
+  analytics, or remote configuration.
 
 Known gaps: no inbox, account, billing, or telemetry surfaces; PDF export goes through the browser
 print dialog rather than generating a file directly. See [docs/parity.md](docs/parity.md).
