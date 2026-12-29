@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   EXPORTED_HTML_CSP,
+  PRINT_BASE_CSS,
   PRINT_LOAD_TIMEOUT_MS,
   conversationFileName,
   conversationToHtml,
@@ -10,6 +11,7 @@ import {
   printHtmlDocument,
   timestampLabel,
 } from '@/domain/export-conversation';
+import { renderMarkdownToSanitizedHtml } from '@/domain/markdown-html';
 import type { ConversationDetail } from '@/types/chatgpt';
 
 const detail: ConversationDetail = {
@@ -148,6 +150,7 @@ describe('conversation export', () => {
     expect(html).toContain('.message-body pre {');
     expect(html).toContain('.message-body table {');
     expect(html).toContain('.message-body blockquote {');
+    expect(html).toContain('.message-body li input[type="checkbox"]');
     expect(html).toContain('@page');
     expect(html).toContain('@media print');
     expect(html).toContain('white-space: pre-wrap');
@@ -155,6 +158,75 @@ describe('conversation export', () => {
     expect(html).toContain('break-inside: avoid');
     expect(html).toContain('break-after: avoid');
     expect(html).toContain('overflow-wrap: anywhere');
+    expect(html).toContain('details.tool-steps::details-content');
+
+    // Tall pre, blockquote, and tool-steps blocks should paginate cleanly across printed pages.
+    expect(PRINT_BASE_CSS).toMatch(
+      /\.message-body pre\s*\{[^}]*break-inside:\s*auto;\s*page-break-inside:\s*auto;/,
+    );
+    expect(PRINT_BASE_CSS).toMatch(
+      /\.message-body blockquote\s*\{[^}]*break-inside:\s*auto;\s*page-break-inside:\s*auto;/,
+    );
+    expect(PRINT_BASE_CSS).toMatch(
+      /\.tool-steps\s*\{[^}]*break-inside:\s*auto;\s*page-break-inside:\s*auto;/,
+    );
+    // Headings, footers, and table rows stay unbroken.
+    expect(PRINT_BASE_CSS).toMatch(
+      /h1,\s*h2,\s*h3,\s*footer\s*\{[^}]*break-inside:\s*avoid;\s*page-break-inside:\s*avoid;/,
+    );
+    expect(PRINT_BASE_CSS).toMatch(
+      /\.message-body tr\s*\{[^}]*break-inside:\s*avoid;\s*page-break-inside:\s*avoid;/,
+    );
+  });
+
+  it('preserves read-only GFM task-list checkboxes and strips non-checkbox or unsafe input tags', () => {
+    const markdown = [
+      '- [x] Completed task',
+      '- [ ] Pending task',
+      '',
+      '- [x] Loose checked item',
+      '',
+      '- [ ] Loose unchecked item',
+      '',
+      '<input type="text" value="secret">',
+      '<input type="password" value="pw">',
+      '<input type="submit" value="Send">',
+      '<input type="checkbox" disabled>',
+      '<ul><li><input type="checkbox">Interactive checkbox</li></ul>',
+      '<ul><li><input type="checkbox" disabled onclick="alert(1)" name="x" value="y" href="https://evil.example" title="spoof">Sanitized checkbox</li></ul>',
+      '<p><a href="https://example.com" disabled type="button">Clean link</a></p>',
+    ].join('\n');
+
+    const sanitized = renderMarkdownToSanitizedHtml(markdown);
+    const html = conversationToHtml({
+      ...detail,
+      messages: [{ id: 'm1', role: 'assistant', text: markdown, createTime: null }],
+    });
+
+    for (const rendered of [sanitized, html]) {
+      const doc = new DOMParser().parseFromString(rendered, 'text/html');
+      const inputs = Array.from(doc.querySelectorAll('input'));
+      expect(inputs).toHaveLength(5);
+
+      for (const input of inputs) {
+        expect(input.getAttribute('type')).toBe('checkbox');
+        expect(input.hasAttribute('disabled')).toBe(true);
+        expect(input.closest('li')).not.toBeNull();
+        expect(input.hasAttribute('onclick')).toBe(false);
+        expect(input.hasAttribute('name')).toBe(false);
+        expect(input.hasAttribute('value')).toBe(false);
+        expect(input.hasAttribute('href')).toBe(false);
+        expect(input.hasAttribute('title')).toBe(false);
+      }
+
+      expect(inputs.filter((input) => input.hasAttribute('checked'))).toHaveLength(2);
+      expect(inputs.filter((input) => !input.hasAttribute('checked'))).toHaveLength(3);
+
+      const link = doc.querySelector('a');
+      expect(link?.getAttribute('href')).toBe('https://example.com');
+      expect(link?.hasAttribute('disabled')).toBe(false);
+      expect(link?.hasAttribute('type')).toBe(false);
+    }
   });
 
   it('includes grouped tool steps under parent assistant turns in Markdown and escaped HTML exports', () => {
@@ -195,6 +267,7 @@ describe('conversation export', () => {
 
     const html = conversationToHtml(toolDetail);
     expect(html).toContain('<details class="tool-steps">');
+    expect(html).not.toContain('<details class="tool-steps" open>');
     expect(html).toContain('<summary>Tool activity (2 steps)</summary>');
     expect(html).toContain('<strong>Web search</strong>');
     expect(html).toContain('<strong>Python</strong>');
@@ -202,6 +275,9 @@ describe('conversation export', () => {
     expect(html).not.toContain('<img src=x');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+
+    const printableHtml = conversationToHtml(toolDetail, { expandToolSteps: true });
+    expect(printableHtml).toContain('<details class="tool-steps" open>');
   });
 
   it('includes a restrictive Content-Security-Policy meta tag in HTML export', () => {
@@ -308,6 +384,53 @@ describe('PDF print helpers', () => {
     expect(capturedHost!.isConnected).toBe(false);
     expect(capturedIframe!.isConnected).toBe(false);
     expect(document.body.childNodes).toHaveLength(0);
+  });
+
+  it('passes expanded tool-step blocks to the print iframe in printConversationAsPdf', async () => {
+    const printMock = vi.fn();
+    let capturedSrcdoc = '';
+
+    interceptShadowPrintIframe((iframe) => {
+      capturedSrcdoc = iframe.srcdoc;
+      Object.defineProperty(iframe, 'contentWindow', {
+        configurable: true,
+        value: {
+          print: printMock,
+          addEventListener: (event: string, listener: () => void) => {
+            if (event === 'afterprint') queueMicrotask(listener);
+          },
+        },
+      });
+      iframe.dispatchEvent(new Event('load'));
+    });
+
+    const ok = await printConversationAsPdf({
+      ...detail,
+      messages: [
+        { id: 'u1', role: 'user', text: 'Run check', createTime: null },
+        {
+          id: 'call1',
+          role: 'assistant',
+          recipient: 'web.search',
+          text: 'search("pricing")',
+          createTime: null,
+        },
+        {
+          id: 'a1',
+          role: 'assistant',
+          recipient: 'all',
+          text: '- [x] Verified\n- [ ] Follow up',
+          createTime: null,
+        },
+      ],
+    });
+
+    expect(ok).toBe(true);
+    expect(printMock).toHaveBeenCalledTimes(1);
+    expect(capturedSrcdoc).toContain('<details class="tool-steps" open>');
+    expect(capturedSrcdoc).toContain('type="checkbox"');
+    expect(capturedSrcdoc).toContain('disabled=""');
+    expect(capturedSrcdoc).toContain('checked=""');
   });
 
   it('uses an open ShadowRoot when __ANEXO_E2E__ is true', async () => {

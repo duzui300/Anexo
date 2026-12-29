@@ -18,14 +18,20 @@ function renderToolStepsMarkdown(steps: ToolStep[]): string[] {
   return lines;
 }
 
-function renderToolStepsHtml(steps: ToolStep[]): string {
+export interface ConversationHtmlOptions {
+  /** When true, expands `<details class="tool-steps">` with the `open` attribute. */
+  expandToolSteps?: boolean;
+}
+
+function renderToolStepsHtml(steps: ToolStep[], expandToolSteps = false): string {
   if (steps.length === 0) return '';
   const items = steps
     .map(
       (step) => `<li><strong>${escapeHtml(step.label)}</strong>: ${escapeHtml(step.summary)}</li>`,
     )
     .join('\n');
-  return `<details class="tool-steps">\n<summary>${escapeHtml(toolActivityHeading(steps.length))}</summary>\n<ul>\n${items}\n</ul>\n</details>\n`;
+  const openAttr = expandToolSteps ? ' open' : '';
+  return `<details class="tool-steps"${openAttr}>\n<summary>${escapeHtml(toolActivityHeading(steps.length))}</summary>\n<ul>\n${items}\n</ul>\n</details>\n`;
 }
 
 function slug(value: string): string {
@@ -70,11 +76,15 @@ export function conversationToMarkdown(detail: ConversationDetail): string {
   return lines.join('\n');
 }
 
-export function renderConversationMessagesHtml(detail: ConversationDetail): string {
+export function renderConversationMessagesHtml(
+  detail: ConversationDetail,
+  options: ConversationHtmlOptions = {},
+): string {
+  const expandToolSteps = Boolean(options.expandToolSteps);
   return groupConversationTurns(detail.messages)
     .map((turn) => {
       const role = turn.role === 'user' ? 'User' : 'Assistant';
-      const toolBlock = renderToolStepsHtml(turn.toolSteps);
+      const toolBlock = renderToolStepsHtml(turn.toolSteps, expandToolSteps);
       const body = renderMarkdownToSanitizedHtml(turn.message.text).trim();
       return `<section class="message ${turn.role}">\n<h2>${role}</h2>\n${toolBlock}<div class="message-body">\n${body}\n</div>\n</section>`;
     })
@@ -117,6 +127,13 @@ export const EXPORT_BASE_CSS = `
   }
   .message-body ul, .message-body ol { margin: 8px 0; padding-left: 22px; }
   .message-body li { margin: 4px 0; overflow-wrap: anywhere; }
+  .message-body li:has(> input[type="checkbox"]),
+  .message-body li:has(> p > input[type="checkbox"]) {
+    list-style: none; margin-left: -18px;
+  }
+  .message-body li input[type="checkbox"] {
+    margin: 0 6px 0 0; vertical-align: middle; accent-color: #0d9488;
+  }
   .message-body table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
   .message-body th, .message-body td {
     border: 1px solid #cbd5e1; padding: 6px 10px; text-align: left; vertical-align: top;
@@ -141,13 +158,18 @@ export const PRINT_BASE_CSS = `
     .message.assistant { border-left-color: #666; }
     .message-body pre {
       white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow: visible;
-      border-color: #94a3b8; background: #f8fafc; break-inside: avoid; page-break-inside: avoid;
+      border-color: #94a3b8; background: #f8fafc; break-inside: auto; page-break-inside: auto;
     }
     .message-body code { background: none; }
     .message-body blockquote {
       border-left-color: #444; color: #111; background: none;
-      break-inside: avoid; page-break-inside: avoid;
+      break-inside: auto; page-break-inside: auto;
     }
+    .tool-steps {
+      break-inside: auto; page-break-inside: auto; border-color: #94a3b8; background: #f8fafc;
+    }
+    .tool-steps summary { break-after: avoid; page-break-after: avoid; }
+    details.tool-steps::details-content { content-visibility: visible; display: block; }
     .message-body table { break-inside: auto; }
     .message-body thead { display: table-header-group; }
     .message-body tr { break-inside: avoid; page-break-inside: avoid; }
@@ -157,13 +179,16 @@ export const PRINT_BASE_CSS = `
     a { color: inherit; text-decoration: none; }
   }`;
 
-export function conversationToHtml(detail: ConversationDetail): string {
+export function conversationToHtml(
+  detail: ConversationDetail,
+  options: ConversationHtmlOptions = {},
+): string {
   const title = escapeHtml(detail.title || 'Untitled');
   const created = timestampLabel(detail.createTime);
   const createdLine = created
     ? `\n<p class="conversation-meta">Created: ${escapeHtml(created)}</p>`
     : '';
-  const blocks = renderConversationMessagesHtml(detail);
+  const blocks = renderConversationMessagesHtml(detail, options);
 
   return `<!doctype html>
 <html lang="en">
@@ -302,5 +327,5 @@ export function printHtmlDocument(html: string): Promise<boolean> {
 
 /** Prints a single conversation as a PDF via the browser's native print dialog. */
 export function printConversationAsPdf(detail: ConversationDetail): Promise<boolean> {
-  return printHtmlDocument(conversationToHtml(detail));
+  return printHtmlDocument(conversationToHtml(detail, { expandToolSteps: true }));
 }

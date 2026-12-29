@@ -213,7 +213,7 @@ describe('buildBulkPrintableHtml and printBulkConversationsAsPdf', () => {
     expect(html).toContain('.tool-steps summary {');
     expect(html).toContain('.tool-steps ul {');
     expect(html).toContain('.tool-steps li {');
-    expect(html).toContain('<details class="tool-steps">');
+    expect(html).toContain('<details class="tool-steps" open>');
     expect(html).toContain('<summary>Tool activity (2 steps)</summary>');
     expect(html).toContain('<strong>Web search</strong>');
     expect(html).toContain('<strong>Python</strong>');
@@ -221,6 +221,58 @@ describe('buildBulkPrintableHtml and printBulkConversationsAsPdf', () => {
     expect(html).not.toContain('<img src=x');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+
+    const collapsedHtml = buildBulkPrintableHtml([withTools], new Date('2026-10-24T00:00:00Z'), {
+      expandToolSteps: false,
+    });
+    expect(collapsedHtml).toContain('<details class="tool-steps">');
+    expect(collapsedHtml).not.toContain('<details class="tool-steps" open>');
+
+    const zip = buildConversationZip([withTools], new Date('2026-10-24T00:00:00Z'), {
+      includePrintableHtml: true,
+    });
+    const files = unzipSync(zip.bytes);
+    const printableHtml = strFromU8(files['print-all.html']!);
+    expect(printableHtml).toContain('<details class="tool-steps" open>');
+
+    const singleHtmlName = Object.keys(files).find(
+      (name) => name.endsWith('.html') && name !== 'print-all.html',
+    );
+    expect(singleHtmlName).toBeDefined();
+    const singleHtml = strFromU8(files[singleHtmlName!]!);
+    expect(singleHtml).toContain('<details class="tool-steps">');
+    expect(singleHtml).not.toContain('<details class="tool-steps" open>');
+  });
+
+  it('preserves task-list checkboxes, strips non-checkbox inputs, and uses paginated print CSS in bulk HTML', () => {
+    const checklistConv: ConversationDetail = {
+      id: 'conv-checklist',
+      title: 'Checklist Thread',
+      createTime: null,
+      updateTime: null,
+      messages: [
+        {
+          id: 'm1',
+          role: 'assistant',
+          text: '- [x] Done item\n- [ ] Open item\n\n<input type="text" value="nope">',
+          createTime: null,
+        },
+      ],
+    };
+
+    const html = buildBulkPrintableHtml([checklistConv], new Date('2026-10-24T00:00:00Z'));
+    expect(html).toContain('break-inside: auto; page-break-inside: auto;');
+    expect(html).toContain('details.tool-steps::details-content');
+
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const inputs = Array.from(doc.querySelectorAll('input'));
+    expect(inputs).toHaveLength(2);
+    expect(inputs[0]?.getAttribute('type')).toBe('checkbox');
+    expect(inputs[0]?.hasAttribute('disabled')).toBe(true);
+    expect(inputs[0]?.hasAttribute('checked')).toBe(true);
+    expect(inputs[1]?.getAttribute('type')).toBe('checkbox');
+    expect(inputs[1]?.hasAttribute('disabled')).toBe(true);
+    expect(inputs[1]?.hasAttribute('checked')).toBe(false);
   });
 
   it('renders a clean empty state when given an empty conversation list', () => {
@@ -270,7 +322,24 @@ describe('buildBulkPrintableHtml and printBulkConversationsAsPdf', () => {
       return result;
     });
 
-    const ok = await printBulkConversationsAsPdf([first, second], new Date('2026-10-24T00:00:00Z'));
+    const withToolStep: ConversationDetail = {
+      ...second,
+      messages: [
+        {
+          id: 'call1',
+          role: 'assistant',
+          recipient: 'web.search',
+          text: 'search("anexo")',
+          createTime: null,
+        },
+        { id: 'm2', role: 'assistant', text: 'Second answer', createTime: null },
+      ],
+    };
+
+    const ok = await printBulkConversationsAsPdf(
+      [first, withToolStep],
+      new Date('2026-10-24T00:00:00Z'),
+    );
 
     expect(ok).toBe(true);
     const shadow = capturedShadow as ShadowRoot | null;
@@ -278,6 +347,7 @@ describe('buildBulkPrintableHtml and printBulkConversationsAsPdf', () => {
     expect(printMock).toHaveBeenCalledTimes(1);
     expect(capturedSrcdoc).toContain('Alpha');
     expect(capturedSrcdoc).toContain('Beta');
+    expect(capturedSrcdoc).toContain('<details class="tool-steps" open>');
     expect(capturedSrcdoc).toContain('page-break-before: always');
     expect(document.querySelectorAll('iframe')).toHaveLength(0);
     expect(document.body.childNodes).toHaveLength(0);
