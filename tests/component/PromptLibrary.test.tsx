@@ -857,6 +857,110 @@ describe('PromptLibrary AI optimization and error/notice actions', () => {
     expect(screen.getByText('Too many requests')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open AI settings' })).toBeNull();
   });
+
+  it('stops an in-flight AI optimization in create mode without losing unsaved edits', () => {
+    const db = createDefaultDb(1000);
+    db.settings.ai.enabled = true;
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    render(<PromptLibrary />);
+
+    const nameInput = screen.getByPlaceholderText('e.g. Code review') as HTMLInputElement;
+    const contentInput = screen.getByPlaceholderText(
+      'Write the prompt. Use {{variable}} placeholders if you like.',
+    ) as HTMLTextAreaElement;
+
+    fireEvent.change(nameInput, { target: { value: 'Draft label' } });
+    fireEvent.change(contentInput, { target: { value: 'Unsaved draft body' } });
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'AI optimize' }));
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Optimizing…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add prompt' })).toBeDisabled();
+    expect(contentInput).toHaveAttribute('readonly');
+
+    const stopBtn = screen.getByRole('button', { name: 'Stop' });
+    expect(stopBtn).toBeEnabled();
+    expect(stopBtn).toHaveClass('ax-btn', 'ax-btn--danger');
+
+    fireEvent.click(stopBtn);
+    expect(mocks.cancelAiRequest).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'AI optimize' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Add prompt' })).toBeEnabled();
+    expect(contentInput).not.toHaveAttribute('readonly');
+    expect(nameInput.value).toBe('Draft label');
+    expect(contentInput.value).toBe('Unsaved draft body');
+
+    // Stop remains available if promptOptimizer setting flips off mid-request
+    fireEvent.click(screen.getByRole('button', { name: 'AI optimize' }));
+    expect(contentInput).toHaveAttribute('readonly');
+
+    act(() => {
+      const nextDb = structuredClone(useDbStore.getState().db);
+      nextDb.settings.features.promptOptimizer = false;
+      useDbStore.setState({ db: nextDb });
+    });
+
+    expect(screen.queryByRole('button', { name: 'Optimizing…' })).toBeNull();
+    const stopAfterToggle = screen.getByRole('button', { name: 'Stop' });
+    expect(stopAfterToggle).toBeEnabled();
+
+    fireEvent.click(stopAfterToggle);
+    expect(mocks.cancelAiRequest).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    expect(contentInput).not.toHaveAttribute('readonly');
+    expect(nameInput.value).toBe('Draft label');
+    expect(contentInput.value).toBe('Unsaved draft body');
+  });
+
+  it('stops an in-flight AI optimization in edit mode while preserving unsaved edits and edit mode', () => {
+    const db = createDefaultDb(1000);
+    db.settings.ai.enabled = true;
+    db.prompts.p1 = {
+      id: 'p1',
+      label: 'Original title',
+      content: 'Original body',
+      source: 'manual',
+      sourceMessageId: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    useDbStore.setState({ db, hydrated: true, error: null });
+
+    render(<PromptLibrary />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit prompt' }));
+    expect(screen.getByRole('heading', { name: 'Edit prompt' })).toBeInTheDocument();
+
+    const nameInput = screen.getByPlaceholderText('e.g. Code review') as HTMLInputElement;
+    const contentInput = screen.getByPlaceholderText(
+      'Write the prompt. Use {{variable}} placeholders if you like.',
+    ) as HTMLTextAreaElement;
+
+    fireEvent.change(nameInput, { target: { value: 'Updated title' } });
+    fireEvent.change(contentInput, { target: { value: 'Updated unsaved body' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'AI optimize' }));
+    expect(mocks.startAiRequest).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Optimizing…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(contentInput).toHaveAttribute('readonly');
+
+    const stopBtn = screen.getByRole('button', { name: 'Stop' });
+    expect(stopBtn).toBeEnabled();
+
+    fireEvent.click(stopBtn);
+    expect(mocks.cancelAiRequest).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    expect(contentInput).not.toHaveAttribute('readonly');
+    expect(nameInput.value).toBe('Updated title');
+    expect(contentInput.value).toBe('Updated unsaved body');
+    expect(screen.getByRole('heading', { name: 'Edit prompt' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
 });
 
 describe('PromptLibrary error handling, import trigger, and insert timer cleanup', () => {
