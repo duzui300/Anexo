@@ -126,6 +126,8 @@ export function OptionsPage() {
           currentDb={db}
           incomingDb={transfer.pendingImport.db}
           fileName={transfer.pendingImport.fileName}
+          error={transfer.importError}
+          onClearError={transfer.clearImportError}
           onConfirm={transfer.onConfirmImport}
           onCancel={transfer.cancelImport}
         />

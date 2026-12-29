@@ -145,6 +145,47 @@ describe('ImportPreviewDialog', () => {
     await user.keyboard('{Escape}');
     expect(onCancelBusy).toHaveBeenCalledTimes(1);
   });
+
+  it('renders commit errors inline with role="alert" and clears them on mode switch or retry', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn(async () => {});
+    const onClearError = vi.fn();
+
+    render(
+      <ImportPreviewDialog
+        currentDb={createDefaultDb(1000)}
+        incomingDb={createDefaultDb(2000)}
+        fileName="backup.json"
+        error="Storage quota exceeded"
+        onClearError={onClearError}
+        onConfirm={onConfirm}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveClass('ax-error');
+    expect(alert).toHaveTextContent('Storage quota exceeded');
+
+    // Clicking the already-active Merge mode does not trigger onClearError
+    await user.click(screen.getByRole('button', { name: 'Merge (recommended)' }));
+    expect(onClearError).not.toHaveBeenCalled();
+
+    // Preserves chosen merge options and clears error when retrying
+    await user.click(screen.getByRole('button', { name: 'Prefer incoming' }));
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Merge backup' }));
+
+    expect(onClearError).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledWith({
+      mode: 'merge',
+      options: { strategy: 'prefer-incoming', mergeSettings: true },
+    });
+
+    // Switching to Replace mode clears the inline commit error
+    await user.click(screen.getByRole('button', { name: 'Replace all' }));
+    expect(onClearError).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('BackupList', () => {
